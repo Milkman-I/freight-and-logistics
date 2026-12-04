@@ -31,12 +31,29 @@ function RequireSession({
   children: React.ReactNode
 }) {
   const location = useLocation()
-  if (!session) return <Navigate to="/login" state={{ from: location.pathname }} replace />
+  if (!session) {
+    return (
+      <Navigate to="/login" state={{ from: `${location.pathname}${location.search}` }} replace />
+    )
+  }
   return <>{children}</>
 }
 
 function PublicOnly({ session, children }: { session: Session | null; children: React.ReactNode }) {
-  if (session) return <Navigate to="/app" replace />
+  const location = useLocation()
+  if (session) {
+    let postSignup = false
+    try {
+      postSignup = Boolean(sessionStorage.getItem('fl-post-signup'))
+      if (postSignup) sessionStorage.removeItem('fl-post-signup')
+    } catch {
+      // Ignore storage access restrictions
+    }
+    if (postSignup) return <Navigate to="/kyc" replace />
+    const from = (location.state as { from?: string } | null)?.from
+    const target = from && from !== '/login' && from !== '/signup' ? from : '/app'
+    return <Navigate to={target} replace />
+  }
   return <>{children}</>
 }
 
@@ -45,10 +62,16 @@ function AppRoutes() {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setReady(true)
-    })
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        setSession(data.session)
+        setReady(true)
+      })
+      .catch(() => {
+        setSession(null)
+        setReady(true)
+      })
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, s) => {
@@ -77,7 +100,7 @@ function AppRoutes() {
         path="/login"
         element={
           <PublicOnly session={session}>
-            <AuthPage mode="signin" />
+            <AuthPage key="signin" mode="signin" />
           </PublicOnly>
         }
       />
@@ -85,7 +108,7 @@ function AppRoutes() {
         path="/signup"
         element={
           <PublicOnly session={session}>
-            <AuthPage mode="signup" />
+            <AuthPage key="signup" mode="signup" />
           </PublicOnly>
         }
       />
@@ -109,7 +132,7 @@ function AppRoutes() {
         path="/kyc"
         element={
           <RequireSession session={session}>
-            <KycPage />
+            <KycPage session={session!} />
           </RequireSession>
         }
       />

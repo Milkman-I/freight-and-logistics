@@ -131,7 +131,7 @@ export function BankAccountsSection({
 
         {availableRails.length === 0 ? (
           <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
-            Loading available receiving bank accounts for your country…
+            No receiving bank accounts are available for your country right now.
           </p>
         ) : openable.length === 0 ? (
           <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">

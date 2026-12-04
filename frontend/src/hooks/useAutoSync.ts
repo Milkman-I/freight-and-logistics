@@ -19,18 +19,33 @@ export function useAutoSync(
 ) {
   const [syncing, setSyncing] = useState(false)
   const inFlightRef = useRef(false)
+  const queuedForceRef = useRef(false)
   const lastSyncRef = useRef(0)
 
   const run = useCallback(
     async (sync = false, force = false) => {
-      if (inFlightRef.current) return
+      if (inFlightRef.current) {
+        if (force) queuedForceRef.current = true
+        return
+      }
       if (!force && sync && Date.now() - lastSyncRef.current < cooldownMs) return
 
       inFlightRef.current = true
-      if (sync) setSyncing(true)
+      let nextSync = sync
+      if (nextSync) setSyncing(true)
       try {
-        await loadFn(sync)
-        lastSyncRef.current = Date.now()
+        while (true) {
+          try {
+            await loadFn(nextSync)
+            lastSyncRef.current = Date.now()
+          } catch {
+            // Callers surface errors inside loadFn; avoid unhandled rejections on timers/listeners.
+          }
+          if (!queuedForceRef.current) break
+          queuedForceRef.current = false
+          nextSync = true
+          setSyncing(true)
+        }
       } finally {
         inFlightRef.current = false
         setSyncing(false)

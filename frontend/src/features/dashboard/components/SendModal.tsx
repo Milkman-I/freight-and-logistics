@@ -32,7 +32,7 @@ export function SendModal({
 }) {
   const [sourceWalletId, setSourceWalletId] = useState<string>(() => {
     const primary = wallets.find((w) => w.is_primary) ?? wallets[0]
-    return primary?.id ?? ''
+    return primary?.id ?? '__fiat__'
   })
   const [recipientId, setRecipientId] = useState<string>(() => recipients[0]?.id ?? '')
   const [amount, setAmount] = useState('100.00')
@@ -108,7 +108,8 @@ export function SendModal({
 
   async function handleQuote() {
     setNotice(null)
-    if (!amount || Number(amount) <= 0) {
+    const parsedAmount = Number(amount.trim())
+    if (!amount.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setNotice({ kind: 'error', message: 'Enter a positive transfer amount.' })
       return
     }

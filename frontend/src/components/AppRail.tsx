@@ -14,13 +14,21 @@ import { Logo } from './Logo'
 export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'accounts' }) {
   const navigate = useNavigate()
   const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [theme, setTheme] = useState<'light' | 'dark'>(
-    () => (localStorage.getItem('fl-theme') as 'light' | 'dark') ?? 'light',
-  )
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return (localStorage.getItem('fl-theme') as 'light' | 'dark') ?? 'light'
+    } catch {
+      return 'light'
+    }
+  })
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    localStorage.setItem('fl-theme', theme)
+    try {
+      localStorage.setItem('fl-theme', theme)
+    } catch {
+      // Ignore storage access restrictions
+    }
   }, [theme])
 
   useEffect(() => {

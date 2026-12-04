@@ -3,7 +3,8 @@
   Terms of Service, Compliance Tasks/RFIs, Wallets, and Bank Accounts.
 */
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/AppRail'
 import { Kicker, type Notice, NoticeBanner, StatusPill } from '../../components/ui'
@@ -64,21 +65,32 @@ type KycCache = {
   availableRails: AvailableBankChannel[]
 }
 
-export function KycPage() {
+export function KycPage({ session }: { session: Session }) {
   const navigate = useNavigate()
-  const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [status, setStatus] = useState<OnboardingStatus | null>(null)
-  const [tasks, setTasks] = useState<ComplianceTask[]>([])
-  const [endorsements, setEndorsements] = useState<EndorsementSummary[]>([])
-  const [wallets, setWallets] = useState<WalletRow[]>([])
-  const [accounts, setAccounts] = useState<VirtualAccountRow[]>([])
-  const [availableRails, setAvailableRails] = useState<AvailableBankChannel[]>([])
+  const [initialCache] = useState(() => readCache<KycCache>(session.user.id, 'kyc'))
+  const [profile, setProfile] = useState<UserProfile | null>(initialCache?.profile ?? null)
+  const [status, setStatus] = useState<OnboardingStatus | null>(initialCache?.status ?? null)
+  const [tasks, setTasks] = useState<ComplianceTask[]>(initialCache?.tasks ?? [])
+  const [endorsements, setEndorsements] = useState<EndorsementSummary[]>(
+    initialCache?.endorsements ?? [],
+  )
+  const [wallets, setWallets] = useState<WalletRow[]>(initialCache?.wallets ?? [])
+  const [accounts, setAccounts] = useState<VirtualAccountRow[]>(initialCache?.accounts ?? [])
+  const [availableRails, setAvailableRails] = useState<AvailableBankChannel[]>(
+    initialCache?.availableRails ?? [],
+  )
   const [hostedKycUrl, setHostedKycUrl] = useState<string | null>(null)
-  const [selectedWalletId, setSelectedWalletId] = useState('')
+  const [selectedWalletId, setSelectedWalletId] = useState(() => {
+    const cachedWallets = initialCache?.wallets ?? []
+    if (cachedWallets.length === 0) return ''
+    return (cachedWallets.find((w) => w.is_primary) ?? cachedWallets[0]).id
+  })
+  const [loading, setLoading] = useState(!initialCache)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const hydratedRef = useRef(false)
+  const hydratedRef = useRef(Boolean(initialCache))
+  const awaitingReturnRef = useRef(false)
 
   const applySnapshot = useCallback((snap: KycCache) => {
     setProfile(snap.profile)
@@ -146,6 +158,8 @@ export function KycPage() {
         setLoadFailed(false)
       } catch {
         setLoadFailed(true)
+      } finally {
+        setLoading(false)
       }
     },
     [navigate, applySnapshot],
@@ -161,9 +175,32 @@ export function KycPage() {
     accounts.some((a) => a.status === 'pending')
 
   const { run: reload } = useAutoSync(fetchSnapshot, {
-    intervalMs: 20_000,
+    hasCache: Boolean(initialCache),
+    intervalMs: 8_000,
     pollEnabled: hasDueAccount && (!verified || hasPendingRail),
   })
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('returned')) {
+      window.history.replaceState({}, '', '/kyc')
+      void reload(true, true)
+    }
+
+    const syncOnReturn = () => {
+      if (document.visibilityState === 'visible' && awaitingReturnRef.current) {
+        awaitingReturnRef.current = false
+        void reload(true, true)
+      }
+    }
+
+    window.addEventListener('focus', syncOnReturn)
+    document.addEventListener('visibilitychange', syncOnReturn)
+    return () => {
+      window.removeEventListener('focus', syncOnReturn)
+      document.removeEventListener('visibilitychange', syncOnReturn)
+    }
+  }, [reload])
 
   async function runAction(key: string, fn: () => Promise<void>, fallbackError: string) {
     setNotice(null)
@@ -210,9 +247,13 @@ export function KycPage() {
     await runAction(
       'tos',
       async () => {
-        const res = await getTosLink(window.location.href)
-        if (res.tos_url) window.open(res.tos_url, '_blank', 'noopener,noreferrer')
-        else setNotice({ kind: 'error', message: 'Terms of Service URL is unavailable right now.' })
+        const res = await getTosLink(`${window.location.origin}/kyc?returned=tos`)
+        if (res.tos_url) {
+          awaitingReturnRef.current = true
+          window.open(res.tos_url, '_blank', 'noopener,noreferrer')
+        } else {
+          setNotice({ kind: 'error', message: 'Terms of Service URL is unavailable right now.' })
+        }
       },
       'Could not fetch Terms link.',
     )
@@ -226,6 +267,7 @@ export function KycPage() {
         const url = res.kyc_url || hostedKycUrl
         if (url) {
           setHostedKycUrl(url)
+          awaitingReturnRef.current = true
           window.open(url, '_blank', 'noopener,noreferrer')
         } else {
           setNotice({ kind: 'error', message: 'Verification link is not ready yet.' })
@@ -242,6 +284,7 @@ export function KycPage() {
         const res = t.information_request_id
           ? await getRfiLink(t.information_request_id)
           : await getSubmissionLink(t.submission_id)
+        awaitingReturnRef.current = true
         window.open(res.url, '_blank', 'noopener,noreferrer')
       },
       'Could not open compliance task.',
@@ -450,45 +493,59 @@ export function KycPage() {
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <div className="min-w-0 space-y-6">
-            {!hasDueAccount && (
-              <OnboardingForm
-                initialLegalName={profile?.full_name ?? ''}
-                busy={busyAction !== null}
-                onSubmit={handleStartOnboarding}
-              />
-            )}
-
-            {hasDueAccount && !verified && kyc !== 'rejected' && (
-              <VerificationTasks
-                tosAccepted={tosAccepted}
-                kycApproved={kycApproved}
-                tasks={tasks}
-                busyAction={busyAction}
-                onOpenTos={() => void handleOpenTos()}
-                onOpenKyc={() => void handleOpenKyc()}
-                onSandboxApprove={() => void handleSandboxApprove()}
-                onOpenTask={(t) => void handleOpenTask(t)}
-              />
-            )}
-
-            {verified && (
+            {loading ? (
+              <div className="rounded-3xl border border-line bg-paper p-6">
+                <div className="h-5 w-48 animate-pulse rounded-full bg-fog" />
+                <div className="mt-3 h-4 w-72 animate-pulse rounded-full bg-fog" />
+                <div className="mt-6 h-11 w-full animate-pulse rounded-2xl bg-fog" />
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div className="h-11 animate-pulse rounded-2xl bg-fog" />
+                  <div className="h-11 animate-pulse rounded-2xl bg-fog" />
+                </div>
+              </div>
+            ) : (
               <>
-                <WalletsSection
-                  wallets={wallets}
-                  busyAction={busyAction}
-                  onProvisionVault={() => void handleProvisionVault()}
-                  onLinkExternal={handleLinkExternal}
-                />
-                <BankAccountsSection
-                  wallets={wallets}
-                  selectedWalletId={selectedWalletId}
-                  onSelectWallet={setSelectedWalletId}
-                  accounts={accounts}
-                  availableRails={availableRails}
-                  endorsements={endorsements}
-                  busyAction={busyAction}
-                  onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
-                />
+                {!hasDueAccount && (
+                  <OnboardingForm
+                    initialLegalName={profile?.full_name ?? ''}
+                    busy={busyAction !== null}
+                    onSubmit={handleStartOnboarding}
+                  />
+                )}
+
+                {hasDueAccount && !verified && kyc !== 'rejected' && (
+                  <VerificationTasks
+                    tosAccepted={tosAccepted}
+                    kycApproved={kycApproved}
+                    tasks={tasks}
+                    busyAction={busyAction}
+                    onOpenTos={() => void handleOpenTos()}
+                    onOpenKyc={() => void handleOpenKyc()}
+                    onSandboxApprove={() => void handleSandboxApprove()}
+                    onOpenTask={(t) => void handleOpenTask(t)}
+                  />
+                )}
+
+                {verified && (
+                  <>
+                    <WalletsSection
+                      wallets={wallets}
+                      busyAction={busyAction}
+                      onProvisionVault={() => void handleProvisionVault()}
+                      onLinkExternal={handleLinkExternal}
+                    />
+                    <BankAccountsSection
+                      wallets={wallets}
+                      selectedWalletId={selectedWalletId}
+                      onSelectWallet={setSelectedWalletId}
+                      accounts={accounts}
+                      availableRails={availableRails}
+                      endorsements={endorsements}
+                      busyAction={busyAction}
+                      onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
+                    />
+                  </>
+                )}
               </>
             )}
           </div>

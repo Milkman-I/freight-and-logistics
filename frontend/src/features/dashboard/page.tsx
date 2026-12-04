@@ -99,6 +99,11 @@ export function Dashboard({ session }: { session: Session }) {
           recipients: moneyData.recipients,
           balances: moneyData.balanceMap,
         })
+      } catch (err) {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Could not load dashboard data.',
+        })
       } finally {
         setLoading(false)
       }
@@ -146,8 +151,9 @@ export function Dashboard({ session }: { session: Session }) {
 
   const chip = useMemo(() => {
     const now = new Date(anchorTs)
+    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
     const thisMonth = `${now.getFullYear()}-${now.getMonth()}`
-    const prevMonth = `${now.getFullYear()}-${now.getMonth() - 1}`
+    const prevMonth = `${prevDate.getFullYear()}-${prevDate.getMonth()}`
     const [cur, prev] = [thisMonth, prevMonth].map((k) =>
       settled
         .filter((t) => {

@@ -17,12 +17,17 @@ export function useCopy(timeoutMs = 1800) {
 
   const copy = useCallback(
     async (text: string, key = 'default') => {
-      await navigator.clipboard.writeText(text)
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        return false
+      }
       setCopiedKey(key)
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       timerRef.current = window.setTimeout(() => {
         setCopiedKey((cur) => (cur === key ? null : cur))
       }, timeoutMs)
+      return true
     },
     [timeoutMs],
   )

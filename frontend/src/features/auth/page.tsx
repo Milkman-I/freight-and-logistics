@@ -69,33 +69,57 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
     }
 
     setFormLoading(true)
-    if (isSignup) {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: [firstName, lastName].filter(Boolean).join(' '),
+    try {
+      if (isSignup) {
+        try {
+          sessionStorage.setItem('fl-post-signup', '1')
+        } catch {
+          // Ignore storage access restrictions
+        }
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: [firstName, lastName].filter(Boolean).join(' '),
+            },
           },
-        },
-      })
-      if (error) setNotice({ kind: 'error', message: error.message })
-      else if (data.session) {
-        navigate('/kyc')
-      } else {
-        setNotice({
-          kind: 'success',
-          message: 'Account created! Check your inbox for the confirmation email, then log in.',
         })
+        if (error) {
+          try {
+            sessionStorage.removeItem('fl-post-signup')
+          } catch {
+            // Ignore storage access restrictions
+          }
+          setNotice({ kind: 'error', message: error.message })
+        } else if (data.session) {
+          navigate('/kyc', { replace: true })
+        } else {
+          try {
+            sessionStorage.removeItem('fl-post-signup')
+          } catch {
+            // Ignore storage access restrictions
+          }
+          setNotice({
+            kind: 'success',
+            message: 'Account created! Check your inbox for the confirmation email, then log in.',
+          })
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        })
+        if (error) setNotice({ kind: 'error', message: mapAuthError(error.message) })
       }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
       })
-      if (error) setNotice({ kind: 'error', message: mapAuthError(error.message) })
+    } finally {
+      setFormLoading(false)
     }
-    setFormLoading(false)
   }
 
   const ctaLabel = isSignup ? 'Create account' : 'Sign in'

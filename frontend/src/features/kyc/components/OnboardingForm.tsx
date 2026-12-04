@@ -2,7 +2,7 @@
    kyc/components/OnboardingForm — Stage 1 Individual KYC / Business KYB form.
    ============================================================ */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FieldLabel, PillButton, SectionCard, Select, TextInput } from '../../../components/ui'
 import { getCategories, getCountries } from '../../../services/api'
 import { readCache, writeCache } from '../../../services/cache'
@@ -24,7 +24,9 @@ export function OnboardingForm({
   }) => Promise<void>
 }) {
   const [accountType, setAccountType] = useState<AccountType>('individual')
-  const [legalName, setLegalName] = useState(initialLegalName)
+  const accountTypeRef = useRef<AccountType>('individual')
+  const [legalName, setLegalName] = useState<string | null>(null)
+  const effectiveLegalName = legalName ?? initialLegalName
   const [country, setCountry] = useState('US')
   const [countries, setCountries] = useState<MetaCountry[]>(
     () => readCache<MetaCountry[]>('meta', 'countries') ?? [],
@@ -32,7 +34,7 @@ export function OnboardingForm({
   const [categories, setCategories] = useState<MetaCategory[]>(
     () => readCache<MetaCategory[]>('meta', 'categories:individual') ?? [],
   )
-  const [category, setCategory] = useState(() => categories[0]?.code ?? '')
+  const [category, setCategory] = useState(() => categories[0]?.code ?? 'employed')
 
   useEffect(() => {
     if (countries.length > 0) return
@@ -46,16 +48,21 @@ export function OnboardingForm({
 
   useEffect(() => {
     if (categories.length > 0) return
-    void getCategories(accountType)
+    const targetType = accountType
+    void getCategories(targetType)
       .then((list) => {
+        if (accountTypeRef.current !== targetType) return
         setCategories(list)
-        writeCache('meta', `categories:${accountType}`, list)
-        if (list.length > 0) setCategory((prev) => prev || list[0].code)
+        writeCache('meta', `categories:${targetType}`, list)
+        if (list.length > 0) {
+          setCategory((prev) => (list.some((c) => c.code === prev) ? prev : list[0].code))
+        }
       })
       .catch(() => null)
   }, [accountType, categories.length])
 
   function handleTypeChange(nextType: AccountType) {
+    accountTypeRef.current = nextType
     setAccountType(nextType)
     const cacheKey = `categories:${nextType}`
     const cached = readCache<MetaCategory[]>('meta', cacheKey)
@@ -66,6 +73,7 @@ export function OnboardingForm({
     }
     void getCategories(nextType)
       .then((list) => {
+        if (accountTypeRef.current !== nextType) return
         setCategories(list)
         writeCache('meta', cacheKey, list)
         if (list.length > 0) {
@@ -101,7 +109,7 @@ export function OnboardingForm({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          void onSubmit({ type: accountType, name: legalName, country, category })
+          void onSubmit({ type: accountType, name: effectiveLegalName, country, category })
         }}
         className="mt-6 space-y-4"
       >
@@ -110,7 +118,7 @@ export function OnboardingForm({
             {accountType === 'business' ? 'Registered legal business name' : 'Full legal name'}
           </FieldLabel>
           <TextInput
-            value={legalName}
+            value={effectiveLegalName}
             onChange={(e) => setLegalName(e.target.value)}
             placeholder={accountType === 'business' ? 'Acme Freight LLC' : 'Jane Doe'}
           />
