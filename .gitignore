@@ -5,6 +5,16 @@ dist/
 # env & secrets — never commit
 .env
 .env.*
+!.env.example
+*.pem
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
 
 # logs & OS noise
 *.log

@@ -1,0 +1,188 @@
+from typing import Any, Self
+
+import httpx
+
+from app.config import Settings, get_settings
+from app.core.errors import DueAPIError
+
+
+class DueClient:
+    """Async HTTP client wrapping Due /v1, /fx, and /dev endpoints."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings or get_settings()
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(30.0, connect=10.0),
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.aclose()
+
+    def _headers(
+        self,
+        *,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+        with_auth: bool = True,
+    ) -> dict[str, str]:
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if with_auth:
+            key = self._settings.due_api_key.strip()
+            if not key:
+                raise DueAPIError(503, "due_not_configured", "DUE_API_KEY is not configured.")
+            headers["Authorization"] = f"Bearer {key}"
+        if account_id:
+            headers["Due-Account-Id"] = account_id
+        if delegated_user_id:
+            headers["Due-Delegated-User-Id"] = delegated_user_id
+        return headers
+
+    def _raise_for_response(self, res: httpx.Response) -> None:
+        if res.is_success:
+            return
+        try:
+            body = res.json()
+        except ValueError:
+            body = {"message": res.text or f"HTTP {res.status_code}"}
+
+        if not isinstance(body, dict):
+            body = {"message": str(body)}
+
+        code = str(body.get("code") or body.get("dueCode") or "due_api_error")
+        message = str(body.get("message") or f"Due API error ({res.status_code})")
+        data = body.get("data")
+        fields = data if isinstance(data, dict) else None
+        request_id = body.get("requestId")
+        raise DueAPIError(
+            status_code=res.status_code,
+            code=code,
+            message=message,
+            fields=fields,
+            request_id=str(request_id) if request_id else None,
+            raw=body,
+        )
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: Any = None,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+        base_url: str | None = None,
+        with_auth: bool = True,
+    ) -> Any:
+        root = (base_url or self._settings.due_api_url).rstrip("/")
+        headers = self._headers(
+            account_id=account_id,
+            delegated_user_id=delegated_user_id,
+            with_auth=with_auth,
+        )
+        clean_params = {k: v for k, v in (params or {}).items() if v is not None}
+        url = f"{root}/{path.lstrip('/')}"
+        res = await self._get_client().request(
+            method,
+            url,
+            headers=headers,
+            params=clean_params or None,
+            json=json_body,
+        )
+        self._raise_for_response(res)
+        if not res.content:
+            return {}
+        return res.json()
+
+    async def get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+    ) -> Any:
+        return await self.request(
+            "GET",
+            path,
+            params=params,
+            account_id=account_id,
+            delegated_user_id=delegated_user_id,
+        )
+
+    async def post(
+        self,
+        path: str,
+        *,
+        json_body: Any = None,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+    ) -> Any:
+        return await self.request(
+            "POST",
+            path,
+            params=params,
+            json_body=json_body,
+            account_id=account_id,
+            delegated_user_id=delegated_user_id,
+        )
+
+    async def delete(
+        self,
+        path: str,
+        *,
+        account_id: str | None = None,
+    ) -> Any:
+        return await self.request("DELETE", path, account_id=account_id)
+
+    async def fx_get(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
+        return await self.request(
+            "GET",
+            path,
+            params=params,
+            base_url=self._settings.due_fx_url,
+            with_auth=False,
+        )
+
+    async def fx_post(self, path: str, *, json_body: Any = None) -> Any:
+        return await self.request(
+            "POST",
+            path,
+            json_body=json_body,
+            base_url=self._settings.due_fx_url,
+            with_auth=False,
+        )
+
+
+_due_client: DueClient | None = None
+
+
+def get_due_client() -> DueClient:
+    """Return the shared pooled DueClient instance."""
+    global _due_client
+    if _due_client is None:
+        _due_client = DueClient()
+    return _due_client
+
+
+async def close_due_client() -> None:
+    """Close and clear the shared DueClient HTTP connection pool."""
+    global _due_client
+    if _due_client is not None:
+        await _due_client.aclose()
+        _due_client = None

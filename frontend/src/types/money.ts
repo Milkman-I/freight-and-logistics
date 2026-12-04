@@ -1,0 +1,163 @@
+/* ============================================================
+   F&L types — money & onboarding (src/types/money.ts)
+   Mirrors FastAPI responses & clean Supabase tables.
+   ============================================================ */
+
+import type { AccountType, KycStatus, TosStatus } from './user'
+
+export type MetaCategory = {
+  code: string
+  name: string
+  accountType?: AccountType
+  active?: boolean
+}
+
+export type MetaCountry = {
+  code: string
+  name: string
+  currency?: string
+  schemas?: string[]
+  isSupported?: boolean
+}
+
+export type OnboardingStatus = {
+  due_account_id: string | null
+  account_type: AccountType | null
+  country: string | null
+  category: string | null
+  kyc_status: KycStatus
+  tos_status: TosStatus
+  tos_url: string | null
+  open_tasks_count: number
+}
+
+export type OnboardingAccountResponse = {
+  due_account_id: string
+  kyc_status: KycStatus
+  tos_status: TosStatus
+  tos_url: string | null
+  kyc_url: string | null
+}
+
+export type ComplianceTask = {
+  submission_id: string
+  information_request_id: string | null
+  kind: string
+  preset_code: string | null
+  subject_kind: string | null
+  is_video_id: boolean
+  attempt_number: number
+  status: string
+}
+
+export type EndorsementSummary = {
+  code: string
+  status: string
+}
+
+export type ComplianceTasksResponse = {
+  tasks: ComplianceTask[]
+  endorsements: EndorsementSummary[]
+}
+
+export type EndorsementRequestResponse = {
+  code: string
+  status: string
+  open_submission_id: string | null
+}
+
+export type HostedLinkResponse = {
+  url: string
+  kind: 'hosted_submission' | 'sumsub_video_id' | 'rfi_session'
+}
+
+export type WalletRow = {
+  id: string
+  user_id: string
+  kind: 'due_vault' | 'external'
+  due_wallet_id: string | null
+  due_vault_key_id: string | null
+  address: string
+  network_family: 'evm' | 'starknet'
+  is_primary: boolean
+  created_at: string
+}
+
+export type VirtualAccountRow = {
+  id: string
+  user_id: string
+  wallet_id: string | null
+  due_va_id: string | null
+  due_va_key: string
+  schema_in: string
+  currency_in: string
+  rail_out: string
+  currency_out: string
+  reference: string | null
+  routing_number: string | null
+  account_number: string | null
+  iban: string | null
+  bank_name: string | null
+  beneficiary_name: string | null
+  is_named: boolean
+  status: 'pending' | 'active' | 'failed'
+  created_at: string
+}
+
+export type RecipientRow = {
+  id: string
+  user_id: string
+  due_recipient_id: string
+  label: string
+  schema: string
+  is_external: boolean
+  is_active: boolean
+  details: Record<string, unknown>
+  created_at: string
+}
+
+export type TransferRow = {
+  id: string
+  user_id: string
+  wallet_id: string | null
+  recipient_id: string | null
+  due_transfer_id: string
+  external_id: string | null
+  direction: 'in' | 'out'
+  amount_minor: number
+  currency: string
+  source_currency: string | null
+  destination_currency: string | null
+  rail: string | null
+  status: string
+  fx_rate: string | number | null
+  fee_minor: number
+  app_fee_minor: number
+  usd_equivalent_minor: number | null
+  description: string
+  counterparty: string
+  category: string
+  created_at: string
+}
+
+export type TransferEstimateOrQuoteRequest = {
+  source: {
+    rail: string
+    currency: string
+    amount?: string | null
+    channel_type?: string | null
+  }
+  destination: {
+    rail: string
+    currency: string
+    amount?: string | null
+    channel_type?: string | null
+  }
+}
+
+export type CreateTransferResponse = {
+  transfer: TransferRow
+  execution_mode: 'vault_submitted' | 'funding_address' | 'fiat_instructions' | 'idempotent_replay'
+  funding_address?: { details?: Record<string, unknown> } | null
+  transfer_instructions?: Record<string, unknown> | null
+}

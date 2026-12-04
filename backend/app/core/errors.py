@@ -1,0 +1,40 @@
+from typing import Any
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+
+class DueAPIError(Exception):
+    """Normalized error raised when Due API rejects a request or platform rules fail."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+        request_id: str | None = None,
+        raw: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.fields = fields
+        self.request_id = request_id
+        self.raw = raw or {}
+
+
+async def due_api_error_handler(_request: Request, exc: DueAPIError) -> JSONResponse:
+    """Render DueAPIError in the unified API error shape."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "detail": {
+                "code": exc.code,
+                "message": exc.message,
+                "fields": exc.fields,
+            }
+        },
+    )
