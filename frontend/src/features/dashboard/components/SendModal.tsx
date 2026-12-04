@@ -13,6 +13,7 @@ import {
   StatusPill,
   TextInput,
 } from '../../../components/ui'
+import { useCopy } from '../../../hooks/useCopy'
 import { createRecipient, createTransfer, quoteTransfer } from '../../../services/api'
 import type { CreateTransferResponse, RecipientRow, WalletRow } from '../../../types/money'
 
@@ -40,7 +41,7 @@ export function SendModal({
   const [result, setResult] = useState<CreateTransferResponse | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [copiedAddr, setCopiedAddr] = useState(false)
+  const { isCopied, copy } = useCopy()
 
   // New recipient sub-form
   const [showNewRec, setShowNewRec] = useState(false)
@@ -161,12 +162,6 @@ export function SendModal({
     }
   }
 
-  async function copyFundingAddress(addr: string) {
-    await navigator.clipboard.writeText(addr)
-    setCopiedAddr(true)
-    window.setTimeout(() => setCopiedAddr(false), 1800)
-  }
-
   const quoteDst = quoteRes?.destination as Record<string, unknown> | undefined
   const quoteSrc = quoteRes?.source as Record<string, unknown> | undefined
   const fundingAddress = result?.funding_address?.details?.address
@@ -224,11 +219,7 @@ export function SendModal({
           ))}
         </div>
 
-        <NoticeBanner
-          notice={notice}
-          onDismiss={() => setNotice(null)}
-          className="mt-4"
-        />
+        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-4" />
 
         {result ? (
           <div className="mt-6 space-y-4">
@@ -245,10 +236,10 @@ export function SendModal({
                     </p>
                     <button
                       type="button"
-                      onClick={() => void copyFundingAddress(fundingAddress)}
+                      onClick={() => void copy(fundingAddress)}
                       className="text-[11px] font-bold text-moss underline dark:text-lime"
                     >
-                      {copiedAddr ? 'Copied' : 'Copy'}
+                      {isCopied() ? 'Copied' : 'Copy'}
                     </button>
                   </div>
                   <p className="mt-1 break-all font-mono text-xs font-bold text-ink">

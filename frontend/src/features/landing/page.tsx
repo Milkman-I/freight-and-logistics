@@ -67,7 +67,10 @@ export function Landing({ session }: { session: Session | null }) {
       </section>
 
       {/* 3. Horizontal Rail Pill Marquee */}
-      <section aria-label="Supported payment rails" className="fl-marquee-wrap overflow-hidden py-4">
+      <section
+        aria-label="Supported payment rails"
+        className="fl-marquee-wrap overflow-hidden py-4"
+      >
         <div className="fl-marquee-track flex w-max gap-3.5">
           {[...RAIL_PILLS, ...RAIL_PILLS].map((pill, idx) => (
             <div
@@ -355,7 +358,14 @@ export function Landing({ session }: { session: Session | null }) {
       {/* 10. Security & Compliance Statement */}
       <section id="security" className="mx-auto max-w-6xl px-6 py-24 text-center">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E9F5DF] text-[#163300]">
-          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+          <svg
+            viewBox="0 0 24 24"
+            className="h-7 w-7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            aria-hidden
+          >
             <rect x={4} y={11} width={16} height={10} rx={2.5} />
             <path d="M8 11V7a4 4 0 0 1 8 0v4" />
           </svg>
@@ -368,8 +378,8 @@ export function Landing({ session }: { session: Session | null }) {
         </h2>
 
         <p className="mx-auto mt-5 max-w-lg text-sm leading-relaxed text-[#45553B] sm:text-base">
-          Security and compliance are built in from day one — automated KYC/KYB screening, MPC
-          Vault key isolation, row-level Supabase policies, and signed webhooks in one platform.
+          Security and compliance are built in from day one — automated KYC/KYB screening, MPC Vault
+          key isolation, row-level Supabase policies, and signed webhooks in one platform.
         </p>
 
         <div className="relative mx-auto mt-12 h-72 overflow-hidden rounded-[36px] border border-[#33461F] bg-[#12260A] sm:h-80">
@@ -384,7 +394,14 @@ export function Landing({ session }: { session: Session | null }) {
           />
 
           <div className="absolute right-6 top-6 flex h-12 w-12 items-center justify-center rounded-full border border-[#33461F] bg-[#163300] text-[#9FE870]">
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+            <svg
+              viewBox="0 0 24 24"
+              className="h-6 w-6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden
+            >
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
               <path d="m9 12 2 2 4-4" />
             </svg>
@@ -468,9 +485,7 @@ export function Landing({ session }: { session: Session | null }) {
                         : 'border-[#E6EAE4] bg-[#FDFDFC]'
                   }`}
                 />
-                <span className="mt-4 font-mono text-xs font-bold text-[#5B8A1E]">
-                  {step.step}
-                </span>
+                <span className="mt-4 font-mono text-xs font-bold text-[#5B8A1E]">{step.step}</span>
                 <h3
                   className={`mt-1 text-base font-bold tracking-tight ${
                     active ? 'text-[#163300]' : 'text-[#45553B]'

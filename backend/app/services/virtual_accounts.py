@@ -151,27 +151,32 @@ async def create_virtual_account(
         and str(c.get("currencyCode", "")).upper() == currency_in
         and payload.schema_in in (c.get("railSettings") or {}).get("schemas", [])
     ]
-    if matching:
-        required_codes: set[str] = set()
-        for ch in matching:
-            for code in ch.get("endorsementsRequired") or []:
-                required_codes.add(str(code))
-        if required_codes:
-            end_rows = await sb.fetch_many(
-                "endorsements",
-                {"user_id": user.id},
-                columns="code,status",
-                in_filters={"code": list(required_codes)},
+    if not matching:
+        raise DueAPIError(
+            400,
+            "channel_not_available",
+            f"{currency_in} bank accounts ({payload.schema_in}) are not available for your account country.",
+        )
+    required_codes: set[str] = set()
+    for ch in matching:
+        for code in ch.get("endorsementsRequired") or []:
+            required_codes.add(str(code))
+    if required_codes:
+        end_rows = await sb.fetch_many(
+            "endorsements",
+            {"user_id": user.id},
+            columns="code,status",
+            in_filters={"code": list(required_codes)},
+        )
+        approved = {r["code"] for r in end_rows if r.get("status") == "approved"}
+        missing = sorted(required_codes - approved)
+        if missing:
+            raise DueAPIError(
+                400,
+                "endorsement_required",
+                f"Required endorsements not approved yet: {', '.join(missing)}",
+                fields={"missing_endorsements": missing},
             )
-            approved = {r["code"] for r in end_rows if r.get("status") == "approved"}
-            missing = sorted(required_codes - approved)
-            if missing:
-                raise DueAPIError(
-                    400,
-                    "endorsement_required",
-                    f"Required endorsements not approved yet: {', '.join(missing)}",
-                    fields={"missing_endorsements": missing},
-                )
 
     reference = payload.reference or f"fl-{user.id[:8]}-{currency_in.lower()}-{rail_out}"
     body: dict[str, Any] = {

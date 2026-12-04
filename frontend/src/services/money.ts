@@ -31,13 +31,20 @@ function swallowOnboardingPending<T>(fallback: T) {
   }
 }
 
-function extractBalanceEntries(raw: unknown): Array<{ currency: string; amount: string | number }> {
-  if (Array.isArray(raw)) return raw as Array<{ currency: string; amount: string | number }>
+type BalanceEntry = {
+  token?: string
+  currency?: string
+  balance?: string | number
+  amount?: string | number
+}
+
+function extractBalanceEntries(raw: unknown): BalanceEntry[] {
+  if (Array.isArray(raw)) return raw as BalanceEntry[]
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>
     for (const key of ['balances', 'items', 'tokens']) {
       if (Array.isArray(obj[key])) {
-        return obj[key] as Array<{ currency: string; amount: string | number }>
+        return obj[key] as BalanceEntry[]
       }
     }
   }
@@ -54,16 +61,14 @@ export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney>
 
   const balanceMap: Record<string, number> = {}
   const balanceResults = await Promise.all(
-    wallets
-      .filter((w) => w.due_wallet_id)
-      .map((w) => getWalletBalance(w.id).catch(() => null)),
+    wallets.filter((w) => w.due_wallet_id).map((w) => getWalletBalance(w.id).catch(() => null)),
   )
 
   for (const res of balanceResults) {
     for (const entry of extractBalanceEntries(res)) {
-      const cur = String(entry.currency || '').toUpperCase()
-      const num = Number(entry.amount ?? 0)
-      if (!cur || Number.isNaN(num)) continue
+      const cur = String(entry.token ?? entry.currency ?? '').toUpperCase()
+      const num = Number(entry.balance ?? entry.amount ?? 0)
+      if (!cur || Number.isNaN(num) || num === 0) continue
       balanceMap[cur] = (balanceMap[cur] ?? 0) + Math.round(num * macroOf(cur))
     }
   }

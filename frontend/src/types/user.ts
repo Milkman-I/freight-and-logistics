@@ -3,12 +3,7 @@
    Mirrors public.profiles on Supabase.
    ============================================================ */
 
-export type KycStatus =
-  | 'not_started'
-  | 'under_review'
-  | 'incomplete'
-  | 'approved'
-  | 'rejected'
+export type KycStatus = 'not_started' | 'under_review' | 'incomplete' | 'approved' | 'rejected'
 
 export type TosStatus = 'pending' | 'accepted'
 

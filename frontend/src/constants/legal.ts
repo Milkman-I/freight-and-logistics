@@ -24,7 +24,7 @@ export const TERMS: LegalDoc = {
         'F&L provides only this website and your dashboard. We do not hold, store, custody, access, move, or control your money at any point — not before, during, or after a payment. Nothing you deposit ever belongs to F&L or sits in F&L custody.',
         'All financial activity is issued, held, and operated by our payments provider together with its partner institutions: virtual account details are issued by them, incoming funds are held by them, identity (KYC) and compliance decisions are made by them, conversion into stablecoins is executed by them, and the sweep of funds to the Base wallet you designate is performed by them.',
         'Our payments provider also controls account actions: freezes, blocks, reversals, refunds, disclosures to banks or authorities, and any restriction on your ability to receive funds. These are provider decisions that F&L does not participate in and cannot influence or override.',
-        'Because we hold nothing and control nothing, F&L cannot retrieve, recover, reverse, or refund your funds. If funds are frozen, delayed, or lost at the provider, your recourse is against our payments provider under our payments provider\'s own terms — not against F&L.',
+        "Because we hold nothing and control nothing, F&L cannot retrieve, recover, reverse, or refund your funds. If funds are frozen, delayed, or lost at the provider, your recourse is against our payments provider under our payments provider's own terms — not against F&L.",
       ],
     },
     {
@@ -59,7 +59,7 @@ export const TERMS: LegalDoc = {
       title: '7. Suspension & termination',
       body: [
         'You may close your account at any time, provided all pending activity is resolved and required record-keeping windows have passed. We may suspend or terminate access where breach of these Terms, applicable law, or compliance requirements require it.',
-        'F&L holds no balances, so account closure affects only your access to the website and dashboard. Any funds still at the payments provider are handled entirely under our payments provider\'s terms — typically swept to your designated Base wallet or returned through the provider\'s own procedures. We cannot and do not return, hold, or forward any funds ourselves.',
+        "F&L holds no balances, so account closure affects only your access to the website and dashboard. Any funds still at the payments provider are handled entirely under our payments provider's terms — typically swept to your designated Base wallet or returned through the provider's own procedures. We cannot and do not return, hold, or forward any funds ourselves.",
       ],
     },
     {

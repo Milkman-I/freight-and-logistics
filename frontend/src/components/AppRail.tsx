@@ -37,8 +37,18 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
 
   const navItems = [
     { id: 'home' as const, label: 'Overview', icon: ICONS.home, onClick: () => navigate('/app') },
-    { id: 'history' as const, label: 'Activity', icon: ICONS.list, onClick: () => toId('history') },
-    { id: 'accounts' as const, label: 'Accounts', icon: ICONS.doc, onClick: () => toId('accounts') },
+    {
+      id: 'history' as const,
+      label: 'Activity',
+      icon: ICONS.list,
+      onClick: () => navigate('/activity'),
+    },
+    {
+      id: 'accounts' as const,
+      label: 'Accounts',
+      icon: ICONS.doc,
+      onClick: () => toId('accounts'),
+    },
     {
       id: 'kyc' as const,
       label: verified ? 'Setup' : 'Verify',
@@ -70,14 +80,15 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
                   type="button"
                   onClick={item.onClick}
                   className={`relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                    isActive
-                      ? 'bg-[#9FE870] text-[#163300]'
-                      : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                    isActive ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
                   }`}
                 >
                   <span>{item.label}</span>
                   {item.dot && !isActive && (
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#9FE870]" aria-hidden />
+                    <span
+                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#9FE870]"
+                      aria-hidden
+                    />
                   )}
                 </button>
               )
@@ -136,11 +147,29 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
 
 function ThemeIcon({ theme }: { theme: 'light' | 'dark' }) {
   return theme === 'light' ? (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <path d="M20.5 14.6A8.2 8.2 0 0 1 9.4 3.5a8.2 8.2 0 1 0 11.1 11.1Z" />
     </svg>
   ) : (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <circle cx={12} cy={12} r={4} />
       <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19" />
     </svg>

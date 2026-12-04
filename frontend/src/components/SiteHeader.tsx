@@ -30,11 +30,19 @@ export function SiteHeader({ anchorPrefix = '' }: { anchorPrefix?: string }) {
         </nav>
 
         {anchorPrefix ? (
-          <Link to="/" aria-label="F&L home" className="lg:absolute lg:left-1/2 lg:-translate-x-1/2">
+          <Link
+            to="/"
+            aria-label="F&L home"
+            className="lg:absolute lg:left-1/2 lg:-translate-x-1/2"
+          >
             <Logo variant="dark" />
           </Link>
         ) : (
-          <a href="#top" aria-label="F&L home" className="lg:absolute lg:left-1/2 lg:-translate-x-1/2">
+          <a
+            href="#top"
+            aria-label="F&L home"
+            className="lg:absolute lg:left-1/2 lg:-translate-x-1/2"
+          >
             <Logo variant="dark" />
           </a>
         )}

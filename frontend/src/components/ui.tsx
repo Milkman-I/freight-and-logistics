@@ -321,3 +321,26 @@ export function EmptyState({ text }: { text: string }) {
     </div>
   )
 }
+
+export function LivePill({ syncing }: { syncing: boolean }) {
+  return (
+    <span
+      className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
+      aria-live="polite"
+    >
+      <span
+        className={`h-2 w-2 rounded-full bg-[#5B8A1E] ${syncing ? 'animate-pulse' : ''}`}
+        aria-hidden
+      />
+      {syncing ? 'Auto-syncing' : 'Live'}
+    </span>
+  )
+}
+
+export function PageLoader() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-paper">
+      <div className="h-9 w-9 animate-pulse rounded-full bg-[#9FE870]/40" />
+    </div>
+  )
+}

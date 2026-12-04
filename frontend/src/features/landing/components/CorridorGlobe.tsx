@@ -57,11 +57,7 @@ export function CorridorGlobe() {
           </div>
 
           <div className="relative flex items-center justify-center">
-            <svg
-              viewBox="0 0 280 280"
-              className="h-60 w-60 sm:h-72 sm:w-72"
-              aria-hidden
-            >
+            <svg viewBox="0 0 280 280" className="h-60 w-60 sm:h-72 sm:w-72" aria-hidden>
               {DOT_ROWS.map((count, rIdx) => {
                 const y = 30 + rIdx * 22
                 const spacing = 17

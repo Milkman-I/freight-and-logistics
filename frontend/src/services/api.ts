@@ -5,10 +5,10 @@
 
 import { supabase } from './supabase'
 import type {
+  AvailableBankChannel,
   ComplianceTasksResponse,
   CreateTransferResponse,
   EndorsementRequestResponse,
-  EndorsementSummary,
   HostedLinkResponse,
   MetaCategory,
   MetaCountry,
@@ -113,9 +113,18 @@ async function apiRequest<T>(
 }
 
 function formatCodeLabel(code: string): string {
-  return code
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
+  return code.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function extractList(raw: unknown, ...keys: string[]): unknown[] {
+  if (Array.isArray(raw)) return raw
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>
+    for (const k of keys) {
+      if (Array.isArray(obj[k])) return obj[k] as unknown[]
+    }
+  }
+  return []
 }
 
 // ---------- Meta ----------
@@ -125,10 +134,7 @@ export async function getCategories(accountType: AccountType): Promise<MetaCateg
     `/api/meta/categories?account_type=${encodeURIComponent(accountType)}`,
     { auth: false },
   )
-  const items = Array.isArray(raw)
-    ? raw
-    : (((raw as Record<string, unknown>)?.items as unknown[]) ?? [])
-  return items
+  return extractList(raw, 'items')
     .map((entry) => {
       const o = entry as Record<string, unknown>
       const code = String(o.code || '')
@@ -144,10 +150,7 @@ export async function getCategories(accountType: AccountType): Promise<MetaCateg
 
 export async function getCountries(): Promise<MetaCountry[]> {
   const raw = await apiRequest<unknown>('/api/meta/countries', { auth: false })
-  const items = Array.isArray(raw)
-    ? raw
-    : (((raw as Record<string, unknown>)?.items as unknown[]) ?? [])
-  return items
+  return extractList(raw, 'items')
     .map((entry) => {
       const o = entry as Record<string, unknown>
       const code = String(o.code2 || o.code || '').toUpperCase()
@@ -221,10 +224,10 @@ export async function getSubmissionLink(submissionId: string): Promise<HostedLin
 }
 
 export async function getRfiLink(rfiId: string): Promise<HostedLinkResponse> {
-  return apiRequest<HostedLinkResponse>(
-    `/api/compliance/rfi/${encodeURIComponent(rfiId)}/link`,
-    { method: 'POST', body: {} },
-  )
+  return apiRequest<HostedLinkResponse>(`/api/compliance/rfi/${encodeURIComponent(rfiId)}/link`, {
+    method: 'POST',
+    body: {},
+  })
 }
 
 // ---------- Wallets ----------
@@ -251,6 +254,61 @@ export async function getWalletBalance(walletId: string): Promise<unknown> {
 }
 
 // ---------- Virtual Accounts ----------
+
+export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]> {
+  const res = await apiRequest<unknown>('/api/meta/channels?only_available=true')
+  const rawList = extractList(res, 'channels', 'items')
+
+  const priority = ['USD', 'EUR', 'GBP', 'AED', 'AUD', 'MXN', 'BRL', 'COP', 'NGN']
+  const byKey = new Map<string, AvailableBankChannel>()
+
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue
+    const ch = raw as Record<string, unknown>
+    if (ch.type !== 'static_deposit') continue
+
+    const currencyIn = String(ch.currencyCode || '').toUpperCase()
+    const rail = String(ch.rail || '')
+    const rs = (
+      ch.railSettings && typeof ch.railSettings === 'object' ? ch.railSettings : {}
+    ) as Record<string, unknown>
+    const schemas = Array.isArray(rs.schemas) ? (rs.schemas as string[]) : []
+    const bankSchema = schemas.find((s) => typeof s === 'string' && s.startsWith('bank_'))
+    if (!currencyIn || !bankSchema) continue
+
+    const key = `${bankSchema}:${currencyIn}`
+    const endorsements = Array.isArray(ch.endorsementsRequired)
+      ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
+      : []
+
+    const existing = byKey.get(key)
+    if (existing) {
+      for (const e of endorsements) {
+        if (!existing.endorsements_required.includes(e)) {
+          existing.endorsements_required.push(e)
+        }
+      }
+      continue
+    }
+
+    byKey.set(key, {
+      schema_in: bankSchema,
+      currency_in: currencyIn,
+      currency_out: currencyIn === 'EUR' ? 'EURC' : 'USDC',
+      rail,
+      endorsements_required: endorsements,
+    })
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    const ia = priority.indexOf(a.currency_in)
+    const ib = priority.indexOf(b.currency_in)
+    if (ia !== -1 && ib !== -1) return ia - ib
+    if (ia !== -1) return -1
+    if (ib !== -1) return 1
+    return a.currency_in.localeCompare(b.currency_in)
+  })
+}
 
 export async function listVirtualAccounts(sync = false): Promise<VirtualAccountRow[]> {
   const res = await apiRequest<{ accounts: VirtualAccountRow[] }>(
@@ -328,5 +386,3 @@ export async function listTransfers(sync = false): Promise<TransferRow[]> {
 export async function sandboxApproveKyc(): Promise<void> {
   await apiRequest('/api/dev/kyc/approve', { method: 'POST', body: {} })
 }
-
-export type { EndorsementSummary }

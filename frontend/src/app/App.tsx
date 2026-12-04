@@ -19,10 +19,17 @@ import { supabase } from '../services/supabase'
 import { Landing } from '../features/landing/page'
 import { AuthPage } from '../features/auth/page'
 import { Dashboard } from '../features/dashboard/page'
+import { ActivityPage } from '../features/activity/page'
 import { LegalPage } from '../features/legal/page'
 import { KycPage } from '../features/kyc/page'
 
-function RequireSession({ session, children }: { session: Session | null; children: React.ReactNode }) {
+function RequireSession({
+  session,
+  children,
+}: {
+  session: Session | null
+  children: React.ReactNode
+}) {
   const location = useLocation()
   if (!session) return <Navigate to="/login" state={{ from: location.pathname }} replace />
   return <>{children}</>
@@ -58,7 +65,14 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/" element={<PublicOnly session={session}><Landing session={session} /></PublicOnly>} />
+      <Route
+        path="/"
+        element={
+          <PublicOnly session={session}>
+            <Landing session={session} />
+          </PublicOnly>
+        }
+      />
       <Route
         path="/login"
         element={
@@ -80,6 +94,14 @@ function AppRoutes() {
         element={
           <RequireSession session={session}>
             <Dashboard session={session!} />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/activity"
+        element={
+          <RequireSession session={session}>
+            <ActivityPage session={session!} />
           </RequireSession>
         }
       />

@@ -1,0 +1,208 @@
+/* ============================================================
+   kyc/components/BankAccountsSection — Stage 3 available bank accounts grid.
+   ============================================================ */
+
+import { useState } from 'react'
+import { SectionCard, Select, StatusPill } from '../../../components/ui'
+import type {
+  AvailableBankChannel,
+  EndorsementSummary,
+  VirtualAccountRow,
+  WalletRow,
+} from '../../../types/money'
+import { bankRailInfo } from '../../../utils/accounts'
+import { statusTone } from '../../../utils/status'
+
+export function BankAccountsSection({
+  wallets,
+  selectedWalletId,
+  onSelectWallet,
+  accounts,
+  availableRails,
+  endorsements,
+  busyAction,
+  onOpenBankAccount,
+}: {
+  wallets: WalletRow[]
+  selectedWalletId: string
+  onSelectWallet: (id: string) => void
+  accounts: VirtualAccountRow[]
+  availableRails: AvailableBankChannel[]
+  endorsements: EndorsementSummary[]
+  busyAction: string | null
+  onOpenBankAccount: (rail: AvailableBankChannel) => void
+}) {
+  const [search, setSearch] = useState('')
+  const [showAll, setShowAll] = useState(false)
+
+  const opened = accounts.filter((a) => a.status !== 'failed')
+  const openable = availableRails.filter(
+    (rail) =>
+      !opened.some(
+        (a) => a.schema_in === rail.schema_in && a.currency_in.toUpperCase() === rail.currency_in,
+      ),
+  )
+
+  const q = search.trim().toLowerCase()
+  const filtered = q
+    ? openable.filter((rail) => {
+        const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+        return (
+          rail.currency_in.toLowerCase().includes(q) ||
+          meta.shortTitle.toLowerCase().includes(q) ||
+          meta.railLabel.toLowerCase().includes(q)
+        )
+      })
+    : openable
+  const visible = showAll || q ? filtered : filtered.slice(0, 4)
+  const hiddenCount = Math.max(0, filtered.length - visible.length)
+
+  return (
+    <SectionCard
+      title="Bank Accounts"
+      subtitle="Open local and global receiving accounts settled automatically to your wallet."
+    >
+      {wallets.length === 0 ? (
+        <p className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs leading-relaxed text-muted">
+          Create an MPC Vault or link an external wallet above first so your bank accounts have a
+          settlement destination.
+        </p>
+      ) : (
+        <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-line bg-fog/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-xs font-bold text-ink">Settle incoming deposits to</span>
+          <Select
+            value={selectedWalletId}
+            onChange={onSelectWallet}
+            options={wallets.map((w) => ({
+              value: w.id,
+              label: `${w.kind === 'due_vault' ? 'MPC Vault' : w.network_family.toUpperCase()} (${w.address.slice(0, 8)}…)`,
+            }))}
+            className="w-full sm:w-64"
+          />
+        </div>
+      )}
+
+      {opened.length > 0 && (
+        <div className="mt-5">
+          <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+            Your Accounts ({opened.length})
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {opened.map((acc) => {
+              const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
+              return (
+                <div
+                  key={acc.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 p-4"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#163300] text-xs font-black text-[#9FE870]">
+                      {meta.symbol}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">{meta.shortTitle}</p>
+                      <p className="truncate text-xs text-muted">
+                        {acc.currency_in} · {meta.railLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 border-t border-line pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+            {opened.length > 0 ? 'Add another account' : 'Available currencies'}
+          </p>
+          {openable.length > 4 && (
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter currency or rail…"
+              className="h-9 w-full rounded-full border border-line bg-fog px-3.5 text-xs text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper sm:w-48"
+            />
+          )}
+        </div>
+
+        {availableRails.length === 0 ? (
+          <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
+            Loading available receiving bank accounts for your country…
+          </p>
+        ) : openable.length === 0 ? (
+          <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
+            All available bank rails for your country are already open.
+          </p>
+        ) : filtered.length === 0 ? (
+          <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
+            No currencies match &ldquo;{search}&rdquo;.
+          </p>
+        ) : (
+          <>
+            <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {visible.map((rail) => {
+                const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+                const isPendingReview = endorsements.some(
+                  (e) =>
+                    rail.endorsements_required.includes(e.code) &&
+                    ['requested', 'pending', 'under_review'].includes(e.status),
+                )
+                const rowKey = `${rail.schema_in}-${rail.currency_in}`
+                const isBusy = busyAction === `rail-${rowKey}`
+                return (
+                  <div
+                    key={rowKey}
+                    className="group flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-spring text-xs font-black text-ink">
+                        {meta.symbol}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-ink">
+                          <span className="font-mono">{rail.currency_in}</span> · {meta.shortTitle}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {meta.railLabel} → {rail.currency_out}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isPendingReview ? (
+                      <StatusPill tone="warn">In review</StatusPill>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenBankAccount(rail)}
+                        disabled={busyAction !== null || wallets.length === 0}
+                        className="shrink-0 rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        {isBusy ? 'Opening…' : '+ Open'}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {(hiddenCount > 0 || showAll) && !q && (
+              <button
+                type="button"
+                onClick={() => setShowAll((s) => !s)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-line bg-fog px-4 py-1.5 text-xs font-bold text-ink transition-colors hover:bg-spring"
+              >
+                {showAll
+                  ? 'Show fewer currencies'
+                  : `Show ${hiddenCount} more ${hiddenCount === 1 ? 'currency' : 'currencies'}`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </SectionCard>
+  )
+}

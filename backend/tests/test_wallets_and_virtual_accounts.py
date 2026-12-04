@@ -165,6 +165,19 @@ def test_virtual_accounts_endorsement_named_eur_sync_refresh_and_delete(env) -> 
     )
 
     with TestClient(app) as client:
+        # 0. Unavailable channel for account country -> 400 channel_not_available
+        unavail = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": "w_1",
+                "schema_in": "bank_us",
+                "currency_in": "usd",
+                "currency_out": "usdc",
+            },
+        )
+        assert unavail.status_code == 400
+        assert unavail.json()["detail"]["code"] == "channel_not_available"
+
         # 1. Missing required endorsement -> 400 endorsement_required
         missing_end = client.post(
             "/api/virtual-accounts",

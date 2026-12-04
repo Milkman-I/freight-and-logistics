@@ -32,9 +32,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                   type="button"
                   onClick={() => setActiveId(stage.id)}
                   className={`text-left text-4xl font-black uppercase leading-[0.94] tracking-[-0.04em] transition-colors sm:text-5xl lg:text-[54px] ${
-                    isActive
-                      ? 'text-[#5B8A1E]'
-                      : 'text-[#163300]/18 hover:text-[#163300]/45'
+                    isActive ? 'text-[#5B8A1E]' : 'text-[#163300]/18 hover:text-[#163300]/45'
                   }`}
                 >
                   {stage.word}
@@ -88,7 +86,9 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                       </span>
                       <div>
                         <p className="text-base font-bold text-[#163300]">EUR Named IBAN</p>
-                        <p className="text-xs font-medium text-[#45553B]">SEPA Instant · Verified</p>
+                        <p className="text-xs font-medium text-[#45553B]">
+                          SEPA Instant · Verified
+                        </p>
                       </div>
                     </div>
                     <span className="rounded-full bg-[#E9F5DF] px-2.5 py-1 text-[10px] font-bold text-[#163300]">
@@ -112,7 +112,9 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                 <div className="rounded-3xl bg-[#FDFDFC] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.28)]">
                   <div className="flex items-center justify-between border-b border-[#E6EAE4] pb-4">
                     <span className="text-sm font-bold text-[#163300]">Settlement Vault</span>
-                    <span className="font-mono text-xs font-semibold text-[#45553B]">0x71cE…9a4F</span>
+                    <span className="font-mono text-xs font-semibold text-[#45553B]">
+                      0x71cE…9a4F
+                    </span>
                   </div>
                   <div className="divide-y divide-[#E6EAE4]">
                     {[
@@ -174,7 +176,9 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                     <span className="text-xs font-bold uppercase tracking-[0.12em] text-[#45553B]">
                       To · Base EURC
                     </span>
-                    <span className="font-mono text-xs font-bold text-[#5B8A1E]">1 USD = 0.9214 EUR</span>
+                    <span className="font-mono text-xs font-bold text-[#5B8A1E]">
+                      1 USD = 0.9214 EUR
+                    </span>
                   </div>
                   <p className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#163300]">
                     €9,214.00

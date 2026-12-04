@@ -1,22 +1,25 @@
 /*
-  features/dashboard — OpenDue-inspired treasury workspace wired to live FastAPI
-  backend & Supabase Auth: Balance card, StatCards, Cashflow, History, Bank Account
-  Details, Linked Wallets, and SendModal with instant cache & background auto-sync.
+  features/dashboard — treasury workspace wired to FastAPI & Supabase Auth
+  with instant cache hydration and background auto-sync.
 */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/AppRail'
 import { I, ICONS } from '../../components/icons'
 import {
   Kicker,
+  LivePill,
   type Notice,
   NoticeBanner,
+  PageLoader,
   PillButton,
   SectionCard,
   StatusPill,
 } from '../../components/ui'
+import { useAutoSync } from '../../hooks/useAutoSync'
+import { useCopy } from '../../hooks/useCopy'
 import { getOnboardingStatus, getVirtualAccount } from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import { fetchDashboardMoney } from '../../services/money'
@@ -47,11 +50,9 @@ type DashboardCache = {
   balances: Record<string, number>
 }
 
-const SYNC_COOLDOWN_MS = 5_000
-const AUTO_SYNC_INTERVAL_MS = 25_000
-
 export function Dashboard({ session }: { session: Session }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const user = session.user
   const fullName = (user.user_metadata?.full_name as string) ?? user.email ?? 'F&L User'
   const [anchorTs] = useState(() => Date.now())
@@ -67,25 +68,15 @@ export function Dashboard({ session }: { session: Session }) {
   const [recipients, setRecipients] = useState<RecipientRow[]>(initialCache?.recipients ?? [])
   const [balances, setBalances] = useState<Record<string, number>>(initialCache?.balances ?? {})
   const [loading, setLoading] = useState(!initialCache)
-  const [syncing, setSyncing] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [showSend, setShowSend] = useState(false)
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [copiedWalletId, setCopiedWalletId] = useState<string | null>(null)
-
-  const inFlightRef = useRef(false)
-  const lastSyncRef = useRef(0)
+  const { isCopied, copy } = useCopy()
 
   const load = useCallback(
-    async (sync = false, force = false) => {
-      const now = Date.now()
-      if (inFlightRef.current) return
-      if (!force && sync && now - lastSyncRef.current < SYNC_COOLDOWN_MS) return
-
-      inFlightRef.current = true
-      if (sync) setSyncing(true)
+    async (sync: boolean) => {
       try {
         const [prof, onb, moneyData] = await Promise.all([
           fetchProfile(user.id).catch(() => null),
@@ -108,56 +99,21 @@ export function Dashboard({ session }: { session: Session }) {
           recipients: moneyData.recipients,
           balances: moneyData.balanceMap,
         })
-        lastSyncRef.current = Date.now()
       } finally {
-        inFlightRef.current = false
         setLoading(false)
-        setSyncing(false)
       }
     },
     [user.id],
   )
 
-  useEffect(() => {
-    let cancelled = false
-    const bootstrap = async () => {
-      if (!initialCache) {
-        await load(false, true)
-      }
-      if (!cancelled) {
-        await load(true, !initialCache)
-      }
-    }
-    void bootstrap()
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void load(true, false)
-      }
-    }
-    window.addEventListener('focus', onFocusOrVisible)
-    document.addEventListener('visibilitychange', onFocusOrVisible)
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void load(true, false)
-      }
-    }, AUTO_SYNC_INTERVAL_MS)
-
-    return () => {
-      cancelled = true
-      window.removeEventListener('focus', onFocusOrVisible)
-      document.removeEventListener('visibilitychange', onFocusOrVisible)
-      window.clearInterval(timer)
-    }
-  }, [load, initialCache])
+  const { run: reload, syncing } = useAutoSync(load, { hasCache: Boolean(initialCache) })
 
   useEffect(() => {
-    const h = window.location.hash
+    const h = location.hash
     if (!h || h.length < 2) return
     const el = document.getElementById(h.slice(1))
     if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth' }))
-  }, [loading])
+  }, [loading, location.hash])
 
   async function handleRefreshAccount(accountId: string) {
     setNotice(null)
@@ -170,12 +126,6 @@ export function Dashboard({ session }: { session: Session }) {
         message: err instanceof Error ? err.message : 'Could not refresh virtual account.',
       })
     }
-  }
-
-  async function copyWalletAddress(walletId: string, address: string) {
-    await navigator.clipboard.writeText(address)
-    setCopiedWalletId(walletId)
-    window.setTimeout(() => setCopiedWalletId((cur) => (cur === walletId ? null : cur)), 1800)
   }
 
   const yearAgo = useMemo(() => new Date(anchorTs - 365 * 864e5).toISOString(), [anchorTs])
@@ -191,7 +141,7 @@ export function Dashboard({ session }: { session: Session }) {
         ? 'EURC'
         : balances.USD !== undefined
           ? 'USD'
-          : balanceEntries[0]?.[0] ?? 'USDC'
+          : (balanceEntries[0]?.[0] ?? 'USDC')
   const totalBalance = money(balances[primaryCurrency] ?? 0, primaryCurrency)
 
   const chip = useMemo(() => {
@@ -232,20 +182,13 @@ export function Dashboard({ session }: { session: Session }) {
   const openKyc = () => navigate('/kyc')
   const settlementRail = accounts[0]?.rail_out || 'base-sepolia'
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-paper">
-        <div className="h-9 w-9 animate-pulse rounded-full bg-[#9FE870]/40" />
-      </div>
-    )
-  }
+  if (loading) return <PageLoader />
 
   return (
     <div className="page-enter min-h-screen bg-paper pb-24 text-ink md:pb-14">
       <AppRail active="home" />
 
       <div className="mx-auto max-w-7xl px-5 pt-8 md:px-8">
-        {/* Page Header + Action Bar */}
         <div className="flex flex-col gap-5 border-b border-line pb-7 md:flex-row md:items-end md:justify-between">
           <div>
             <Kicker>Treasury Overview</Kicker>
@@ -263,16 +206,7 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
-              aria-live="polite"
-            >
-              <span
-                className={`h-2 w-2 rounded-full bg-[#5B8A1E] ${syncing ? 'animate-pulse' : ''}`}
-                aria-hidden
-              />
-              {syncing ? 'Auto-syncing' : 'Live'}
-            </span>
+            <LivePill syncing={syncing} />
 
             <div className="relative hidden sm:block">
               <svg
@@ -295,9 +229,7 @@ export function Dashboard({ session }: { session: Session }) {
               />
             </div>
 
-            {isVerified && (
-              <PillButton onClick={() => setShowSend(true)}>Send money</PillButton>
-            )}
+            {isVerified && <PillButton onClick={() => setShowSend(true)}>Send money</PillButton>}
           </div>
         </div>
 
@@ -311,15 +243,10 @@ export function Dashboard({ session }: { session: Session }) {
           />
         )}
 
-        <NoticeBanner
-          notice={notice}
-          onDismiss={() => setNotice(null)}
-          className="mt-5"
-        />
+        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_390px]">
           <main className="min-w-0">
-            {/* Hero Balance Card + Received / Sent Stats */}
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.25fr_1fr]">
               <div className="relative overflow-hidden rounded-[32px] border border-[#33461F] bg-[#163300] p-7 text-[#F4FAEB]">
                 <div
@@ -423,7 +350,6 @@ export function Dashboard({ session }: { session: Session }) {
               onRefresh={(id) => void handleRefreshAccount(id)}
             />
 
-            {/* Linked Wallets Sidebar Card */}
             <SectionCard
               title="Linked Wallets"
               action={
@@ -459,10 +385,10 @@ export function Dashboard({ session }: { session: Session }) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => void copyWalletAddress(w.id, w.address)}
+                        onClick={() => void copy(w.address, w.id)}
                         className="rounded-full border border-line bg-paper px-3 py-1 text-[11px] font-bold text-ink transition-colors hover:bg-spring"
                       >
-                        {copiedWalletId === w.id ? 'Copied' : 'Copy'}
+                        {isCopied(w.id) ? 'Copied' : 'Copy'}
                       </button>
                     </div>
                   ))}
@@ -479,7 +405,7 @@ export function Dashboard({ session }: { session: Session }) {
           recipients={recipients}
           settlementRail={settlementRail}
           onClose={() => setShowSend(false)}
-          onCreated={() => load(true, true)}
+          onCreated={() => reload(true, true)}
         />
       )}
     </div>

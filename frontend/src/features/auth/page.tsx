@@ -198,9 +198,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
               type="button"
               onClick={() => navigate('/login')}
               className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                !isSignup
-                  ? 'bg-[#9FE870] text-[#163300]'
-                  : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
               }`}
             >
               Sign in
@@ -209,9 +207,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
               type="button"
               onClick={() => navigate('/signup')}
               className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                isSignup
-                  ? 'bg-[#9FE870] text-[#163300]'
-                  : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
               }`}
             >
               Open account
@@ -234,11 +230,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
               : 'Sign in to manage virtual accounts, wallets, and global payouts.'}
           </p>
 
-          <NoticeBanner
-            notice={notice}
-            onDismiss={() => setNotice(null)}
-            className="mt-5"
-          />
+          <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
 
           <form onSubmit={submitEmail} className="mt-7 space-y-4" noValidate>
             {isSignup && (
@@ -457,7 +449,17 @@ function AuthInput({
 
 function EyeIcon() {
   return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
@@ -466,7 +468,17 @@ function EyeIcon() {
 
 function EyeOffIcon() {
   return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.4 17.4 0 0 1-2.3 3.2M6.1 6.1A17 17 0 0 0 2 12s3.5 7 10 7a9.9 9.9 0 0 0 5.9-1.9" />
       <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
       <path d="m3 3 18 18" />
@@ -479,7 +491,6 @@ function mapAuthError(msg: string): string {
     return 'Email or password is incorrect. Try again or reset your password.'
   if (/email not confirmed/i.test(msg))
     return 'Confirm your email first — check your inbox for the F&L confirmation link.'
-  if (/rate limit/i.test(msg))
-    return 'Too many attempts. Wait a minute and try again.'
+  if (/rate limit/i.test(msg)) return 'Too many attempts. Wait a minute and try again.'
   return msg
 }

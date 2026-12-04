@@ -3,7 +3,7 @@
    Masked until "Reveal"; one-click copy per banking field; pending refresh.
    ============================================================ */
 
-import { useState } from 'react'
+import { useCopy } from '../../../hooks/useCopy'
 import { PillButton, SectionCard, StatusPill } from '../../../components/ui'
 import type { VirtualAccountRow } from '../../../types/money'
 import type { KycStatus } from '../../../types/user'
@@ -19,13 +19,7 @@ function CopyField({
   rawValue: string
   displayValue: string
 }) {
-  const [copied, setCopied] = useState(false)
-
-  async function handleCopy() {
-    await navigator.clipboard.writeText(rawValue)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
-  }
+  const { isCopied, copy } = useCopy()
 
   return (
     <div className="min-w-0 flex-1 rounded-2xl border border-line bg-fog px-3.5 py-2.5">
@@ -33,10 +27,10 @@ function CopyField({
         <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">{label}</p>
         <button
           type="button"
-          onClick={() => void handleCopy()}
+          onClick={() => void copy(rawValue)}
           className="text-[10px] font-bold uppercase tracking-wider text-moss hover:underline dark:text-lime"
         >
-          {copied ? 'Copied' : 'Copy'}
+          {isCopied() ? 'Copied' : 'Copy'}
         </button>
       </div>
       <p
@@ -93,6 +87,14 @@ export function AccountDetails({
           {accounts.map((acc) => {
             const mask = (v: string) => (showDetails ? v : `•••• ${v.slice(-4)}`)
             const rails = accountRails(acc)
+            const details = acc.details ?? {}
+            const strDetail = (k: string) =>
+              typeof details[k] === 'string' && details[k] ? (details[k] as string) : null
+            const sortCode = strDetail('sortCode')
+            const bsb = strDetail('bsb')
+            const clabe = strDetail('clabe') || strDetail('CLABE')
+            const pixKey = strDetail('pixKey') || strDetail('key')
+            const bic = strDetail('bic') || strDetail('swiftCode') || strDetail('BIC')
             return (
               <div key={acc.id} className="rounded-2xl border border-line bg-fog/50 p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -138,6 +140,28 @@ export function AccountDetails({
                 {acc.iban && (
                   <div className="mt-3">
                     <CopyField label="IBAN" rawValue={acc.iban} displayValue={mask(acc.iban)} />
+                  </div>
+                )}
+
+                {(sortCode || bsb || clabe || pixKey || bic) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {sortCode && (
+                      <CopyField
+                        label="Sort Code"
+                        rawValue={sortCode}
+                        displayValue={mask(sortCode)}
+                      />
+                    )}
+                    {bsb && <CopyField label="BSB" rawValue={bsb} displayValue={mask(bsb)} />}
+                    {clabe && (
+                      <CopyField label="CLABE" rawValue={clabe} displayValue={mask(clabe)} />
+                    )}
+                    {pixKey && (
+                      <CopyField label="PIX Key" rawValue={pixKey} displayValue={mask(pixKey)} />
+                    )}
+                    {bic && (
+                      <CopyField label="BIC / SWIFT" rawValue={bic} displayValue={mask(bic)} />
+                    )}
                   </div>
                 )}
 

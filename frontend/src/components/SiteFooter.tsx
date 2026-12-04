@@ -39,7 +39,14 @@ export function SiteFooter({ anchorPrefix = '' }: { anchorPrefix?: string }) {
                 aria-label="Email support"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-[#33461F] text-[#C9E3AE] transition-colors hover:border-[#9FE870] hover:text-[#9FE870]"
               >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                  aria-hidden
+                >
                   <rect x={3} y={5} width={18} height={14} rx={2} />
                   <path d="m3 7 9 6 9-6" />
                 </svg>
@@ -49,7 +56,14 @@ export function SiteFooter({ anchorPrefix = '' }: { anchorPrefix?: string }) {
                 aria-label="Call support"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-[#33461F] text-[#C9E3AE] transition-colors hover:border-[#9FE870] hover:text-[#9FE870]"
               >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                  aria-hidden
+                >
                   <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92Z" />
                 </svg>
               </a>
@@ -112,10 +126,10 @@ export function SiteFooter({ anchorPrefix = '' }: { anchorPrefix?: string }) {
         <div className="space-y-3 text-xs leading-relaxed text-[#A9BCA0]">
           <p>© 2026 Freight And Logistics LLC. All rights reserved.</p>
           <p>
-            Freight And Logistics LLC operates global payment collection, FX quoting, and
-            stablecoin settlement infrastructure integrated with licensed custodial and banking
-            partners. Individual KYC and corporate KYB verification are required prior to opening
-            US Checking and Named EUR SEPA IBAN accounts.
+            Freight And Logistics LLC operates global payment collection, FX quoting, and stablecoin
+            settlement infrastructure integrated with licensed custodial and banking partners.
+            Individual KYC and corporate KYB verification are required prior to opening US Checking
+            and Named EUR SEPA IBAN accounts.
           </p>
         </div>
       </div>

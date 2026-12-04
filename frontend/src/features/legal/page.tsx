@@ -83,7 +83,10 @@ export function LegalPage({ kind }: { kind: 'terms' | 'privacy' }) {
                     className="scroll-mt-24 rounded-[28px] border border-[#E6EAE4] bg-[#F3F5F0]/60 p-7"
                   >
                     <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#163300]">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#163300]" aria-hidden />
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#163300]"
+                        aria-hidden
+                      />
                       {section.title}
                     </h2>
                     {section.body.map((para, i) => (

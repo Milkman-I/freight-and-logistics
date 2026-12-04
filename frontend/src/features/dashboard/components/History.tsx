@@ -2,6 +2,7 @@
    Transactions history — real rows with search, type filter & status pills.
    ============================================================ */
 
+import { Link } from 'react-router-dom'
 import { I, ICONS } from '../../../components/icons'
 import { EmptyState, SectionCard, Select, StatusPill } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
@@ -47,6 +48,12 @@ export function History({
             ]}
             className="w-36"
           />
+          <Link
+            to="/activity"
+            className="inline-flex h-11 items-center rounded-full border border-line bg-fog px-4 text-xs font-bold text-ink transition-colors hover:bg-spring"
+          >
+            View all →
+          </Link>
         </div>
       }
       className="mt-6"

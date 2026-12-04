@@ -27,10 +27,7 @@ export function KycSteps() {
     <SectionCard title="How setup works">
       <div className="mt-5 space-y-3">
         {KYC_STEPS.map((s) => (
-          <div
-            key={s.n}
-            className="flex gap-3.5 rounded-2xl border border-line bg-fog/60 p-4"
-          >
+          <div key={s.n} className="flex gap-3.5 rounded-2xl border border-line bg-fog/60 p-4">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#163300] font-mono text-[11px] font-black tabular-nums text-[#9FE870]">
               {s.n}
             </span>

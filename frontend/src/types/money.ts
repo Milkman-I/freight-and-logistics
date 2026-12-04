@@ -83,6 +83,14 @@ export type WalletRow = {
   created_at: string
 }
 
+export type AvailableBankChannel = {
+  schema_in: string
+  currency_in: string
+  currency_out: string
+  rail: string
+  endorsements_required: string[]
+}
+
 export type VirtualAccountRow = {
   id: string
   user_id: string
@@ -99,6 +107,7 @@ export type VirtualAccountRow = {
   iban: string | null
   bank_name: string | null
   beneficiary_name: string | null
+  details?: Record<string, unknown> | null
   is_named: boolean
   status: 'pending' | 'active' | 'failed'
   created_at: string
