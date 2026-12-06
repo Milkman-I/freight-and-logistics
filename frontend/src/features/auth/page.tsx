@@ -219,18 +219,18 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
       </aside>
 
       {/* Right Full-Height Crisp Form Workspace */}
-      <section className="flex min-h-screen flex-col justify-between px-6 py-6 sm:px-10 lg:px-14 xl:px-20">
+      <section className="flex min-h-screen flex-col justify-between px-4 py-4 sm:px-10 sm:py-6 lg:px-14 xl:px-20">
         {/* Top Utility Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link to="/" aria-label="F&L home" className="order-1 lg:hidden">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <Link to="/" aria-label="F&L home" className="shrink-0 lg:hidden">
             <Logo variant="dark" />
           </Link>
 
-          <div className="order-3 grid w-full grid-cols-2 rounded-full bg-[#163300] p-1 sm:order-2 sm:inline-flex sm:w-auto">
+          <div className="flex shrink-0 items-center rounded-full bg-[#163300] p-0.5 sm:p-1">
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className={`rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors sm:py-1.5 ${
+              className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.04em] transition-colors sm:px-4 sm:py-1.5 sm:text-[11px] sm:tracking-[0.08em] ${
                 !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
               }`}
             >
@@ -239,7 +239,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
             <button
               type="button"
               onClick={() => navigate('/signup')}
-              className={`rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors sm:py-1.5 ${
+              className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.04em] transition-colors sm:px-4 sm:py-1.5 sm:text-[11px] sm:tracking-[0.08em] ${
                 isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
               }`}
             >
@@ -250,10 +250,12 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="order-2 ml-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-3.5 py-2 text-xs font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF] sm:order-3 sm:px-4"
+            aria-label="Back to website"
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-2.5 py-1.5 text-[10px] font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF] sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
           >
-            <Icon d={ICONS.arrowLeft} className="h-3.5 w-3.5" />
-            <span>Back to website</span>
+            <Icon d={ICONS.arrowLeft} className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+            <span className="sm:hidden">Back</span>
+            <span className="hidden sm:inline">Back to website</span>
           </button>
         </div>
 
