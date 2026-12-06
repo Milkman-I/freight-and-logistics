@@ -132,7 +132,11 @@ async def test_due_api_error_and_handler() -> None:
 
 
 def test_settings_edge_cases() -> None:
-    empty_cors = Settings(allowed_origins="  ,  ", due_api_url="https://API.SANDBOX.due.network")
+    empty_cors = Settings(
+        _env_file=None,
+        allowed_origins="  ,  ",
+        due_api_url="https://API.SANDBOX.due.network",
+    )
     assert empty_cors.cors_origins == []
     assert empty_cors.is_sandbox is True
     assert empty_cors.vault_private_key_pem_normalized == ""
