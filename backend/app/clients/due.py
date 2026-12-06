@@ -6,6 +6,17 @@ from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 
 
+def require_field(obj: Any, key: str, *, context: str) -> Any:
+    """Return required field from a Due API dict response or raise 502."""
+    if not isinstance(obj, dict) or obj.get(key) in (None, ""):
+        raise DueAPIError(
+            502,
+            "due_malformed_response",
+            f"Due API response missing '{key}' ({context}).",
+        )
+    return obj[key]
+
+
 class DueClient:
     """Async HTTP client wrapping Due /v1, /fx, and /dev endpoints."""
 
@@ -22,6 +33,7 @@ class DueClient:
         return self._client
 
     async def aclose(self) -> None:
+        """Close the underlying HTTPX connection pool."""
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
         self._client = None
@@ -67,8 +79,14 @@ class DueClient:
         data = body.get("data")
         fields = data if isinstance(data, dict) else None
         request_id = body.get("requestId")
+
+        # Never forward an upstream Due 401 as 401 to the client (it would log out the user).
+        status_code = 502 if res.status_code == 401 else res.status_code
+        if res.status_code == 401 and code == "due_api_error":
+            code = "due_upstream_unauthorized"
+
         raise DueAPIError(
-            status_code=res.status_code,
+            status_code=status_code,
             code=code,
             message=message,
             fields=fields,
@@ -88,6 +106,7 @@ class DueClient:
         base_url: str | None = None,
         with_auth: bool = True,
     ) -> Any:
+        """Send an HTTP request to Due and return parsed JSON."""
         root = (base_url or self._settings.due_api_url).rstrip("/")
         headers = self._headers(
             account_id=account_id,
@@ -96,17 +115,28 @@ class DueClient:
         )
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
         url = f"{root}/{path.lstrip('/')}"
-        res = await self._get_client().request(
-            method,
-            url,
-            headers=headers,
-            params=clean_params or None,
-            json=json_body,
-        )
+        try:
+            res = await self._get_client().request(
+                method,
+                url,
+                headers=headers,
+                params=clean_params or None,
+                json=json_body,
+            )
+        except httpx.TimeoutException as exc:
+            raise DueAPIError(504, "due_timeout", "Due API request timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise DueAPIError(502, "due_network_error", "Failed to reach Due API.") from exc
+
         self._raise_for_response(res)
         if not res.content:
             return {}
-        return res.json()
+        try:
+            return res.json()
+        except ValueError as exc:
+            raise DueAPIError(
+                502, "due_invalid_json", "Due API returned non-JSON response."
+            ) from exc
 
     async def get(
         self,
@@ -116,6 +146,7 @@ class DueClient:
         account_id: str | None = None,
         delegated_user_id: str | None = None,
     ) -> Any:
+        """Send an authenticated GET request to Due /v1."""
         return await self.request(
             "GET",
             path,
@@ -123,6 +154,29 @@ class DueClient:
             account_id=account_id,
             delegated_user_id=delegated_user_id,
         )
+
+    async def paginate_items(
+        self,
+        path: str,
+        *,
+        key: str = "items",
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+        max_pages: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Fetch all pages of a Due list endpoint using cursor pagination."""
+        results: list[dict[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(max_pages):
+            page_params = dict(params or {})
+            if cursor:
+                page_params["next"] = cursor
+            raw = await self.get(path, params=page_params or None, account_id=account_id)
+            results.extend(extract_items(raw, key=key))
+            cursor = raw.get("next") if isinstance(raw, dict) else None
+            if not cursor:
+                break
+        return results
 
     async def post(
         self,
@@ -133,6 +187,7 @@ class DueClient:
         account_id: str | None = None,
         delegated_user_id: str | None = None,
     ) -> Any:
+        """Send an authenticated POST request to Due /v1."""
         return await self.request(
             "POST",
             path,
@@ -148,9 +203,11 @@ class DueClient:
         *,
         account_id: str | None = None,
     ) -> Any:
+        """Send an authenticated DELETE request to Due /v1."""
         return await self.request("DELETE", path, account_id=account_id)
 
     async def fx_get(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
+        """Send a public GET request to Due /fx."""
         return await self.request(
             "GET",
             path,
@@ -160,6 +217,7 @@ class DueClient:
         )
 
     async def fx_post(self, path: str, *, json_body: Any = None) -> Any:
+        """Send a public POST request to Due /fx."""
         return await self.request(
             "POST",
             path,
@@ -190,5 +248,10 @@ async def close_due_client() -> None:
 
 def extract_items(raw: Any, key: str = "items") -> list[dict[str, Any]]:
     """Normalize a Due list or paginated dict response into a list of dicts."""
-    items = raw if isinstance(raw, list) else (raw.get(key) or [] if isinstance(raw, dict) else [])
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, dict):
+        items = raw.get(key) or []
+    else:
+        items = []
     return [item for item in items if isinstance(item, dict)]

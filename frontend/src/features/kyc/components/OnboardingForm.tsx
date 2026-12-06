@@ -27,14 +27,21 @@ export function OnboardingForm({
   const accountTypeRef = useRef<AccountType>('individual')
   const [legalName, setLegalName] = useState<string | null>(null)
   const effectiveLegalName = legalName ?? initialLegalName
-  const [country, setCountry] = useState('US')
   const [countries, setCountries] = useState<MetaCountry[]>(
     () => readCache<MetaCountry[]>('meta', 'countries') ?? [],
   )
+  const [country, setCountry] = useState(() => {
+    const cached = readCache<MetaCountry[]>('meta', 'countries') ?? []
+    return cached.some((c) => c.code === 'US') ? 'US' : (cached[0]?.code ?? '')
+  })
   const [categories, setCategories] = useState<MetaCategory[]>(
     () => readCache<MetaCategory[]>('meta', 'categories:individual') ?? [],
   )
-  const [category, setCategory] = useState(() => categories[0]?.code ?? 'employed')
+  const [category, setCategory] = useState(() => {
+    const cached = readCache<MetaCategory[]>('meta', 'categories:individual') ?? []
+    return cached[0]?.code ?? ''
+  })
+  const [metaError, setMetaError] = useState(false)
 
   useEffect(() => {
     if (countries.length > 0) return
@@ -42,8 +49,17 @@ export function OnboardingForm({
       .then((list) => {
         setCountries(list)
         writeCache('meta', 'countries', list)
+        if (list.length > 0) {
+          setCountry((prev) =>
+            prev && list.some((c) => c.code === prev)
+              ? prev
+              : list.some((c) => c.code === 'US')
+                ? 'US'
+                : list[0].code,
+          )
+        }
       })
-      .catch(() => null)
+      .catch(() => setMetaError(true))
   }, [countries.length])
 
   useEffect(() => {
@@ -58,12 +74,13 @@ export function OnboardingForm({
           setCategory((prev) => (list.some((c) => c.code === prev) ? prev : list[0].code))
         }
       })
-      .catch(() => null)
+      .catch(() => setMetaError(true))
   }, [accountType, categories.length])
 
   function handleTypeChange(nextType: AccountType) {
     accountTypeRef.current = nextType
     setAccountType(nextType)
+    setMetaError(false)
     const cacheKey = `categories:${nextType}`
     const cached = readCache<MetaCategory[]>('meta', cacheKey)
     if (cached && cached.length > 0) {
@@ -80,8 +97,10 @@ export function OnboardingForm({
           setCategory((prev) => (list.some((c) => c.code === prev) ? prev : list[0].code))
         }
       })
-      .catch(() => null)
+      .catch(() => setMetaError(true))
   }
+
+  const metaReady = countries.length > 0 && categories.length > 0 && Boolean(country && category)
 
   return (
     <SectionCard
@@ -133,11 +152,7 @@ export function OnboardingForm({
               options={
                 countries.length > 0
                   ? countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))
-                  : [
-                      { value: 'US', label: 'United States (US)' },
-                      { value: 'GB', label: 'United Kingdom (GB)' },
-                      { value: 'DE', label: 'Germany (DE)' },
-                    ]
+                  : [{ value: '', label: metaError ? 'Unavailable' : 'Loading countries…' }]
               }
             />
           </div>
@@ -149,13 +164,19 @@ export function OnboardingForm({
               options={
                 categories.length > 0
                   ? categories.map((c) => ({ value: c.code, label: c.name }))
-                  : [{ value: 'employed', label: 'Employed' }]
+                  : [{ value: '', label: metaError ? 'Unavailable' : 'Loading categories…' }]
               }
             />
           </div>
         </div>
 
-        <PillButton type="submit" disabled={busy} className="!mt-6 h-12 w-full">
+        {metaError && !metaReady && (
+          <p className="text-xs text-[#9B1C12]">
+            Could not load supported countries/categories from the backend. Refresh to retry.
+          </p>
+        )}
+
+        <PillButton type="submit" disabled={busy || !metaReady} className="!mt-6 h-12 w-full">
           {busy
             ? 'Creating profile…'
             : `Start ${accountType === 'business' ? 'Business KYB' : 'Individual KYC'}`}

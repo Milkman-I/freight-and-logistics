@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react'
 import { EmptyState, SectionCard } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
-import { isSettled, macroOf, money, toMajor } from '../../../utils/format'
+import { isSettled, macroOf, money, usdMajor } from '../../../utils/format'
 
 const LIME = '#9FE870'
 
@@ -31,7 +31,7 @@ export function Cashflow({ transactions }: { transactions: TransferRow[] }) {
       const d = new Date(t.created_at)
       const i = idx.get(`${d.getFullYear()}-${d.getMonth()}`)
       if (i !== undefined) {
-        slots[i].major += (t.direction === 'in' ? 1 : -1) * toMajor(t.amount_minor, t.currency)
+        slots[i].major += (t.direction === 'in' ? 1 : -1) * usdMajor(t)
       }
     }
     const max = Math.max(...slots.map((s) => Math.abs(s.major)), 0)

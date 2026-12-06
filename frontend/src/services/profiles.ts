@@ -6,6 +6,16 @@
 import { supabase } from './supabase'
 import type { UserProfile } from '../types/user'
 
+let cachedRailProfile: UserProfile | null = null
+
+export function getCachedRailProfile(): UserProfile | null {
+  return cachedRailProfile
+}
+
+export function setCachedRailProfile(profile: UserProfile | null): void {
+  cachedRailProfile = profile
+}
+
 export async function fetchProfile(userId: string): Promise<UserProfile> {
   const { data, error } = await supabase
     .schema('public')

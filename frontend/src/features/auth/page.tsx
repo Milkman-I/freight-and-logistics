@@ -24,6 +24,14 @@ const PANEL_METRICS = [
   { value: '0%', label: 'FX markup' },
 ] as const
 
+function clearPostSignupFlag(): void {
+  try {
+    sessionStorage.removeItem('fl-post-signup')
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
   const isSignup = mode === 'signup'
   const navigate = useNavigate()
@@ -86,11 +94,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           },
         })
         if (error) {
-          try {
-            sessionStorage.removeItem('fl-post-signup')
-          } catch {
-            // Ignore storage access restrictions
-          }
+          clearPostSignupFlag()
           const lower = error.message.toLowerCase()
           const msg =
             lower.includes('database error saving new user') ||
@@ -104,11 +108,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           Array.isArray(data.user.identities) &&
           data.user.identities.length === 0
         ) {
-          try {
-            sessionStorage.removeItem('fl-post-signup')
-          } catch {
-            // Ignore storage access restrictions
-          }
+          clearPostSignupFlag()
           setNotice({
             kind: 'error',
             message: 'An account with this email already exists. Please sign in instead.',
@@ -116,11 +116,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
         } else if (data.session) {
           navigate('/kyc', { replace: true })
         } else {
-          try {
-            sessionStorage.removeItem('fl-post-signup')
-          } catch {
-            // Ignore storage access restrictions
-          }
+          clearPostSignupFlag()
           setNotice({
             kind: 'success',
             message: 'Account created! Check your inbox for the confirmation email, then log in.',
@@ -344,28 +340,22 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
 
             {isSignup && (
               <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-[13px] text-[#45553B]">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreed(e.target.checked)}
+                  className="peer sr-only"
+                />
                 <span
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setAgreed((a) => !a)
-                  }}
-                  className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-colors ${
+                  aria-hidden
+                  className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-[#9FE870]/40 ${
                     agreed
                       ? 'border-[#163300] bg-[#9FE870] text-[#163300]'
                       : 'border-[#C4CCB4] bg-[#FDFDFC]'
                   }`}
-                  aria-checked={agreed}
-                  role="checkbox"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === ' ' || e.key === 'Enter') {
-                      e.preventDefault()
-                      setAgreed((a) => !a)
-                    }
-                  }}
                 >
                   {agreed && (
-                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden>
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
                       <path
                         d="M2 6.2 4.6 9 10 3.4"
                         stroke="#163300"
@@ -392,13 +382,6 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
                     Privacy Policy
                   </Link>
                 </span>
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  className="sr-only"
-                  tabIndex={-1}
-                />
               </label>
             )}
 

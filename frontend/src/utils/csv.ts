@@ -3,8 +3,10 @@
    ============================================================ */
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? '')
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  const raw = String(val ?? '')
+  // Neutralize spreadsheet formula injection (CSV/DDE injection)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 export function downloadCsv(filename: string, headers: string[], rows: unknown[][]): void {

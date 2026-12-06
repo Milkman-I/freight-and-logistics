@@ -109,7 +109,7 @@ export type VirtualAccountRow = {
   beneficiary_name: string | null
   details?: Record<string, unknown> | null
   is_named: boolean
-  status: 'pending' | 'active' | 'failed'
+  status: 'pending' | 'active' | 'failed' | 'deactivated'
   created_at: string
 }
 
@@ -149,7 +149,7 @@ export type TransferRow = {
   created_at: string
 }
 
-export type TransferEstimateOrQuoteRequest = {
+export type TransferQuoteRequest = {
   source: {
     rail: string
     currency: string
@@ -167,7 +167,7 @@ export type TransferEstimateOrQuoteRequest = {
 export type CreateTransferResponse = {
   transfer: TransferRow
   execution_mode: 'vault_submitted' | 'funding_address' | 'fiat_instructions' | 'idempotent_replay'
-  funding_address?: { details?: Record<string, unknown> } | null
+  funding_address?: { address?: string; details?: Record<string, unknown> } | null
   transfer_instructions?: Record<string, unknown> | null
 }
 
@@ -186,4 +186,17 @@ export type FxQuote = {
   rate: number
   markupBps: number
   createdAt: string
+}
+
+export type RuntimeConfig = {
+  default_settlement_rail: string
+  is_sandbox: boolean
+  enable_sandbox_tools: boolean
+}
+
+export type QuoteRailOption = {
+  id: string
+  rail: string
+  currency: string
+  label: string
 }

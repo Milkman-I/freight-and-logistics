@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { clearUserCache } from '../services/cache'
+import { setCachedRailProfile } from '../services/profiles'
 import { supabase } from '../services/supabase'
 import { Landing } from '../features/landing/page'
 import { AuthPage } from '../features/auth/page'
@@ -51,7 +52,13 @@ function PublicOnly({ session, children }: { session: Session | null; children: 
     }
     if (postSignup) return <Navigate to="/kyc" replace />
     const from = (location.state as { from?: string } | null)?.from
-    const target = from && from !== '/login' && from !== '/signup' ? from : '/app'
+    const isSafeInternal =
+      typeof from === 'string' &&
+      from.startsWith('/') &&
+      !from.startsWith('//') &&
+      from !== '/login' &&
+      from !== '/signup'
+    const target = isSafeInternal ? from : '/app'
     return <Navigate to={target} replace />
   }
   return <>{children}</>
@@ -75,7 +82,10 @@ function AppRoutes() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, s) => {
-      if (!s) clearUserCache()
+      if (!s) {
+        setCachedRailProfile(null)
+        clearUserCache()
+      }
       setSession(s)
       setReady(true)
     })
@@ -116,7 +126,7 @@ function AppRoutes() {
         path="/app"
         element={
           <RequireSession session={session}>
-            <Dashboard session={session!} />
+            <Dashboard key={session?.user.id} session={session!} />
           </RequireSession>
         }
       />
@@ -124,7 +134,7 @@ function AppRoutes() {
         path="/activity"
         element={
           <RequireSession session={session}>
-            <ActivityPage session={session!} />
+            <ActivityPage key={session?.user.id} session={session!} />
           </RequireSession>
         }
       />
@@ -132,7 +142,7 @@ function AppRoutes() {
         path="/kyc"
         element={
           <RequireSession session={session}>
-            <KycPage session={session!} />
+            <KycPage key={session?.user.id} session={session!} />
           </RequireSession>
         }
       />

@@ -10,6 +10,7 @@ export function VerificationTasks({
   kycApproved,
   tasks,
   busyAction,
+  showSandboxApprove,
   onOpenTos,
   onOpenKyc,
   onSandboxApprove,
@@ -19,6 +20,7 @@ export function VerificationTasks({
   kycApproved: boolean
   tasks: ComplianceTask[]
   busyAction: string | null
+  showSandboxApprove: boolean
   onOpenTos: () => void
   onOpenKyc: () => void
   onSandboxApprove: () => void
@@ -40,7 +42,7 @@ export function VerificationTasks({
             {busyAction === 'kyc' ? 'Opening…' : 'Continue identity check →'}
           </PillButton>
         )}
-        {!kycApproved && (
+        {!kycApproved && showSandboxApprove && (
           <PillButton variant="secondary" onClick={onSandboxApprove} disabled={busyAction !== null}>
             {busyAction === 'sandbox-approve' ? 'Approving…' : 'Sandbox: Approve KYC'}
           </PillButton>

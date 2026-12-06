@@ -2,6 +2,8 @@ from pydantic import BaseModel, Field
 
 
 class CreateVirtualAccountRequest(BaseModel):
+    """Payload to provision a static fiat virtual account linked to a wallet."""
+
     wallet_id: str = Field(min_length=1)
     schema_in: str = Field(min_length=1, examples=["bank_us", "bank_sepa"])
     currency_in: str = Field(min_length=3, max_length=10, examples=["USD", "EUR"])

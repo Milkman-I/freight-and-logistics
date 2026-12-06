@@ -3,7 +3,7 @@
    ============================================================ */
 
 import { useState } from 'react'
-import { SectionCard, Select, StatusPill } from '../../../components/ui'
+import { CurrencyIcon, SectionCard, Select, StatusPill } from '../../../components/ui'
 import type {
   AvailableBankChannel,
   EndorsementSummary,
@@ -11,7 +11,7 @@ import type {
   WalletRow,
 } from '../../../types/money'
 import { bankRailInfo } from '../../../utils/accounts'
-import { statusTone } from '../../../utils/status'
+import { isEndorsementPending, statusTone } from '../../../utils/status'
 
 export function BankAccountsSection({
   wallets,
@@ -34,7 +34,7 @@ export function BankAccountsSection({
 }) {
   const [search, setSearch] = useState('')
 
-  const opened = accounts.filter((a) => a.status !== 'failed')
+  const opened = accounts.filter((a) => a.status !== 'failed' && a.status !== 'deactivated')
   const openable = availableRails.filter(
     (rail) =>
       !opened.some(
@@ -53,7 +53,6 @@ export function BankAccountsSection({
         )
       })
     : openable
-  const visible = filtered
 
   return (
     <SectionCard
@@ -94,9 +93,7 @@ export function BankAccountsSection({
                   className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 p-4"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#163300] text-xs font-black text-[#9FE870]">
-                      {meta.symbol}
-                    </span>
+                    <CurrencyIcon currency={acc.currency_in} fallback={meta.symbol} tone="dark" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">{meta.shortTitle}</p>
                       <p className="truncate text-xs text-muted">
@@ -142,12 +139,11 @@ export function BankAccountsSection({
         ) : (
           <>
             <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {visible.map((rail) => {
+              {filtered.map((rail) => {
                 const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
                 const isPendingReview = endorsements.some(
                   (e) =>
-                    rail.endorsements_required.includes(e.code) &&
-                    ['requested', 'pending', 'under_review'].includes(e.status),
+                    rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
                 )
                 const rowKey = `${rail.schema_in}-${rail.currency_in}`
                 const isBusy = busyAction === `rail-${rowKey}`
@@ -157,9 +153,7 @@ export function BankAccountsSection({
                     className="group flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-spring text-xs font-black text-ink">
-                        {meta.symbol}
-                      </span>
+                      <CurrencyIcon currency={rail.currency_in} fallback={meta.symbol} />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-ink">
                           <span className="font-mono">{rail.currency_in}</span> · {meta.shortTitle}

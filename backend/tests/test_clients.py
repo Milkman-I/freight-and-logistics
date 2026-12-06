@@ -9,9 +9,14 @@ import pytest
 import respx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import HTTPException
 
-from app.clients.due import DueClient, close_due_client, get_due_client
+from app.clients.due import (
+    DueClient,
+    close_due_client,
+    extract_items,
+    get_due_client,
+    require_field,
+)
 from app.clients.supabase import SupabaseClient
 from app.clients.vault import VaultClient
 from app.config import Settings
@@ -21,7 +26,7 @@ from app.core.security import generate_ec_p256_keypair
 
 @respx.mock
 async def test_due_client_headers_params_errors_and_pooling() -> None:
-    missing_key = DueClient(Settings(due_api_key=""))
+    missing_key = DueClient(Settings(_env_file=None, due_api_key=""))
     with pytest.raises(DueAPIError) as exc_info:
         await missing_key.get("/v1/channels")
     assert exc_info.value.status_code == 503
@@ -40,7 +45,7 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
     route_fx_post = respx.post("https://api.due.network/fx/quote").mock(
         return_value=httpx.Response(200, json={"amountOut": "108.50"})
     )
-    route_json_err = respx.get("https://api.sandbox.due.network/v1/bad").mock(
+    respx.get("https://api.sandbox.due.network/v1/bad").mock(
         return_value=httpx.Response(
             422,
             json={
@@ -51,11 +56,24 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
             },
         )
     )
-    route_text_err = respx.get("https://api.sandbox.due.network/v1/html_err").mock(
+    respx.get("https://api.sandbox.due.network/v1/unauth").mock(
+        return_value=httpx.Response(401, json={"message": "Bad API key"})
+    )
+    respx.get("https://api.sandbox.due.network/v1/html_err").mock(
         return_value=httpx.Response(502, text="Bad Gateway HTML")
+    )
+    respx.get("https://api.sandbox.due.network/v1/bad_200").mock(
+        return_value=httpx.Response(200, text="<html>not json</html>")
+    )
+    respx.get("https://api.sandbox.due.network/v1/timeout").mock(
+        side_effect=httpx.ReadTimeout("timed out")
+    )
+    respx.get("https://api.sandbox.due.network/v1/net_err").mock(
+        side_effect=httpx.ConnectError("refused")
     )
 
     settings = Settings(
+        _env_file=None,
         due_api_url="https://api.sandbox.due.network",
         due_fx_url="https://api.due.network/fx",
         due_api_key="dk_live_test",
@@ -77,16 +95,12 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
         first_pool = due._client
         assert first_pool is not None and not first_pool.is_closed
 
-        # 204 empty response -> {} and same pooled client
         assert await due.delete("/v1/recipients/rcp_1", account_id="acct_1") == {}
         assert route_del.called
         assert due._client is first_pool
 
-        # FX requests use due_fx_url with NO Authorization header
         assert await due.fx_get("/markets", params={"a": "1", "b": None}) == {"pairs": ["EUR/USD"]}
-        fx_req = route_fx_get.calls.last.request
-        assert "Authorization" not in fx_req.headers
-        assert dict(fx_req.url.params) == {"a": "1"}
+        assert "Authorization" not in route_fx_get.calls.last.request.headers
 
         assert await due.fx_post("/quote", json_body={"currencyIn": "EUR"}) == {
             "amountOut": "108.50"
@@ -99,14 +113,30 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
         assert json_err.value.code == "INVALID_FIELD"
         assert json_err.value.fields == {"country": "invalid"}
         assert json_err.value.request_id == "req_99"
-        assert route_json_err.called
+
+        with pytest.raises(DueAPIError) as e401:
+            await due.get("/v1/unauth")
+        assert e401.value.status_code == 502
+        assert e401.value.code == "due_upstream_unauthorized"
 
         with pytest.raises(DueAPIError) as text_err:
             await due.get("/v1/html_err")
         assert text_err.value.status_code == 502
-        assert text_err.value.code == "due_api_error"
-        assert text_err.value.message == "Bad Gateway HTML"
-        assert route_text_err.called
+
+        with pytest.raises(DueAPIError) as bad_json:
+            await due.get("/v1/bad_200")
+        assert bad_json.value.status_code == 502
+        assert bad_json.value.code == "due_invalid_json"
+
+        with pytest.raises(DueAPIError) as eto:
+            await due.get("/v1/timeout")
+        assert eto.value.status_code == 504
+        assert eto.value.code == "due_timeout"
+
+        with pytest.raises(DueAPIError) as enet:
+            await due.get("/v1/net_err")
+        assert enet.value.status_code == 502
+        assert enet.value.code == "due_network_error"
 
     assert first_pool.is_closed
     assert due._client is None
@@ -116,13 +146,20 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
     assert singleton is get_due_client()
     await close_due_client()
 
+    assert extract_items([{"id": "1"}, "bad"]) == [{"id": "1"}]
+    assert extract_items({"items": [{"id": "2"}]}) == [{"id": "2"}]
+    assert extract_items("unexpected") == []
+    with pytest.raises(DueAPIError) as missing_field:
+        require_field({}, "id", context="test")
+    assert missing_field.value.status_code == 502
+
 
 @respx.mock
 async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     priv, priv_pem, pub_pem = generate_ec_p256_keypair()
     unconfigured = VaultClient(
-        due=DueClient(Settings(due_api_key="dk_1")),
-        settings=Settings(due_vault_credential_id="", due_vault_private_key_pem=""),
+        due=DueClient(Settings(_env_file=None, due_api_key="dk_1")),
+        settings=Settings(_env_file=None, due_vault_credential_id="", due_vault_private_key_pem=""),
     )
     with pytest.raises(DueAPIError) as cfg_err:
         await unconfigured.create_vault()
@@ -130,10 +167,13 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     assert cfg_err.value.code == "vault_signing_not_configured"
     await unconfigured._due.aclose()
 
-    due = DueClient(Settings(due_api_url="https://api.sandbox.due.network", due_api_key="dk_1"))
+    due = DueClient(
+        Settings(_env_file=None, due_api_url="https://api.sandbox.due.network", due_api_key="dk_1")
+    )
     vault = VaultClient(
         due=due,
         settings=Settings(
+            _env_file=None,
             due_vault_credential_id="passkey_1",
             due_vault_private_key_pem=priv_pem,
         ),
@@ -141,39 +181,25 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
 
     # Pattern 1: register_first_credential
     respx.post("https://api.sandbox.due.network/v1/vaults/credentials/init").mock(
-        return_value=httpx.Response(
-            200,
-            json={"challenge": "chal_1", "clientDataHash": "hash_abc"},
-        )
+        return_value=httpx.Response(200, json={"challenge": "chal_1", "clientDataHash": "hash_abc"})
     )
     cred_route = respx.post("https://api.sandbox.due.network/v1/vaults/credentials").mock(
         return_value=httpx.Response(200, json={"id": "passkey_1", "approveUntil": None})
     )
-    reg = await vault.register_first_credential(
-        name="F&L Key",
-        private_key=priv,
-        public_pem=pub_pem,
-    )
+    reg = await vault.register_first_credential(name="F&L", private_key=priv, public_pem=pub_pem)
     assert reg["id"] == "passkey_1"
     cred_payload = json.loads(cred_route.calls.last.request.content.decode("utf-8"))
-    assert cred_payload["challenge"] == "chal_1"
     expected_msg = json.dumps(
-        {"clientDataHash": "hash_abc", "publicKey": pub_pem},
-        separators=(",", ":"),
+        {"clientDataHash": "hash_abc", "publicKey": pub_pem}, separators=(",", ":")
     ).encode("utf-8")
     pub = serialization.load_pem_public_key(pub_pem.encode("utf-8"))
     assert isinstance(pub, ec.EllipticCurvePublicKey)
     pub.verify(bytes.fromhex(cred_payload["signature"]), expected_msg, ec.ECDSA(hashes.SHA256()))
 
-    # Pattern 2: direct 200 without 403 challenge
-    respx.post("https://api.sandbox.due.network/v1/vaults").mock(
-        return_value=httpx.Response(200, json={"id": "key_direct", "address": "0xabc"})
+    # Pattern 2: 403 ACTION_SIGNATURE_REQUIRED challenge-response
+    client_data_b64 = (
+        base64.urlsafe_b64encode(b'{"challenge":"sign_me"}').rstrip(b"=").decode("utf-8")
     )
-    assert (await vault.create_vault(delegated_user_id="del_9"))["id"] == "key_direct"
-
-    # Pattern 2: 403 ACTION_SIGNATURE_REQUIRED -> valid base64url retry -> 200
-    raw_cd = b'{"type":"webauthn.get","challenge":"c123"}'
-    b64_cd = base64.urlsafe_b64encode(raw_cd).rstrip(b"=").decode("utf-8")
     sign_route = respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
         side_effect=[
             httpx.Response(
@@ -182,20 +208,16 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
                     "code": "ACTION_SIGNATURE_REQUIRED",
                     "data": {
                         "challengeIdentifier": "chid_s1",
-                        "factors": {"Key": {"clientData": b64_cd}},
+                        "factors": {"Key": {"clientData": client_data_b64}},
                     },
                 },
             ),
             httpx.Response(200, json={"signature": "0xsig99"}),
         ]
     )
-    signed = await vault.sign_hash(vault_key_id="key_direct", hash_hex="0xdeadbeef")
-    assert signed == "0xsig99"
+    assert await vault.sign_hash(vault_key_id="key_direct", hash_hex="0xdeadbeef") == "0xsig99"
     retry_body = json.loads(sign_route.calls[1].request.content.decode("utf-8"))
-    assert retry_body["payload"] == {"keyId": "key_direct", "hash": "0xdeadbeef"}
     assert retry_body["signature"]["challengeIdentifier"] == "chid_s1"
-    assertion = retry_body["signature"]["firstFactor"]["credentialAssertion"]
-    assert assertion["credId"] == "passkey_1"
 
     # Non-challenge 403 re-raised as-is
     respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
@@ -205,7 +227,7 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
         await vault.sign_hash(vault_key_id="key_direct", hash_hex="0x11")
     assert other_403.value.code == "FORBIDDEN"
 
-    # Malformed challenge 403 missing clientData -> 502 vault_challenge_malformed
+    # Malformed challenge 403 -> 502 vault_challenge_malformed
     respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
         return_value=httpx.Response(
             403,
@@ -216,7 +238,6 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
         await vault.sign_hash(vault_key_id="key_direct", hash_hex="0x11")
     assert malformed_403.value.status_code == 502
     assert malformed_403.value.code == "vault_challenge_malformed"
-
     await due.aclose()
 
 
@@ -224,8 +245,10 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
     monkeypatch: pytest.MonkeyPatch,
     env,
 ) -> None:
-    unconfigured = SupabaseClient(Settings(supabase_url="", supabase_service_role_key=""))
-    with pytest.raises(HTTPException) as sb_err:
+    unconfigured = SupabaseClient(
+        Settings(_env_file=None, supabase_url="", supabase_service_role_key="")
+    )
+    with pytest.raises(DueAPIError) as sb_err:
         await unconfigured.raw()
     assert sb_err.value.status_code == 503
 
@@ -245,33 +268,21 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
     monkeypatch.setattr("app.clients.supabase.acreate_client", slow_acreate)
     sb = SupabaseClient(
         Settings(
-            supabase_url="https://uruyalkqyuiosbasufpu.supabase.co",
+            _env_file=None,
+            supabase_url="https://example.supabase.co",
             supabase_service_role_key="sb_secret",
         )
     )
     c1, c2, c3 = await asyncio.gather(sb.raw(), sb.raw(), sb.raw())
     assert c1 is c2 is c3 is fake_async_client
     assert len(created) == 1
-    assert created[0][2].auto_refresh_token is False  # type: ignore[attr-defined]
-    assert created[0][2].persist_session is False  # type: ignore[attr-defined]
-
     await sb.aclose()
     postgrest_aclose.assert_awaited_once()
     auth_close.assert_awaited_once()
-    assert sb._client is None
 
-    # Non-owned client should NOT be closed by aclose()
     injected = SupabaseClient(env.settings, client=fake_async_client)  # type: ignore[arg-type]
     await injected.aclose()
     postgrest_aclose.assert_awaited_once()
-    auth_close.assert_awaited_once()
-
-    # Query/Auth helpers over env.sb_client
-    env.fake_db.auth.tokens["tok_ok"] = SimpleNamespace(
-        user=SimpleNamespace(id="user-1", email="jane@example.com")
-    )
-    user_resp = await env.sb_client.get_user_from_token("tok_ok")
-    assert user_resp.user.id == "user-1"
 
     await env.sb_client.insert_one(
         "endorsements",

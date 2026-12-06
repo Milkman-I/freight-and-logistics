@@ -10,21 +10,21 @@ from app.clients.supabase import SupabaseClient, get_supabase_client
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 from app.core.security import verify_due_webhook_signature
-from app.services.compliance import persist_rfi_record, persist_submission_record
+from app.services.compliance import upsert_rfi, upsert_submission
 from app.services.onboarding import map_due_kyc_status
-from app.services.transfers import amount_to_minor, upsert_transfer_row
-from app.services.virtual_accounts import upsert_va_for_user
+from app.services.transfers import amount_to_minor, resolve_inbound_sweep, upsert_transfer
+from app.services.virtual_accounts import upsert_virtual_account
 
 EventHandler = Callable[[SupabaseClient, dict[str, Any], str | None], Awaitable[None]]
 
 
 async def _resolve_user_id_by_account(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     due_account_id: str | None,
 ) -> str | None:
     if not due_account_id:
         return None
-    row = await sb.fetch_one("profiles", {"due_account_id": due_account_id}, columns="id")
+    row = await supabase.fetch_one("profiles", {"due_account_id": due_account_id}, columns="id")
     return str(row["id"]) if row else None
 
 
@@ -38,64 +38,74 @@ def _is_older_event(occurred_at: str | None, last_event_at: str | None) -> bool:
 
 
 async def _handle_tos_accepted(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     _occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("id"))
-    if not uid:
+    user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
+    if not user_id:
         return
     tos_obj = data.get("tos") or {}
-    await sb.update(
-        "profiles",
-        {
-            "tos_status": tos_obj.get("status") or "accepted",
-            "tos_accepted_at": tos_obj.get("acceptedAt"),
-        },
-        {"id": uid},
-    )
+    updates: dict[str, Any] = {
+        "tos_status": tos_obj.get("status") or "accepted",
+        "tos_accepted_at": tos_obj.get("acceptedAt"),
+    }
+    if data.get("status") == "deactivated":
+        updates["status"] = "deactivated"
+    elif data.get("status") in ("active", "onboarding"):
+        updates["status"] = "active"
+    await supabase.update("profiles", updates, {"id": user_id})
 
 
 async def _handle_kyc_status_changed(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     _occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("id"))
+    user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
+    if not user_id:
+        return
+    updates: dict[str, Any] = {}
     kyc_status = (data.get("kyc") or {}).get("status")
-    if uid and kyc_status:
-        await sb.update("profiles", {"kyc_status": map_due_kyc_status(kyc_status)}, {"id": uid})
+    if kyc_status:
+        updates["kyc_status"] = map_due_kyc_status(kyc_status)
+    if data.get("status") == "deactivated":
+        updates["status"] = "deactivated"
+    elif data.get("status") in ("active", "onboarding"):
+        updates["status"] = "active"
+    if updates:
+        await supabase.update("profiles", updates, {"id": user_id})
 
 
 async def _handle_submission_event(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     _occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("ownerId"))
-    if uid:
-        await persist_submission_record(uid, data)
+    user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
+    if user_id:
+        await upsert_submission(user_id, data)
 
 
 async def _handle_rfi_updated(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("ownerId"))
-    if not uid:
-        return
+    user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     rfi_id = data.get("id")
-    existing = await sb.fetch_one(
+    if not (user_id and rfi_id):
+        return
+    existing = await supabase.fetch_one(
         "information_requests",
         {"due_rfi_id": rfi_id},
         columns="last_event_at",
     )
     if _is_older_event(occurred_at, existing.get("last_event_at") if existing else None):
         return
-    await persist_rfi_record(uid, data)
-    if rfi_id and occurred_at:
-        await sb.update(
+    await upsert_rfi(user_id, data)
+    if occurred_at:
+        await supabase.update(
             "information_requests",
             {"last_event_at": occurred_at},
             {"due_rfi_id": rfi_id},
@@ -103,29 +113,29 @@ async def _handle_rfi_updated(
 
 
 async def _handle_endorsement_changed(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     occurred_at: str | None,
 ) -> None:
-    end_obj = data.get("endorsement") or data
-    code = end_obj.get("code")
-    st = end_obj.get("status")
-    uid = await _resolve_user_id_by_account(sb, end_obj.get("ownerId"))
-    if not (uid and code and st):
+    endorsement = data.get("endorsement") or data
+    code = endorsement.get("code")
+    status = endorsement.get("status")
+    user_id = await _resolve_user_id_by_account(supabase, endorsement.get("ownerId"))
+    if not (user_id and code and status):
         return
-    existing = await sb.fetch_one(
+    existing = await supabase.fetch_one(
         "endorsements",
-        {"user_id": uid, "code": code},
+        {"user_id": user_id, "code": code},
         columns="last_event_at",
     )
     if _is_older_event(occurred_at, existing.get("last_event_at") if existing else None):
         return
-    await sb.upsert_one(
+    await supabase.upsert_one(
         "endorsements",
         {
-            "user_id": uid,
+            "user_id": user_id,
             "code": code,
-            "status": st,
+            "status": status,
             "last_event_at": occurred_at,
         },
         on_conflict="user_id,code",
@@ -133,43 +143,27 @@ async def _handle_endorsement_changed(
 
 
 async def _handle_va_updated(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     _occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("ownerId"))
-    if uid and data.get("key"):
-        await upsert_va_for_user(uid, data)
-
-
-async def _resolve_inbound_sweep(
-    sb: SupabaseClient,
-    va_id: str | None,
-    direction: str,
-) -> tuple[str | None, str]:
-    if not va_id or direction != "in":
-        return None, ""
-    va_row = await sb.fetch_one("virtual_accounts", {"due_va_id": va_id}, columns="wallet_id")
-    wallet_id = va_row.get("wallet_id") if va_row else None
-    if not wallet_id:
-        return None, ""
-    w_row = await sb.fetch_one("wallets", {"id": wallet_id}, columns="kind")
-    category = "external_sweep" if (w_row and w_row.get("kind") == "external") else ""
-    return wallet_id, category
+    user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
+    if user_id and data.get("key"):
+        await upsert_virtual_account(user_id, data)
 
 
 async def _handle_transfer_status_changed(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("ownerId"))
-    tf_id = data.get("id")
-    if not (uid and tf_id):
+    user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
+    transfer_id = data.get("id")
+    if not (user_id and transfer_id):
         return
-    existing = await sb.fetch_one(
+    existing = await supabase.fetch_one(
         "transfers",
-        {"due_transfer_id": tf_id},
+        {"due_transfer_id": transfer_id},
         columns="last_event_at,direction,wallet_id",
     )
     if _is_older_event(occurred_at, existing.get("last_event_at") if existing else None):
@@ -177,32 +171,34 @@ async def _handle_transfer_status_changed(
 
     va_id = (data.get("source") or {}).get("virtualAccountId")
     direction = existing["direction"] if existing else ("in" if va_id else "out")
-    wallet_id, category = await _resolve_inbound_sweep(sb, va_id, direction)
-    row = await upsert_transfer_row(
-        uid,
+    wallet_id, category = await resolve_inbound_sweep(supabase, va_id, direction)
+    if wallet_id is None and existing:
+        wallet_id = existing.get("wallet_id")
+    row = await upsert_transfer(
+        user_id,
         data,
         direction=direction,
         wallet_id=wallet_id,
-        category=category,
+        category=category or None,
     )
     if occurred_at:
-        await sb.update("transfers", {"last_event_at": occurred_at}, {"id": row["id"]})
+        await supabase.update("transfers", {"last_event_at": occurred_at}, {"id": row["id"]})
 
 
 async def _handle_transaction_confirmed(
-    sb: SupabaseClient,
+    supabase: SupabaseClient,
     data: dict[str, Any],
     _occurred_at: str | None,
 ) -> None:
-    uid = await _resolve_user_id_by_account(sb, data.get("ownerId"))
+    user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     tx_id = data.get("id")
-    if not (uid and tx_id) or data.get("transferId"):
+    if not (user_id and tx_id) or data.get("transferId"):
         return
     currency = str(data.get("currency") or "USD").upper()
-    await sb.upsert_one(
+    await supabase.upsert_one(
         "transfers",
         {
-            "user_id": uid,
+            "user_id": user_id,
             "due_transfer_id": f"txn_{tx_id}",
             "direction": "in",
             "amount_minor": amount_to_minor(data.get("amount"), currency),
@@ -237,7 +233,7 @@ async def process_due_webhook(
 ) -> dict[str, Any]:
     """Verify Ed25519 signature, deduplicate envelope ID, and sync Due event to Supabase."""
     settings = settings or get_settings()
-    pem = settings.webhook_public_key_pem_normalized
+    pem = settings.due_webhook_public_key_pem
     if not pem:
         raise DueAPIError(
             503,
@@ -262,9 +258,9 @@ async def process_due_webhook(
     occurred_at = event.get("occurredAt")
     attempted_at = event.get("attemptedAt")
 
-    sb = get_supabase_client()
+    supabase = get_supabase_client()
     if event_id:
-        seen = await sb.fetch_one(
+        seen = await supabase.fetch_one(
             "webhook_events",
             {"provider_event_id": event_id},
             columns="processed",
@@ -276,23 +272,32 @@ async def process_due_webhook(
     handler = _EVENT_HANDLERS.get(event_type)
     if handler is not None:
         try:
-            await handler(sb, data, occurred_at)
-        except (DueAPIError, APIError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            await handler(supabase, data, occurred_at)
+        except (
+            DueAPIError,
+            APIError,
+            httpx.HTTPError,
+            KeyError,
+            TypeError,
+            ValueError,
+            AttributeError,
+            IndexError,
+        ) as exc:
             error_note = str(exc)
 
-    await sb.upsert_one(
-        "webhook_events",
-        {
-            "kind": event_type,
-            "provider_event_id": event_id,
-            "payload": event,
-            "occurred_at": occurred_at,
-            "attempted_at": attempted_at,
-            "processed": error_note is None,
-            "processing_error": error_note,
-        },
-        on_conflict="provider_event_id",
-    )
+    event_row = {
+        "kind": event_type,
+        "provider_event_id": event_id,
+        "payload": event,
+        "occurred_at": occurred_at,
+        "attempted_at": attempted_at,
+        "processed": error_note is None,
+        "processing_error": error_note,
+    }
+    if event_id:
+        await supabase.upsert_one("webhook_events", event_row, on_conflict="provider_event_id")
+    else:
+        await supabase.insert_one("webhook_events", event_row)
 
     if error_note:
         raise DueAPIError(500, "webhook_processing_failed", error_note)

@@ -19,6 +19,7 @@ import {
   getKycLink,
   getOnboardingStatus,
   getRfiLink,
+  getRuntimeConfig,
   getSubmissionLink,
   getTosLink,
   linkExternalWallet,
@@ -29,18 +30,19 @@ import {
 } from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import { fetchProfile } from '../../services/profiles'
-import { supabase } from '../../services/supabase'
 import type {
   AvailableBankChannel,
   ComplianceTask,
   EndorsementSummary,
   OnboardingStatus,
+  RuntimeConfig,
   VirtualAccountRow,
   WalletRow,
 } from '../../types/money'
 import type { AccountType, UserProfile } from '../../types/user'
 import { bankRailInfo } from '../../utils/accounts'
-import { statusTone } from '../../utils/status'
+import { isEndorsementPending, statusTone } from '../../utils/status'
+import { openExternalUrl } from '../../utils/url'
 import { BankAccountsSection } from './components/BankAccountsSection'
 import { FxQuotesSection } from './components/FxQuotesSection'
 import { OnboardingForm } from './components/OnboardingForm'
@@ -59,6 +61,7 @@ const KYC_LABEL: Record<UserProfile['kyc_status'], string> = {
 type KycCache = {
   profile: UserProfile
   status: OnboardingStatus
+  runtimeConfig: RuntimeConfig | null
   tasks: ComplianceTask[]
   endorsements: EndorsementSummary[]
   wallets: WalletRow[]
@@ -71,6 +74,9 @@ export function KycPage({ session }: { session: Session }) {
   const [initialCache] = useState(() => readCache<KycCache>(session.user.id, 'kyc'))
   const [profile, setProfile] = useState<UserProfile | null>(initialCache?.profile ?? null)
   const [status, setStatus] = useState<OnboardingStatus | null>(initialCache?.status ?? null)
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig | null>(
+    initialCache?.runtimeConfig ?? null,
+  )
   const [tasks, setTasks] = useState<ComplianceTask[]>(initialCache?.tasks ?? [])
   const [endorsements, setEndorsements] = useState<EndorsementSummary[]>(
     initialCache?.endorsements ?? [],
@@ -96,6 +102,7 @@ export function KycPage({ session }: { session: Session }) {
   const applySnapshot = useCallback((snap: KycCache) => {
     setProfile(snap.profile)
     setStatus(snap.status)
+    if (snap.runtimeConfig) setRuntimeConfig(snap.runtimeConfig)
     setTasks(snap.tasks)
     setEndorsements(snap.endorsements)
     setWallets(snap.wallets)
@@ -112,15 +119,7 @@ export function KycPage({ session }: { session: Session }) {
 
   const fetchSnapshot = useCallback(
     async (sync: boolean) => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
-      const user = session?.user
-      if (!user) {
-        navigate('/login', { replace: true })
-        return
-      }
-
+      const user = session.user
       if (!hydratedRef.current) {
         const cached = readCache<KycCache>(user.id, 'kyc')
         if (cached) {
@@ -130,7 +129,11 @@ export function KycPage({ session }: { session: Session }) {
       }
 
       try {
-        const [p, st] = await Promise.all([fetchProfile(user.id), getOnboardingStatus(sync)])
+        const [p, st, cfg] = await Promise.all([
+          fetchProfile(user.id),
+          getOnboardingStatus(sync),
+          getRuntimeConfig().catch(() => null),
+        ])
         const comp = st.due_account_id
           ? await getComplianceTasks(sync)
           : { tasks: [], endorsements: [] }
@@ -138,7 +141,7 @@ export function KycPage({ session }: { session: Session }) {
         const isReady = st.kyc_status === 'approved' && st.tos_status === 'accepted'
         const [nextWallets, nextAccounts, nextRails] = isReady
           ? await Promise.all([
-              listWallets(),
+              listWallets(sync),
               listVirtualAccounts(sync),
               getAvailableBankChannels().catch(() => []),
             ])
@@ -147,6 +150,7 @@ export function KycPage({ session }: { session: Session }) {
         const snapshot: KycCache = {
           profile: p,
           status: st,
+          runtimeConfig: cfg,
           tasks: comp.tasks,
           endorsements: comp.endorsements,
           wallets: nextWallets,
@@ -163,7 +167,7 @@ export function KycPage({ session }: { session: Session }) {
         setLoading(false)
       }
     },
-    [navigate, applySnapshot],
+    [session.user, applySnapshot],
   )
 
   const kyc = status?.kyc_status ?? profile?.kyc_status ?? 'not_started'
@@ -172,7 +176,7 @@ export function KycPage({ session }: { session: Session }) {
   const kycApproved = kyc === 'approved'
   const verified = kycApproved && tosAccepted
   const hasPendingRail =
-    endorsements.some((e) => ['requested', 'pending', 'under_review'].includes(e.status)) ||
+    endorsements.some((e) => isEndorsementPending(e.status)) ||
     accounts.some((a) => a.status === 'pending')
 
   const { run: reload } = useAutoSync(fetchSnapshot, {
@@ -249,9 +253,8 @@ export function KycPage({ session }: { session: Session }) {
       'tos',
       async () => {
         const res = await getTosLink(`${window.location.origin}/kyc?returned=tos`)
-        if (res.tos_url) {
+        if (res.tos_url && openExternalUrl(res.tos_url)) {
           awaitingReturnRef.current = true
-          window.open(res.tos_url, '_blank', 'noopener,noreferrer')
         } else {
           setNotice({ kind: 'error', message: 'Terms of Service URL is unavailable right now.' })
         }
@@ -266,10 +269,9 @@ export function KycPage({ session }: { session: Session }) {
       async () => {
         const res = await getKycLink(false)
         const url = res.kyc_url || hostedKycUrl
-        if (url) {
+        if (url && openExternalUrl(url)) {
           setHostedKycUrl(url)
           awaitingReturnRef.current = true
-          window.open(url, '_blank', 'noopener,noreferrer')
         } else {
           setNotice({ kind: 'error', message: 'Verification link is not ready yet.' })
         }
@@ -285,8 +287,11 @@ export function KycPage({ session }: { session: Session }) {
         const res = t.information_request_id
           ? await getRfiLink(t.information_request_id)
           : await getSubmissionLink(t.submission_id)
-        awaitingReturnRef.current = true
-        window.open(res.url, '_blank', 'noopener,noreferrer')
+        if (openExternalUrl(res.url)) {
+          awaitingReturnRef.current = true
+        } else {
+          setNotice({ kind: 'error', message: 'Compliance task URL is invalid.' })
+        }
       },
       'Could not open compliance task.',
     )
@@ -399,7 +404,7 @@ export function KycPage({ session }: { session: Session }) {
           const res = await requestEndorsement(missing[0])
           if (res.open_submission_id) {
             const link = await getSubmissionLink(res.open_submission_id)
-            window.open(link.url, '_blank', 'noopener,noreferrer')
+            openExternalUrl(link.url)
             setNotice({
               kind: 'info',
               message: `Complete the short ${rail.currency_in} verification step in the new tab — status updates automatically.`,
@@ -483,11 +488,11 @@ export function KycPage({ session }: { session: Session }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
             {stepperItems.map((step, i) => (
               <div key={step.n} className="flex items-center gap-2">
                 <div
-                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold ${
+                  className={`flex w-full items-center gap-2 rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap sm:w-auto ${
                     step.done
                       ? 'bg-[#D6F5C0] text-[#2E5B12]'
                       : step.current
@@ -549,6 +554,7 @@ export function KycPage({ session }: { session: Session }) {
                     kycApproved={kycApproved}
                     tasks={tasks}
                     busyAction={busyAction}
+                    showSandboxApprove={Boolean(runtimeConfig?.enable_sandbox_tools)}
                     onOpenTos={() => void handleOpenTos()}
                     onOpenKyc={() => void handleOpenKyc()}
                     onSandboxApprove={() => void handleSandboxApprove()}
@@ -577,7 +583,7 @@ export function KycPage({ session }: { session: Session }) {
                   </>
                 )}
 
-                <FxQuotesSection />
+                <FxQuotesSection verified={verified} />
               </>
             )}
           </div>

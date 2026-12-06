@@ -2,10 +2,10 @@ import base64
 import binascii
 import json
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-from app.clients.due import DueClient, extract_items, get_due_client
+from app.clients.due import DueClient, extract_items, get_due_client, require_field
 from app.clients.supabase import get_supabase_client
 from app.clients.vault import VaultClient
 from app.config import Settings, get_settings
@@ -14,22 +14,55 @@ from app.core.errors import DueAPIError
 from app.schemas.transfers import (
     CreateTransferRequest,
     QuoteSideInput,
-    TransferEstimateOrQuoteRequest,
+    TransferQuoteRequest,
 )
 from app.services.wallets import get_owned_wallet
 
-_CRYPTO_CURRENCIES = {"USDC", "EURC", "USDT", "BRLA", "ETH"}
+_STABLECOIN_CURRENCIES = {"USDC", "EURC", "USDT", "BRLA"}
+_ZERO_DECIMAL_CURRENCIES = {
+    "BIF",
+    "CLP",
+    "GNF",
+    "JPY",
+    "KRW",
+    "PYG",
+    "RWF",
+    "TZS",
+    "UGX",
+    "VND",
+    "XAF",
+    "XOF",
+    "XPF",
+}
 
 
-def amount_to_minor(amount: str | float | None, currency: str) -> int:
+def _currency_decimals(currency: str) -> int:
+    code = currency.upper()
+    if code == "ETH":
+        return 18
+    if code in _STABLECOIN_CURRENCIES:
+        return 6
+    if code in _ZERO_DECIMAL_CURRENCIES:
+        return 0
+    return 2
+
+
+def amount_to_minor(amount: str | float | Decimal | None, currency: str) -> int:
     """Convert a decimal amount string/float into integer minor units (0 if <= 0)."""
     if amount is None:
         return 0
-    decimals = 6 if currency.upper() in _CRYPTO_CURRENCIES else 2
-    val = Decimal(str(amount)) * (Decimal(10) ** decimals)
-    if val <= 0:
+    try:
+        dec = Decimal(str(amount))
+    except (InvalidOperation, ValueError) as exc:
+        raise DueAPIError(400, "invalid_amount", f"Invalid amount '{amount}'.") from exc
+    if not dec.is_finite():
+        raise DueAPIError(400, "invalid_amount", f"Invalid non-finite amount '{amount}'.")
+    if dec <= 0:
         return 0
-    return max(1, int(val))
+
+    decimals = _currency_decimals(currency)
+    scaled = (dec * (Decimal(10) ** decimals)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return max(1, int(scaled))
 
 
 def _decode_jwt_payload(token: str) -> dict[str, Any]:
@@ -39,7 +72,8 @@ def _decode_jwt_payload(token: str) -> dict[str, Any]:
         return {}
     try:
         padded = parts[1] + "=" * (-len(parts[1]) % 4)
-        return json.loads(base64.urlsafe_b64decode(padded))
+        decoded = json.loads(base64.urlsafe_b64decode(padded))
+        return decoded if isinstance(decoded, dict) else {}
     except (ValueError, TypeError, binascii.Error):
         return {}
 
@@ -56,31 +90,30 @@ def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
     return data
 
 
-def _build_quote_body(
-    payload: TransferEstimateOrQuoteRequest, settings: Settings
-) -> dict[str, Any]:
+def _build_quote_body(payload: TransferQuoteRequest, settings: Settings) -> dict[str, Any]:
     src = _build_quote_side(payload.source)
     dst = _build_quote_side(payload.destination)
 
     # Inject configurable platform fees on the destination leg when receiving exact or payout
     if settings.default_app_fee_bps != 0 or settings.default_app_fee_amount != 0:
-        dst_amt = float(payload.destination.amount or 0)
-        target = dst if dst_amt > 0 or src["currency"] in _CRYPTO_CURRENCIES else src
+        dst_amt = Decimal(payload.destination.amount or "0")
+        target = dst if dst_amt > 0 or src["currency"] in _STABLECOIN_CURRENCIES else src
         if settings.default_app_fee_bps != 0:
             target["applicationFeeBps"] = settings.default_app_fee_bps
         if settings.default_app_fee_amount != 0:
-            target["applicationFeeAmount"] = settings.default_app_fee_amount
+            target["applicationFeeAmount"] = str(settings.default_app_fee_amount)
 
     return {"source": src, "destination": dst}
 
 
 async def estimate_transfer(
     user: CurrentUser,
-    payload: TransferEstimateOrQuoteRequest,
+    payload: TransferQuoteRequest,
     *,
     due: DueClient | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
+    """Request an indicative transfer cost estimate from Due."""
     due = due or get_due_client()
     settings = settings or get_settings()
     _, due_account_id = await require_due_account(user)
@@ -90,11 +123,12 @@ async def estimate_transfer(
 
 async def quote_transfer(
     user: CurrentUser,
-    payload: TransferEstimateOrQuoteRequest,
+    payload: TransferQuoteRequest,
     *,
     due: DueClient | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
+    """Request a short-lived executable transfer quote token from Due."""
     due = due or get_due_client()
     settings = settings or get_settings()
     _, due_account_id = await require_verified_user(user)
@@ -109,12 +143,19 @@ async def _compute_usd_minor(
 ) -> int:
     cur = currency.upper()
     if cur in {"USD", "USDC", "USDT"}:
-        return max(1, int(Decimal(str(amount)) * Decimal(100)))
+        return max(
+            1,
+            int((Decimal(str(amount)) * Decimal(100)).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+        )
     fx = await due.fx_post(
         "/quote",
         json_body={"currencyIn": cur, "currencyOut": "USD", "amountIn": str(amount)},
     )
-    return max(1, int(Decimal(str(fx["amountOut"])) * Decimal(100)))
+    amount_out = require_field(fx, "amountOut", context="fx quote")
+    return max(
+        1,
+        int((Decimal(str(amount_out)) * Decimal(100)).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+    )
 
 
 async def _enforce_limits(user_id: str, usd_minor: int, settings: Settings) -> None:
@@ -148,52 +189,78 @@ async def _enforce_limits(user_id: str, usd_minor: int, settings: Settings) -> N
             )
 
 
-async def upsert_transfer_row(
+def _extract_leg_fee_minor(
+    src: dict[str, Any],
+    dst: dict[str, Any],
+    field: str,
+    default_currency: str,
+) -> int:
+    if src.get(field):
+        return amount_to_minor(src[field], str(src.get("currency") or default_currency))
+    if dst.get(field):
+        return amount_to_minor(dst[field], str(dst.get("currency") or default_currency))
+    return 0
+
+
+async def upsert_transfer(
     user_id: str,
-    tf: dict[str, Any],
+    transfer: dict[str, Any],
     *,
     direction: str,
     wallet_id: str | None = None,
     recipient_id: str | None = None,
     external_id: str | None = None,
     usd_equivalent_minor: int | None = None,
-    category: str = "",
+    category: str | None = None,
+    last_event_at: str | None = None,
 ) -> dict[str, Any]:
-    src = tf.get("source") or {}
-    dst = tf.get("destination") or {}
-    currency = str(src.get("currency") or dst.get("currency") or "USD").upper()
-    raw_amount = src.get("amount") or dst.get("amount") or "0"
+    """Upsert a Due transfer record into Supabase without overwriting unset metadata."""
+    due_transfer_id = str(require_field(transfer, "id", context="transfer"))
+    src = transfer.get("source") or {}
+    dst = transfer.get("destination") or {}
+
+    if src.get("amount") not in (None, "", "0", 0):
+        currency = str(src.get("currency") or dst.get("currency") or "USD").upper()
+        raw_amount = src["amount"]
+    elif dst.get("amount") not in (None, "", "0", 0):
+        currency = str(dst.get("currency") or src.get("currency") or "USD").upper()
+        raw_amount = dst["amount"]
+    else:
+        currency = str(src.get("currency") or dst.get("currency") or "USD").upper()
+        raw_amount = "0"
+
     amount_minor = amount_to_minor(raw_amount, currency)
     rail = src.get("rail") or dst.get("rail")
 
     row: dict[str, Any] = {
         "user_id": user_id,
-        "due_transfer_id": tf["id"],
+        "due_transfer_id": due_transfer_id,
         "direction": direction,
         "amount_minor": amount_minor,
         "currency": currency,
         "rail": rail,
-        "status": tf.get("status") or "awaiting_funds",
+        "status": transfer.get("status") or "awaiting_funds",
         "description": str(src.get("memo") or dst.get("memo") or rail or ""),
         "counterparty": str(dst.get("label") or ""),
-        "category": category,
         "source_currency": src.get("currency"),
         "destination_currency": dst.get("currency"),
-        "fx_rate": tf.get("fxRate"),
-        "fee_minor": amount_to_minor(src.get("fee"), currency) if src.get("fee") else 0,
-        "app_fee_minor": (
-            amount_to_minor(src.get("applicationFee"), currency) if src.get("applicationFee") else 0
-        ),
-        "expires_at": tf.get("expiresAt"),
+        "fx_rate": transfer.get("fxRate"),
+        "fee_minor": _extract_leg_fee_minor(src, dst, "fee", currency),
+        "app_fee_minor": _extract_leg_fee_minor(src, dst, "applicationFee", currency),
+        "expires_at": transfer.get("expiresAt"),
     }
+    if category is not None:
+        row["category"] = category
     if wallet_id is not None:
         row["wallet_id"] = wallet_id
     if recipient_id is not None:
         row["recipient_id"] = recipient_id
-    if external_id or tf.get("externalId"):
-        row["external_id"] = external_id or tf.get("externalId")
+    if external_id or transfer.get("externalId"):
+        row["external_id"] = external_id or transfer.get("externalId")
     if usd_equivalent_minor is not None:
         row["usd_equivalent_minor"] = usd_equivalent_minor
+    if last_event_at is not None:
+        row["last_event_at"] = last_event_at
 
     return await get_supabase_client().upsert_one(
         "transfers",
@@ -228,6 +295,98 @@ async def _submit_vault_intent(
     return submitted.get("status") if isinstance(submitted, dict) else None
 
 
+async def _precheck_transfer_limits(
+    user_id: str,
+    quote_token: str,
+    due: DueClient,
+    settings: Settings,
+) -> int | None:
+    claims = _decode_jwt_payload(quote_token)
+    if not isinstance(claims, dict):
+        return None
+    for leg_key in ("source", "destination"):
+        leg = claims.get(leg_key)
+        if isinstance(leg, dict) and leg.get("amount") and leg.get("currency"):
+            usd_minor = await _compute_usd_minor(leg["amount"], leg["currency"], due)
+            await _enforce_limits(user_id, usd_minor, settings)
+            return usd_minor
+    return None
+
+
+async def _create_or_recover_due_transfer(
+    due: DueClient,
+    due_account_id: str,
+    body: dict[str, Any],
+    external_id: str,
+) -> dict[str, Any]:
+    try:
+        return await due.post("/v1/transfers", account_id=due_account_id, json_body=body)
+    except DueAPIError as exc:
+        is_conflict = (
+            exc.status_code == 409
+            or exc.code == "err_transfer_external_id_exists"
+            or "already" in exc.message.lower()
+        )
+        if not is_conflict:
+            raise
+        items = extract_items(
+            await due.get(
+                "/v1/transfers",
+                params={"externalId": external_id},
+                account_id=due_account_id,
+            )
+        )
+        recovered = next((t for t in items if t.get("externalId") == external_id), None)
+        if not recovered:
+            raise
+        return recovered
+
+
+async def _execute_transfer_funding(
+    *,
+    user_id: str,
+    due: DueClient,
+    vault_client: VaultClient,
+    due_account_id: str,
+    transfer: dict[str, Any],
+    tx_row: dict[str, Any],
+    wallet: dict[str, Any] | None,
+    recipient_id: str,
+    external_id: str,
+    usd_minor: int | None,
+) -> tuple[dict[str, Any], str, dict[str, Any] | None]:
+    due_tf_id = str(transfer["id"])
+    execution_mode = "fiat_instructions"
+    funding_address: dict[str, Any] | None = None
+
+    if wallet and wallet.get("kind") == "due_vault":
+        key_id = wallet["due_vault_key_id"]
+        new_status = await _submit_vault_intent(
+            due, vault_client, due_account_id, due_tf_id, str(key_id)
+        )
+        if new_status:
+            transfer["status"] = new_status
+            tx_row = await upsert_transfer(
+                user_id,
+                transfer,
+                direction="out",
+                wallet_id=wallet["id"],
+                recipient_id=recipient_id,
+                external_id=external_id,
+                usd_equivalent_minor=usd_minor,
+            )
+        execution_mode = "vault_submitted"
+    elif wallet and wallet.get("kind") == "external":
+        funding_address = await due.post(
+            f"/v1/transfers/{due_tf_id}/funding_address",
+            account_id=due_account_id,
+            json_body={},
+        )
+        execution_mode = "funding_address"
+
+    return tx_row, execution_mode, funding_address
+
+
 async def create_transfer(
     user: CurrentUser,
     payload: CreateTransferRequest,
@@ -236,38 +395,69 @@ async def create_transfer(
     vault_client: VaultClient | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
+    """Create and fund an outbound transfer idempotently using external_id."""
     due = due or get_due_client()
     settings = settings or get_settings()
     vault_client = vault_client or VaultClient(due=due, settings=settings)
-    sb = get_supabase_client()
+    supabase = get_supabase_client()
     _, due_account_id = await require_verified_user(user)
-
-    existing_tx = await sb.fetch_one(
-        "transfers",
-        {"user_id": user.id, "external_id": payload.external_id},
-    )
-    if existing_tx:
-        return {"transfer": existing_tx, "execution_mode": "idempotent_replay"}
-
-    recipient = await sb.fetch_one(
-        "recipients",
-        {"id": payload.recipient_id, "user_id": user.id, "is_active": True},
-    )
-    if not recipient:
-        raise DueAPIError(404, "recipient_not_found", "Recipient not found or inactive.")
 
     wallet = (
         await get_owned_wallet(user.id, payload.source_wallet_id)
         if payload.source_wallet_id
         else None
     )
+    if wallet and wallet.get("kind") == "due_vault" and not wallet.get("due_vault_key_id"):
+        raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
 
-    q_claims = _decode_jwt_payload(payload.quote_token)
-    q_src = q_claims.get("source") if isinstance(q_claims, dict) else None
-    usd_minor: int | None = None
-    if isinstance(q_src, dict) and q_src.get("amount") and q_src.get("currency"):
-        usd_minor = await _compute_usd_minor(q_src["amount"], q_src["currency"], due)
-        await _enforce_limits(user.id, usd_minor, settings)
+    existing_tx = await supabase.fetch_one(
+        "transfers",
+        {"user_id": user.id, "external_id": payload.external_id},
+    )
+    if existing_tx:
+        if (
+            existing_tx.get("status") == "awaiting_funds"
+            and wallet
+            and wallet.get("kind") in {"due_vault", "external"}
+            and existing_tx.get("due_transfer_id")
+        ):
+            due_transfer = await due.get(
+                f"/v1/transfers/{existing_tx['due_transfer_id']}",
+                account_id=due_account_id,
+            )
+            tx_row, execution_mode, funding_address = await _execute_transfer_funding(
+                user_id=user.id,
+                due=due,
+                vault_client=vault_client,
+                due_account_id=due_account_id,
+                transfer=due_transfer,
+                tx_row=existing_tx,
+                wallet=wallet,
+                recipient_id=existing_tx.get("recipient_id") or payload.recipient_id,
+                external_id=payload.external_id,
+                usd_minor=existing_tx.get("usd_equivalent_minor"),
+            )
+            return {
+                "transfer": tx_row,
+                "execution_mode": execution_mode,
+                "funding_address": funding_address,
+                "transfer_instructions": due_transfer.get("transferInstructions"),
+            }
+        return {
+            "transfer": existing_tx,
+            "execution_mode": "idempotent_replay",
+            "funding_address": None,
+            "transfer_instructions": None,
+        }
+
+    recipient = await supabase.fetch_one(
+        "recipients",
+        {"id": payload.recipient_id, "user_id": user.id, "is_active": True},
+    )
+    if not recipient:
+        raise DueAPIError(404, "recipient_not_found", "Recipient not found or inactive.")
+
+    usd_minor = await _precheck_transfer_limits(user.id, payload.quote_token, due, settings)
 
     body: dict[str, Any] = {
         "quote": payload.quote_token,
@@ -281,51 +471,68 @@ async def create_transfer(
     if payload.purpose_code:
         body["purposeCode"] = payload.purpose_code
 
-    tf = await due.post("/v1/transfers", account_id=due_account_id, json_body=body)
-    due_tf_id = str(tf["id"])
+    transfer = await _create_or_recover_due_transfer(due, due_account_id, body, payload.external_id)
+    require_field(transfer, "id", context="create transfer")
 
+    was_prechecked = usd_minor is not None
     if usd_minor is None:
-        src = tf.get("source") or {}
+        src = transfer.get("source") or {}
         if src.get("amount") and src.get("currency"):
             usd_minor = await _compute_usd_minor(src["amount"], src["currency"], due)
-            await _enforce_limits(user.id, usd_minor, settings)
+    if not was_prechecked and usd_minor is not None:
+        await _enforce_limits(user.id, usd_minor, settings)
 
-    execution_mode = "fiat_instructions"
-    funding_address: dict[str, Any] | None = None
-
-    if wallet and wallet.get("kind") == "due_vault":
-        key_id = wallet.get("due_vault_key_id")
-        if not key_id:
-            raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
-        new_status = await _submit_vault_intent(
-            due, vault_client, due_account_id, due_tf_id, str(key_id)
-        )
-        if new_status:
-            tf["status"] = new_status
-        execution_mode = "vault_submitted"
-    elif wallet and wallet.get("kind") == "external":
-        funding_address = await due.post(
-            f"/v1/transfers/{due_tf_id}/funding_address",
-            account_id=due_account_id,
-            json_body={},
-        )
-        execution_mode = "funding_address"
-
-    tx_row = await upsert_transfer_row(
+    # Persist immediately so a failure in vault signing or funding_address
+    # never orphans the transfer out of Supabase.
+    tx_row = await upsert_transfer(
         user.id,
-        tf,
+        transfer,
         direction="out",
         wallet_id=wallet["id"] if wallet else None,
         recipient_id=recipient["id"],
         external_id=payload.external_id,
         usd_equivalent_minor=usd_minor,
     )
+
+    tx_row, execution_mode, funding_address = await _execute_transfer_funding(
+        user_id=user.id,
+        due=due,
+        vault_client=vault_client,
+        due_account_id=due_account_id,
+        transfer=transfer,
+        tx_row=tx_row,
+        wallet=wallet,
+        recipient_id=recipient["id"],
+        external_id=payload.external_id,
+        usd_minor=usd_minor,
+    )
     return {
         "transfer": tx_row,
         "execution_mode": execution_mode,
         "funding_address": funding_address,
-        "transfer_instructions": tf.get("transferInstructions"),
+        "transfer_instructions": transfer.get("transferInstructions"),
     }
+
+
+async def resolve_inbound_sweep(
+    supabase: Any,
+    va_id: str | None,
+    direction: str,
+) -> tuple[str | None, str]:
+    """Resolve destination wallet_id and external_sweep category for inbound VA transfers."""
+    if not va_id or direction != "in":
+        return None, ""
+    va_row = await supabase.fetch_one(
+        "virtual_accounts",
+        {"due_va_id": va_id},
+        columns="wallet_id",
+    )
+    wallet_id = va_row.get("wallet_id") if va_row else None
+    if not wallet_id:
+        return None, ""
+    wallet_row = await supabase.fetch_one("wallets", {"id": wallet_id}, columns="kind")
+    category = "external_sweep" if (wallet_row and wallet_row.get("kind") == "external") else ""
+    return wallet_id, category
 
 
 async def list_transfers(
@@ -334,18 +541,30 @@ async def list_transfers(
     sync: bool = False,
     due: DueClient | None = None,
 ) -> list[dict[str, Any]]:
+    """List transfers for the user, optionally syncing latest states from Due."""
     due = due or get_due_client()
+    supabase = get_supabase_client()
     _, due_account_id = await require_due_account(user)
 
     if sync:
-        raw = await due.get("/v1/transfers", account_id=due_account_id)
-        for tf in extract_items(raw):
-            if tf.get("id"):
-                src = tf.get("source") or {}
-                direction = "in" if src.get("virtualAccountId") else "out"
-                await upsert_transfer_row(user.id, tf, direction=direction)
+        synced_at = datetime.now(UTC).isoformat()
+        for transfer in await due.paginate_items("/v1/transfers", account_id=due_account_id):
+            if not transfer.get("id"):
+                continue
+            src = transfer.get("source") or {}
+            va_id = src.get("virtualAccountId")
+            direction = "in" if va_id else "out"
+            wallet_id, category = await resolve_inbound_sweep(supabase, va_id, direction)
+            await upsert_transfer(
+                user.id,
+                transfer,
+                direction=direction,
+                wallet_id=wallet_id,
+                category=category or None,
+                last_event_at=synced_at,
+            )
 
-    return await get_supabase_client().fetch_many(
+    return await supabase.fetch_many(
         "transfers",
         {"user_id": user.id},
         order_by="created_at",
@@ -361,6 +580,7 @@ async def get_transfer(
     sync: bool = False,
     due: DueClient | None = None,
 ) -> dict[str, Any]:
+    """Fetch a single transfer by ID, optionally refreshing from Due."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
     row = await get_supabase_client().fetch_one(
@@ -370,8 +590,16 @@ async def get_transfer(
     if not row:
         raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
     if sync and row.get("due_transfer_id"):
-        tf = await due.get(f"/v1/transfers/{row['due_transfer_id']}", account_id=due_account_id)
-        row = await upsert_transfer_row(user.id, tf, direction=row["direction"])
+        transfer = await due.get(
+            f"/v1/transfers/{row['due_transfer_id']}",
+            account_id=due_account_id,
+        )
+        row = await upsert_transfer(
+            user.id,
+            transfer,
+            direction=row["direction"],
+            last_event_at=datetime.now(UTC).isoformat(),
+        )
     return row
 
 
@@ -381,6 +609,7 @@ async def get_funding_address(
     *,
     due: DueClient | None = None,
 ) -> dict[str, Any]:
+    """Request a one-time crypto funding address for an external-wallet transfer."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
     row = await get_transfer(user, transfer_id, sync=False, due=due)

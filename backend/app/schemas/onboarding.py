@@ -8,20 +8,31 @@ class CreateOnboardingAccountRequest(BaseModel):
 
     type: Literal["individual", "business"]
     name: str = Field(min_length=1, max_length=200)
-    country: str = Field(min_length=2, max_length=2, description="ISO 3166-1 alpha-2 country code")
+    country: str = Field(
+        min_length=2,
+        max_length=2,
+        pattern=r"^[A-Za-z]{2}$",
+        description="ISO 3166-1 alpha-2 country code",
+    )
     category: str = Field(min_length=1, max_length=100)
     kyc_return_url: str | None = None
 
 
 class TosLinkRequest(BaseModel):
+    """Optional redirect override when requesting a ToS URL."""
+
     redirect_url: str | None = None
 
 
 class KycLinkRequest(BaseModel):
+    """Options for requesting a hosted Sumsub KYC link."""
+
     force: bool = False
 
 
 class OnboardingStatusResponse(BaseModel):
+    """Current onboarding, KYC, ToS, and open compliance task summary."""
+
     due_account_id: str | None = None
     account_type: str | None = None
     country: str | None = None
@@ -33,6 +44,8 @@ class OnboardingStatusResponse(BaseModel):
 
 
 class OnboardingAccountResponse(BaseModel):
+    """Response returned when creating or resuming a Due onboarding account."""
+
     due_account_id: str
     kyc_status: str
     tos_status: str
@@ -41,6 +54,8 @@ class OnboardingAccountResponse(BaseModel):
 
 
 class ComplianceTask(BaseModel):
+    """Actionable open compliance submission or RFI task."""
+
     submission_id: str
     information_request_id: str | None = None
     kind: str
@@ -52,16 +67,22 @@ class ComplianceTask(BaseModel):
 
 
 class EndorsementSummary(BaseModel):
+    """Summary of a Due account endorsement and its status."""
+
     code: str
     status: str
 
 
 class ComplianceTasksResponse(BaseModel):
+    """Open compliance tasks and current endorsement statuses."""
+
     tasks: list[ComplianceTask]
     endorsements: list[EndorsementSummary]
 
 
 class EndorsementRequestResponse(BaseModel):
+    """Response after requesting a Due endorsement."""
+
     code: str
     status: str
     open_submission_id: str | None = None
@@ -69,5 +90,7 @@ class EndorsementRequestResponse(BaseModel):
 
 
 class HostedLinkResponse(BaseModel):
+    """Hosted compliance submission, video-ID, or RFI session link."""
+
     url: str
     kind: Literal["hosted_submission", "sumsub_video_id", "rfi_session"]

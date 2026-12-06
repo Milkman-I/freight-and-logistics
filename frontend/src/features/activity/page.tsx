@@ -8,7 +8,8 @@ import { Fragment, useCallback, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/AppRail'
-import { I, ICONS } from '../../components/icons'
+import { ICONS } from '../../components/iconPaths'
+import { Icon } from '../../components/icons'
 import {
   EmptyState,
   Kicker,
@@ -27,7 +28,7 @@ import { ApiError, listTransfers } from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import type { TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
-import { fmtDate, isSettled, money, toMajor } from '../../utils/format'
+import { fmtDate, isSettled, money, toMajor, usdMajor } from '../../utils/format'
 import { statusTone } from '../../utils/status'
 
 type StatusGroup = 'all' | 'settled' | 'pending' | 'failed'
@@ -124,14 +125,14 @@ export function ActivityPage({ session }: { session: Session }) {
     () =>
       filtered
         .filter((t) => t.direction === 'in' && isSettled(t))
-        .reduce((sum, t) => sum + toMajor(t.amount_minor, t.currency), 0),
+        .reduce((sum, t) => sum + usdMajor(t), 0),
     [filtered],
   )
   const settledOutTotal = useMemo(
     () =>
       filtered
         .filter((t) => t.direction === 'out' && isSettled(t))
-        .reduce((sum, t) => sum + toMajor(t.amount_minor, t.currency), 0),
+        .reduce((sum, t) => sum + usdMajor(t), 0),
     [filtered],
   )
 
@@ -168,7 +169,14 @@ export function ActivityPage({ session }: { session: Session }) {
     )
   }
 
-  if (loading) return <PageLoader />
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-paper pb-24 text-ink md:pb-16">
+        <AppRail active="history" />
+        <PageLoader />
+      </main>
+    )
+  }
 
   return (
     <main className="page-enter min-h-screen bg-paper pb-24 text-ink md:pb-16">
@@ -312,7 +320,7 @@ export function ActivityPage({ session }: { session: Session }) {
                                     : 'border-line bg-fog text-muted'
                                 }`}
                               >
-                                <I
+                                <Icon
                                   d={t.direction === 'in' ? ICONS.inArrow : ICONS.outArrow}
                                   className="h-4 w-4"
                                 />

@@ -7,6 +7,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
+import { currencyFlagUrl } from '../utils/accounts'
 import type { Tone } from '../utils/status'
 
 /* ---------- Buttons ---------- */
@@ -93,17 +94,24 @@ export function Select({
   }, [active, open])
 
   const openList = () => {
+    if (options.length === 0) return
     setActive(selectedIndex)
     setOpen(true)
   }
 
   const commit = (i: number) => {
-    onChange(options[i].value)
+    const opt = options[i]
+    if (!opt) {
+      setOpen(false)
+      return
+    }
+    onChange(opt.value)
     setOpen(false)
     btnRef.current?.focus()
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (options.length === 0) return
     if (e.key === 'Escape') {
       if (open) {
         setOpen(false)
@@ -272,6 +280,37 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
       className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${TONE_CLS[tone]}`}
     >
       {children}
+    </span>
+  )
+}
+
+export function CurrencyIcon({
+  currency,
+  fallback,
+  tone = 'spring',
+}: {
+  currency: string
+  fallback: string
+  tone?: 'spring' | 'dark'
+}) {
+  const src = currencyFlagUrl(currency)
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-line/70"
+      />
+    )
+  }
+  return (
+    <span
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-black ${
+        tone === 'dark' ? 'bg-[#163300] text-[#9FE870]' : 'bg-spring text-ink'
+      }`}
+    >
+      {fallback}
     </span>
   )
 }

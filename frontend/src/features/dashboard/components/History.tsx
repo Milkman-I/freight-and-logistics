@@ -3,7 +3,8 @@
    ============================================================ */
 
 import { Link } from 'react-router-dom'
-import { I, ICONS } from '../../../components/icons'
+import { ICONS } from '../../../components/iconPaths'
+import { Icon } from '../../../components/icons'
 import { EmptyState, SectionCard, Select, StatusPill } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
 import { fmtDate, money } from '../../../utils/format'
@@ -89,7 +90,7 @@ export function History({
                             : 'border-line bg-fog text-muted'
                         }`}
                       >
-                        <I
+                        <Icon
                           d={t.direction === 'in' ? ICONS.inArrow : ICONS.outArrow}
                           className="h-4 w-4"
                         />

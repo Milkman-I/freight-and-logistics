@@ -5,15 +5,17 @@
 
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { fetchProfile } from '../services/profiles'
+import { clearUserCache } from '../services/cache'
+import { fetchProfile, getCachedRailProfile, setCachedRailProfile } from '../services/profiles'
 import { supabase } from '../services/supabase'
 import type { UserProfile } from '../types/user'
-import { I, ICONS } from './icons'
+import { ICONS } from './iconPaths'
+import { Icon } from './icons'
 import { Logo } from './Logo'
 
 export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'accounts' }) {
   const navigate = useNavigate()
-  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(getCachedRailProfile)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return (localStorage.getItem('fl-theme') as 'light' | 'dark') ?? 'light'
@@ -34,7 +36,17 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
   useEffect(() => {
     void supabase.auth
       .getUser()
-      .then(({ data: { user } }) => (user ? fetchProfile(user.id).then(setProfile) : null))
+      .then(({ data: { user } }) => {
+        if (!user) {
+          setCachedRailProfile(null)
+          setProfile(null)
+          return null
+        }
+        return fetchProfile(user.id).then((p) => {
+          setCachedRailProfile(p)
+          setProfile(p)
+        })
+      })
       .catch(() => null)
   }, [])
 
@@ -116,10 +128,14 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
             </button>
             <button
               type="button"
-              onClick={() => void supabase.auth.signOut()}
+              onClick={() => {
+                setCachedRailProfile(null)
+                clearUserCache()
+                void supabase.auth.signOut()
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:bg-spring"
             >
-              <I d={ICONS.signOut} className="h-4 w-4" />
+              <Icon d={ICONS.signOut} className="h-4 w-4" />
               <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
@@ -143,7 +159,7 @@ export function AppRail({ active }: { active: 'home' | 'kyc' | 'history' | 'acco
                 isActive ? 'bg-[#163300] text-[#9FE870]' : 'text-muted hover:text-ink'
               }`}
             >
-              <I d={item.icon} className="h-4 w-4" />
+              <Icon d={item.icon} className="h-4 w-4" />
               <span>{item.label}</span>
             </button>
           )

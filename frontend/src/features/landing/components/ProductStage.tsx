@@ -1,10 +1,34 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PRODUCT_STAGES } from '../../../constants/site'
+import { getFxMarkets } from '../../../services/api'
 
 type StageId = (typeof PRODUCT_STAGES)[number]['id']
 
 export function ProductStage({ onCta }: { onCta: () => void }) {
   const [activeId, setActiveId] = useState<StageId>('collect')
+  const [usdEurRate, setUsdEurRate] = useState<number>(0.9214)
+
+  useEffect(() => {
+    let cancelled = false
+    void getFxMarkets()
+      .then((markets) => {
+        if (cancelled) return
+        const direct = markets.find((m) => m.pair?.toUpperCase() === 'USD/EUR')
+        if (direct && Number.isFinite(direct.rate) && direct.rate > 0) {
+          setUsdEurRate(direct.rate)
+          return
+        }
+        const inverse = markets.find((m) => m.pair?.toUpperCase() === 'EUR/USD')
+        if (inverse && Number.isFinite(inverse.rate) && inverse.rate > 0) {
+          setUsdEurRate(1 / inverse.rate)
+        }
+      })
+      .catch(() => null)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const activeStage = PRODUCT_STAGES.find((s) => s.id === activeId) ?? PRODUCT_STAGES[0]
 
   const stageBg: Record<StageId, string> = {
@@ -177,11 +201,15 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                       To · Base EURC
                     </span>
                     <span className="font-mono text-xs font-bold text-[#5B8A1E]">
-                      1 USD = 0.9214 EUR
+                      1 USD = {usdEurRate.toFixed(4)} EUR
                     </span>
                   </div>
                   <p className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#163300]">
-                    €9,214.00
+                    €
+                    {(10_000 * usdEurRate).toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </p>
                 </div>
 

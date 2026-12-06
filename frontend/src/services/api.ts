@@ -16,8 +16,10 @@ import type {
   MetaCountry,
   OnboardingAccountResponse,
   OnboardingStatus,
+  QuoteRailOption,
   RecipientRow,
-  TransferEstimateOrQuoteRequest,
+  RuntimeConfig,
+  TransferQuoteRequest,
   TransferRow,
   VirtualAccountRow,
   WalletRow,
@@ -68,11 +70,24 @@ async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 30_000)
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(504, 'request_timeout', 'Request timed out. Please try again.')
+    }
+    throw err
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
 
   const rawText = await res.text()
   let parsed: unknown = null
@@ -137,6 +152,10 @@ function extractList(raw: unknown, ...keys: string[]): unknown[] {
 }
 
 // ---------- Meta ----------
+
+export async function getRuntimeConfig(): Promise<RuntimeConfig> {
+  return apiRequest<RuntimeConfig>('/api/meta/config', { auth: false })
+}
 
 export async function getCategories(accountType: AccountType): Promise<MetaCategory[]> {
   const raw = await apiRequest<unknown>(
@@ -241,8 +260,8 @@ export async function getRfiLink(rfiId: string): Promise<HostedLinkResponse> {
 
 // ---------- Wallets ----------
 
-export async function listWallets(): Promise<WalletRow[]> {
-  const res = await apiRequest<{ wallets: WalletRow[] }>('/api/wallets')
+export async function listWallets(sync = false): Promise<WalletRow[]> {
+  const res = await apiRequest<{ wallets: WalletRow[] }>(`/api/wallets?sync=${sync}`)
   return res.wallets ?? []
 }
 
@@ -268,6 +287,19 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
   const res = await apiRequest<unknown>('/api/meta/channels?only_available=true')
   const rawList = extractList(res, 'channels', 'items')
 
+  const availableCryptoCurrencies = new Set<string>()
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue
+    const ch = raw as Record<string, unknown>
+    const cur = String(ch.currencyCode || '').toUpperCase()
+    const rail = String(ch.rail || '').toLowerCase()
+    if (cur && ['USDC', 'EURC', 'USDT', 'BRLA'].includes(cur) && rail) {
+      availableCryptoCurrencies.add(cur)
+    }
+  }
+  const defaultStable =
+    ['USDC', 'USDT', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDC'
+
   const priority = ['USD', 'EUR', 'GBP', 'AED', 'AUD', 'MXN', 'BRL', 'COP', 'NGN']
   const byKey = new Map<string, AvailableBankChannel>()
 
@@ -289,6 +321,9 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
       ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
       : []
 
+    const currencyOut =
+      currencyIn === 'EUR' && availableCryptoCurrencies.has('EURC') ? 'EURC' : defaultStable
+
     for (const bankSchema of bankSchemas) {
       const key = `${bankSchema}:${currencyIn}`
       const existing = byKey.get(key)
@@ -304,7 +339,7 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
       byKey.set(key, {
         schema_in: bankSchema,
         currency_in: currencyIn,
-        currency_out: currencyIn === 'EUR' ? 'EURC' : 'USDC',
+        currency_out: currencyOut,
         rail,
         endorsements_required: [...endorsements],
       })
@@ -366,7 +401,7 @@ export async function createRecipient(payload: {
 }
 
 export async function quoteTransfer(
-  payload: TransferEstimateOrQuoteRequest,
+  payload: TransferQuoteRequest,
 ): Promise<Record<string, unknown>> {
   return apiRequest<Record<string, unknown>>('/api/transfers/quote', {
     method: 'POST',
@@ -392,7 +427,68 @@ export async function listTransfers(sync = false): Promise<TransferRow[]> {
   return res.transfers ?? []
 }
 
-// ---------- FX Quotes ----------
+// ---------- FX & Transfer Quote Channels ----------
+
+export async function getMetaSchemas(): Promise<{ value: string; label: string }[]> {
+  const res = await apiRequest<unknown>('/api/meta/schemas')
+  let ids: string[] = []
+  if (Array.isArray(res)) {
+    ids = res
+      .map((item) => {
+        if (typeof item === 'string') return item
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>
+          return String(obj.schema || obj.id || obj.name || '')
+        }
+        return ''
+      })
+      .filter(Boolean)
+  } else if (res && typeof res === 'object') {
+    const obj = res as Record<string, unknown>
+    const list = obj.schemas ?? obj.items
+    if (Array.isArray(list)) {
+      ids = list.map((x) => String(x)).filter(Boolean)
+    } else {
+      ids = Object.keys(obj)
+    }
+  }
+
+  return Array.from(new Set(ids)).map((id) => ({
+    value: id,
+    label: formatCodeLabel(id),
+  }))
+}
+
+export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
+  sources: QuoteRailOption[]
+  destinations: QuoteRailOption[]
+}> {
+  const res = await apiRequest<unknown>(`/api/meta/channels?only_available=${onlyAvailable}`)
+  const rawList = extractList(res, 'channels', 'items')
+  const srcById = new Map<string, QuoteRailOption>()
+  const dstById = new Map<string, QuoteRailOption>()
+
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue
+    const ch = raw as Record<string, unknown>
+    const type = String(ch.type || '')
+    const rail = String(ch.rail || '').trim()
+    const currency = String(ch.currencyCode || '')
+      .trim()
+      .toUpperCase()
+    if (!rail || !currency) continue
+    const id = `${rail}:${currency}`
+    const item = { id, rail, currency, label: `${currency} (${rail})` }
+    if (type === 'deposit' && !srcById.has(id)) srcById.set(id, item)
+    if (type === 'withdrawal' && !dstById.has(id)) dstById.set(id, item)
+  }
+
+  const byLabel = (a: QuoteRailOption, b: QuoteRailOption) => a.label.localeCompare(b.label)
+  return {
+    sources: Array.from(srcById.values()).sort(byLabel),
+    destinations: Array.from(dstById.values()).sort(byLabel),
+  }
+}
 
 export async function getFxMarkets(): Promise<FxMarket[]> {
   const res = await apiRequest<unknown>('/api/fx/markets', { auth: false })

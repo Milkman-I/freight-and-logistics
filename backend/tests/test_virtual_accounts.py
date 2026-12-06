@@ -1,0 +1,250 @@
+import httpx
+import respx
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@respx.mock
+def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_va1", kyc_status="approved", tos_status="accepted")
+    env.store["wallets"].append(
+        {
+            "id": "w_v1",
+            "user_id": "user-1",
+            "kind": "due_vault",
+            "due_wallet_id": "wlt_v1",
+            "due_vault_key_id": "key_v1",
+            "address": "0x1111111111111111111111111111111111111111",
+        }
+    )
+    env.store["wallets"].append(
+        {
+            "id": "w_unlinked",
+            "user_id": "user-1",
+            "kind": "external",
+            "due_wallet_id": None,
+            "address": "0x9999999999999999999999999999999999999999",
+        }
+    )
+
+    channels_payload = [
+        {
+            "type": "static_deposit",
+            "currencyCode": "USD",
+            "railSettings": {"schemas": ["bank_us"]},
+            "endorsementsRequired": ["usd_pr_bank_v1"],
+        },
+        {
+            "type": "static_deposit",
+            "currencyCode": "EUR",
+            "railSettings": {"schemas": ["bank_sepa"]},
+            "endorsementsRequired": [],
+        },
+    ]
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(200, json=channels_payload)
+    )
+
+    with TestClient(app) as client:
+        # Unlinked wallet -> 409
+        assert (
+            client.post(
+                "/api/virtual-accounts",
+                json={"wallet_id": "w_unlinked", "schema_in": "bank_sepa", "currency_in": "EUR"},
+            ).status_code
+            == 409
+        )
+
+        # Unavailable channel -> 400
+        bad_ch = client.post(
+            "/api/virtual-accounts",
+            json={"wallet_id": "w_v1", "schema_in": "bank_uk", "currency_in": "GBP"},
+        )
+        assert bad_ch.status_code == 400
+        assert bad_ch.json()["detail"]["code"] == "channel_not_available"
+
+        # Missing endorsement -> 400
+        no_end = client.post(
+            "/api/virtual-accounts",
+            json={"wallet_id": "w_v1", "schema_in": "bank_us", "currency_in": "USD"},
+        )
+        assert no_end.status_code == 400
+        assert no_end.json()["detail"]["fields"] == {"missing_endorsements": ["usd_pr_bank_v1"]}
+
+        # Approve endorsement -> USD VA created pending (details=None), then auto-refreshes
+        env.store["endorsements"].append(
+            {"user_id": "user-1", "code": "usd_pr_bank_v1", "status": "approved"}
+        )
+        respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    json={
+                        "id": "va_usd_1",
+                        "key": "wlt_v1/bank_us/USD/base-sepolia/USDC/ref_usd",
+                        "schemaIn": "bank_us",
+                        "currencyIn": "USD",
+                        "railOut": "base-sepolia",
+                        "currencyOut": "USDC",
+                        "details": None,
+                    },
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "id": "va_eur_1",
+                        "key": "wlt_v1/bank_sepa/EUR/base-sepolia/EURC/ref_eur",
+                        "schemaIn": "bank_sepa",
+                        "currencyIn": "EUR",
+                        "railOut": "base-sepolia",
+                        "currencyOut": "EURC",
+                        "details": {"IBAN": "DE89VA1", "accountName": "Jane Doe"},
+                    },
+                ),
+            ]
+        )
+
+        usd_va = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": "w_v1",
+                "schema_in": "bank_us",
+                "currency_in": "USD",
+                "reference": "ref_usd",
+            },
+        )
+        assert usd_va.status_code == 200
+        assert usd_va.json()["status"] == "pending"
+
+        # Micro-deposits on pending VA triggers auto-refresh; when still no due_va_id -> {"items": []}
+        env.store["virtual_accounts"][0]["due_va_id"] = None
+        respx.get(
+            "https://api.sandbox.due.network/v1/virtual_accounts/wlt_v1/bank_us/USD/base-sepolia/USDC/ref_usd"
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": None,
+                    "key": "wlt_v1/bank_us/USD/base-sepolia/USDC/ref_usd",
+                    "schemaIn": "bank_us",
+                    "currencyIn": "USD",
+                    "railOut": "base-sepolia",
+                    "currencyOut": "USDC",
+                    "details": None,
+                },
+            )
+        )
+        assert client.get(f"/api/virtual-accounts/{usd_va.json()['id']}/micro-deposits").json() == {
+            "items": []
+        }
+
+        # Deleting a pending VA should NOT trigger an extra Due GET
+        respx.delete(
+            "https://api.sandbox.due.network/v1/virtual_accounts/wlt_v1/bank_us/USD/base-sepolia/USDC/ref_usd"
+        ).mock(return_value=httpx.Response(204))
+        del_usd = client.delete(f"/api/virtual-accounts/{usd_va.json()['id']}")
+        assert del_usd.status_code == 200
+        assert del_usd.json()["status"] == "deactivated"
+
+        # Named EUR VA
+        eur_va = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": "w_v1",
+                "schema_in": "bank_sepa",
+                "currency_in": "EUR",
+                "currency_out": "EURC",
+                "reference": "ref_eur",
+            },
+        )
+        assert eur_va.status_code == 200
+        assert eur_va.json()["status"] == "active"
+        assert eur_va.json()["is_named"] is True
+
+        # Multiple active VAs matching same tuple must NOT crash with 406
+        env.store["virtual_accounts"].append(
+            {
+                "id": "va_eur_dup",
+                "user_id": "user-1",
+                "wallet_id": "w_v1",
+                "due_va_key": "k_eur_2",
+                "schema_in": "bank_sepa",
+                "currency_in": "EUR",
+                "rail_out": "base-sepolia",
+                "currency_out": "EURC",
+                "status": "active",
+            }
+        )
+        reused = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": "w_v1",
+                "schema_in": "bank_sepa",
+                "currency_in": "EUR",
+                "currency_out": "EURC",
+            },
+        )
+        assert reused.status_code == 200
+
+        # Sync list detects Due-named ("Due Network S.L.") as is_named=False
+        respx.get("https://api.sandbox.due.network/v1/virtual_accounts/list").mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "va_pooled",
+                        "key": "wlt_v1/bank_sepa/EUR/base-sepolia/EURC/pooled",
+                        "destination": "wlt_v1",
+                        "schemaIn": "bank_sepa",
+                        "currencyIn": "EUR",
+                        "railOut": "base-sepolia",
+                        "currencyOut": "EURC",
+                        "details": {"IBAN": "DE89POOLED", "accountName": "Due Network S.L."},
+                    }
+                ],
+            )
+        )
+        synced = client.get("/api/virtual-accounts?sync=true").json()["accounts"]
+        pooled = next(a for a in synced if a.get("due_va_id") == "va_pooled")
+        assert pooled["is_named"] is False
+
+        # Missing due_va_key on delete -> 409
+        env.store["virtual_accounts"].append(
+            {"id": "va_nokey", "user_id": "user-1", "due_va_key": "", "status": "pending"}
+        )
+        assert client.delete("/api/virtual-accounts/va_nokey").status_code == 409
+
+        # 409 recovery on create_virtual_account
+        respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
+            return_value=httpx.Response(409, json={"message": "virtual account already exists"})
+        )
+        respx.get("https://api.sandbox.due.network/v1/virtual_accounts/list").mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "va_rec_409",
+                        "key": "wlt_v1/bank_sepa/EUR/base-sepolia/USDC/rec409",
+                        "destination": "wlt_v1",
+                        "schemaIn": "bank_sepa",
+                        "currencyIn": "EUR",
+                        "railOut": "base-sepolia",
+                        "currencyOut": "USDC",
+                        "details": {"IBAN": "DE89REC409", "accountName": "Jane Doe"},
+                    }
+                ],
+            )
+        )
+        rec = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": "w_v1",
+                "schema_in": "bank_sepa",
+                "currency_in": "EUR",
+                "currency_out": "USDC",
+            },
+        )
+        assert rec.status_code == 200
+        assert rec.json()["due_va_id"] == "va_rec_409"

@@ -26,21 +26,15 @@
   --shadow-card: 0 1px 3px rgba(22, 51, 0, 0.06);
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 /* ============================================================
    F&L motion — page-level transitions (DS §7: ≤250ms)
    ============================================================ */
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 .page-enter {
-  animation: page-in 250ms ease-out both;
+  animation: none;
 }
 
 /* Modal — centered dialog */

@@ -1,0 +1,477 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+import respx
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.core.errors import DueAPIError
+from app.main import app
+from app.services.transfers import _decode_jwt_payload, amount_to_minor, upsert_transfer
+from tests.conftest import make_quote_jwt
+
+
+@respx.mock
+def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_tf1", kyc_status="approved", tos_status="accepted")
+    env.store["recipients"].extend(
+        [
+            {
+                "id": "rcp_1",
+                "user_id": "user-1",
+                "due_recipient_id": "rcp_due_1",
+                "is_active": True,
+            },
+            {
+                "id": "rcp_inactive",
+                "user_id": "user-1",
+                "due_recipient_id": "rcp_due_inact",
+                "is_active": False,
+            },
+        ]
+    )
+    env.store["wallets"].extend(
+        [
+            {
+                "id": "w_vault",
+                "user_id": "user-1",
+                "kind": "due_vault",
+                "due_wallet_id": "wlt_v1",
+                "due_vault_key_id": "key_v1",
+                "address": "0x1111111111111111111111111111111111111111",
+            },
+            {
+                "id": "w_ext",
+                "user_id": "user-1",
+                "kind": "external",
+                "due_wallet_id": "wlt_ext1",
+                "address": "0x2222222222222222222222222222222222222222",
+            },
+            {
+                "id": "w_no_key",
+                "user_id": "user-1",
+                "kind": "due_vault",
+                "due_wallet_id": "wlt_nk",
+                "due_vault_key_id": None,
+                "address": "0x3333333333333333333333333333333333333333",
+            },
+        ]
+    )
+
+    fee_settings = Settings(
+        _env_file=None,
+        **{
+            **env.settings.model_dump(),
+            "default_app_fee_bps": 25,
+            "default_app_fee_amount": 1.5,
+        },
+    )
+    env._monkeypatch.setattr("app.services.transfers.get_settings", lambda: fee_settings)
+
+    est_route = respx.post("https://api.sandbox.due.network/v1/transfers/estimate").mock(
+        return_value=httpx.Response(200, json={"fee": "1.50"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfers/quote").mock(
+        return_value=httpx.Response(200, json={"token": "q_tok_1"})
+    )
+    respx.post("https://api.due.network/fx/quote").mock(
+        return_value=httpx.Response(200, json={"amountOut": "1100.00"})
+    )
+
+    with TestClient(app) as client:
+        quote_payload = {
+            "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "500.00"},
+            "destination": {"rail": "sepa", "currency": "EUR"},
+        }
+        assert client.post("/api/transfers/estimate", json=quote_payload).status_code == 200
+        est_body = json.loads(est_route.calls.last.request.content.decode("utf-8"))
+        assert est_body["destination"]["applicationFeeBps"] == 25
+        assert est_body["destination"]["applicationFeeAmount"] == "1.5"
+        assert client.post("/api/transfers/quote", json=quote_payload).status_code == 200
+
+        # Inactive recipient & missing vault key
+        assert (
+            client.post(
+                "/api/transfers",
+                json={
+                    "quote_token": make_quote_jwt("100.00"),
+                    "recipient_id": "rcp_inactive",
+                    "external_id": "ext-bad-rcp",
+                },
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                "/api/transfers",
+                json={
+                    "quote_token": make_quote_jwt("100.00"),
+                    "recipient_id": "rcp_1",
+                    "source_wallet_id": "w_no_key",
+                    "external_id": "ext-nk",
+                },
+            ).status_code
+            == 409
+        )
+
+        # Per-tx USD limit via FX quote -> 400
+        over_eur = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("1000.00", currency="EUR", rail="sepa"),
+                "recipient_id": "rcp_1",
+                "external_id": "ext-eur-over",
+            },
+        )
+        assert over_eur.status_code == 400
+        assert over_eur.json()["detail"]["code"] == "transfer_exceeds_per_tx_limit"
+
+        # Seed a failed transfer (excluded) and a >24h settled transfer (expired window)
+        env.store["transfers"].extend(
+            [
+                {
+                    "id": "tx_failed_1",
+                    "user_id": "user-1",
+                    "due_transfer_id": "tf_failed",
+                    "direction": "out",
+                    "status": "failed",
+                    "usd_equivalent_minor": 140000,
+                    "created_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+                },
+                {
+                    "id": "tx_ancient",
+                    "user_id": "user-1",
+                    "due_transfer_id": "tf_ancient",
+                    "direction": "out",
+                    "status": "settled",
+                    "usd_equivalent_minor": 140000,
+                    "created_at": (datetime.now(UTC) - timedelta(hours=25)).isoformat(),
+                },
+            ]
+        )
+
+        # Vault transfer (2 signables), external funding-address transfer, fiat transfer
+        respx.post("https://api.sandbox.due.network/v1/transfers").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    json={
+                        "id": "tf_vault_1",
+                        "status": "awaiting_funds",
+                        "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "400.00"},
+                        "destination": {
+                            "rail": "ach",
+                            "currency": "USD",
+                            "amount": "399.00",
+                            "applicationFee": "1.00",
+                        },
+                    },
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "id": "tf_ext_1",
+                        "status": "awaiting_funds",
+                        "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "200.00"},
+                        "destination": {"rail": "sepa", "currency": "EUR", "amount": "185.00"},
+                    },
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "id": "tf_fiat_1",
+                        "status": "awaiting_funds",
+                        "source": {"rail": "sepa", "currency": "EUR", "amount": "200.00"},
+                        "destination": {
+                            "rail": "base-sepolia",
+                            "currency": "USDC",
+                            "amount": "215.00",
+                        },
+                        "transferInstructions": {"iban": "DE89DUE", "reference": "PAY123"},
+                    },
+                ),
+            ]
+        )
+        respx.post("https://api.sandbox.due.network/v1/transfers/tf_vault_1/transfer_intent").mock(
+            return_value=httpx.Response(
+                200,
+                json={"id": "ti_m1", "signables": [{"hash": "0xh1"}, {"hash": "0xh2"}]},
+            )
+        )
+        respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
+            side_effect=[
+                httpx.Response(200, json={"signature": "0xsig1"}),
+                httpx.Response(200, json={"signature": "0xsig2"}),
+            ]
+        )
+        respx.post("https://api.sandbox.due.network/v1/transfer_intents/submit").mock(
+            return_value=httpx.Response(200, json={"id": "ti_m1", "status": "payment_submitted"})
+        )
+        respx.post("https://api.sandbox.due.network/v1/transfers/tf_ext_1/funding_address").mock(
+            return_value=httpx.Response(200, json={"address": "0xfund_ext"})
+        )
+
+        r_vault = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("400.00"),
+                "recipient_id": "rcp_1",
+                "source_wallet_id": "w_vault",
+                "external_id": "ext-vault-1",
+            },
+        )
+        assert r_vault.status_code == 201
+        assert r_vault.json()["execution_mode"] == "vault_submitted"
+        assert r_vault.json()["transfer"]["app_fee_minor"] == 100
+
+        # Idempotent replay on already-submitted transfer returns consistent 4 keys
+        replay = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("400.00"),
+                "recipient_id": "rcp_1",
+                "source_wallet_id": "w_vault",
+                "external_id": "ext-vault-1",
+            },
+        )
+        assert replay.status_code == 201
+        assert replay.json()["execution_mode"] == "idempotent_replay"
+        assert set(replay.json().keys()) == {
+            "transfer",
+            "execution_mode",
+            "funding_address",
+            "transfer_instructions",
+        }
+
+        r_ext = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("200.00"),
+                "recipient_id": "rcp_1",
+                "source_wallet_id": "w_ext",
+                "external_id": "ext-ext-1",
+            },
+        )
+        assert r_ext.status_code == 201
+        assert r_ext.json()["execution_mode"] == "funding_address"
+        assert r_ext.json()["funding_address"]["address"] == "0xfund_ext"
+
+        respx.post("https://api.due.network/fx/quote").mock(
+            return_value=httpx.Response(200, json={"amountOut": "215.00"})
+        )
+        r_fiat = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("200.00", currency="EUR", rail="sepa"),
+                "recipient_id": "rcp_1",
+                "external_id": "ext-fiat-1",
+            },
+        )
+        assert r_fiat.status_code == 201
+        assert r_fiat.json()["execution_mode"] == "fiat_instructions"
+
+        # 24h daily limit exceeded (400 + 200 + 215 + 700 > 1500) -> 429
+        r_daily = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("700.00"),
+                "recipient_id": "rcp_1",
+                "external_id": "ext-daily-cap",
+            },
+        )
+        assert r_daily.status_code == 429
+        assert r_daily.json()["detail"]["code"] == "daily_transfer_limit_exceeded"
+
+        # list_transfers(sync=True) resolves inbound external_sweep + stamps last_event_at
+        env.store["virtual_accounts"].append(
+            {
+                "id": "va_ext_sync",
+                "user_id": "user-1",
+                "wallet_id": "w_ext",
+                "due_va_id": "va_due_sync",
+                "due_va_key": "k_sync",
+                "status": "active",
+            }
+        )
+        respx.get("https://api.sandbox.due.network/v1/transfers").mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "tf_in_sync",
+                        "status": "settled",
+                        "source": {
+                            "virtualAccountId": "va_due_sync",
+                            "rail": "ach",
+                            "currency": "USD",
+                            "amount": "75.00",
+                        },
+                        "destination": {
+                            "rail": "base-sepolia",
+                            "currency": "USDC",
+                            "amount": "75.00",
+                        },
+                    }
+                ],
+            )
+        )
+        synced_tfs = client.get("/api/transfers?sync=true").json()["transfers"]
+        in_row = next(t for t in synced_tfs if t["due_transfer_id"] == "tf_in_sync")
+        assert in_row["direction"] == "in"
+        assert in_row["wallet_id"] == "w_ext"
+        assert in_row["category"] == "external_sweep"
+        assert in_row["last_event_at"] is not None
+
+
+@respx.mock
+def test_transfer_replay_resumes_vault_and_409_uses_external_id_param(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_tr_res", kyc_status="approved", tos_status="accepted")
+    env.store["recipients"].append(
+        {"id": "rcp_1", "user_id": "user-1", "due_recipient_id": "rcp_due_1", "is_active": True}
+    )
+    env.store["wallets"].append(
+        {
+            "id": "w_v1",
+            "user_id": "user-1",
+            "kind": "due_vault",
+            "due_wallet_id": "wlt_v1",
+            "due_vault_key_id": "key_v1",
+            "address": "0x1111111111111111111111111111111111111111",
+        }
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfers").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "id": "tf_resume_1",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "25.00"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "24.50"},
+                },
+            ),
+            httpx.Response(409, json={"code": "err_transfer_external_id_exists", "message": "dup"}),
+        ]
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfers/tf_resume_1/transfer_intent").mock(
+        side_effect=[
+            httpx.Response(500, json={"message": "transient error"}),
+            httpx.Response(200, json={"id": "ti_1", "signables": [{"hash": "0xh1"}]}),
+        ]
+    )
+    respx.get("https://api.sandbox.due.network/v1/transfers/tf_resume_1").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "tf_resume_1",
+                "status": "awaiting_funds",
+                "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "25.00"},
+                "destination": {"rail": "ach", "currency": "USD", "amount": "24.50"},
+            },
+        )
+    )
+    respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
+        return_value=httpx.Response(200, json={"signature": "0xsig"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfer_intents/submit").mock(
+        return_value=httpx.Response(200, json={"id": "ti_1", "status": "payment_submitted"})
+    )
+    list_tf_route = respx.get("https://api.sandbox.due.network/v1/transfers").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "tf_409_ok",
+                    "externalId": "ext-409",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "sepa", "currency": "EUR", "amount": "50.00"},
+                    "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "54.00"},
+                }
+            ],
+        )
+    )
+    respx.post("https://api.due.network/fx/quote").mock(
+        return_value=httpx.Response(200, json={"amountOut": "54.00"})
+    )
+
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/transfers",
+                json={
+                    "quote_token": make_quote_jwt("25.00"),
+                    "recipient_id": "rcp_1",
+                    "source_wallet_id": "w_v1",
+                    "external_id": "ext-resume",
+                },
+            ).status_code
+            == 500
+        )
+        replayed = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("25.00"),
+                "recipient_id": "rcp_1",
+                "source_wallet_id": "w_v1",
+                "external_id": "ext-resume",
+            },
+        )
+        assert replayed.status_code == 201
+        assert replayed.json()["execution_mode"] == "vault_submitted"
+
+        rec_409 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("50.00", currency="EUR", rail="sepa"),
+                "recipient_id": "rcp_1",
+                "external_id": "ext-409",
+            },
+        )
+        assert rec_409.status_code == 201
+        assert dict(list_tf_route.calls.last.request.url.params) == {"externalId": "ext-409"}
+
+
+async def test_amount_to_minor_decode_jwt_and_upsert_transfer_unit(env) -> None:
+    assert amount_to_minor("10.555", "USD") == 1056
+    assert amount_to_minor("1000", "JPY") == 1000
+    assert amount_to_minor("1.5", "USDC") == 1_500_000
+    assert amount_to_minor("0.000001", "ETH") == 10**12
+    assert amount_to_minor("0", "USD") == 0
+    assert amount_to_minor("-5", "USD") == 0
+    assert amount_to_minor(None, "USD") == 0
+    with pytest.raises(DueAPIError) as bad_amt:
+        amount_to_minor("NaN", "USD")
+    assert bad_amt.value.status_code == 400
+
+    assert _decode_jwt_payload("not-a-jwt") == {}
+    assert _decode_jwt_payload("a.!!!.c") == {}
+    assert _decode_jwt_payload("a.bm90LWpzb24.c") == {}
+
+    await upsert_transfer(
+        "user-1",
+        {
+            "id": "tf_cat_1",
+            "status": "awaiting_funds",
+            "source": {"currency": "USD", "amount": "100.00"},
+            "destination": {"currency": "USDC", "amount": "100.00"},
+        },
+        direction="in",
+        category="external_sweep",
+    )
+    updated = await upsert_transfer(
+        "user-1",
+        {
+            "id": "tf_cat_1",
+            "status": "settled",
+            "source": {"currency": "USD"},
+            "destination": {"currency": "JPY", "amount": "15000"},
+        },
+        direction="in",
+    )
+    assert updated["category"] == "external_sweep"
+    assert updated["currency"] == "JPY"
+    assert updated["amount_minor"] == 15000

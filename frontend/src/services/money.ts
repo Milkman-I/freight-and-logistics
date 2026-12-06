@@ -53,7 +53,7 @@ function extractBalanceEntries(raw: unknown): BalanceEntry[] {
 
 export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney> {
   const [wallets, accounts, transfers, recipients] = await Promise.all([
-    listWallets(),
+    listWallets(sync),
     listVirtualAccounts(sync).catch(swallowOnboardingPending<VirtualAccountRow[]>([])),
     listTransfers(sync).catch(swallowOnboardingPending<TransferRow[]>([])),
     listRecipients(sync).catch(swallowOnboardingPending<RecipientRow[]>([])),

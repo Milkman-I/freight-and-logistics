@@ -97,6 +97,10 @@ const RAIL_META: Record<string, RailMeta> = {
   },
 }
 
+RAIL_META.bank_ae = RAIL_META.bank_mena
+RAIL_META.bank_brazil = RAIL_META.bank_br_pix
+RAIL_META.bank_ng = RAIL_META.bank_africa
+
 export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut = 'USDC'): RailMeta {
   const cur = currencyIn.toUpperCase()
   const known = RAIL_META[schemaIn]
@@ -113,6 +117,30 @@ export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut =
     subtitle: `${rail} · settles to Base ${currencyOut}`,
     rails: [rail],
   }
+}
+
+const CURRENCY_FLAGS: Record<string, string> = {
+  USD: 'us',
+  EUR: 'eu',
+  GBP: 'gb',
+  AED: 'ae',
+  AUD: 'au',
+  MXN: 'mx',
+  BRL: 'br',
+  COP: 'co',
+  NGN: 'ng',
+  CAD: 'ca',
+  CHF: 'ch',
+  JPY: 'jp',
+  SGD: 'sg',
+  INR: 'in',
+  ZAR: 'za',
+  TRY: 'tr',
+}
+
+export function currencyFlagUrl(currency: string): string | null {
+  const code = CURRENCY_FLAGS[currency.toUpperCase()]
+  return code ? `/flags/${code}.svg` : null
 }
 
 export function accountName(a: VirtualAccountRow): string {

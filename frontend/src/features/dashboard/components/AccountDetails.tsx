@@ -4,10 +4,10 @@
    ============================================================ */
 
 import { useCopy } from '../../../hooks/useCopy'
-import { PillButton, SectionCard, StatusPill } from '../../../components/ui'
+import { CurrencyIcon, PillButton, SectionCard, StatusPill } from '../../../components/ui'
 import type { VirtualAccountRow } from '../../../types/money'
 import type { KycStatus } from '../../../types/user'
-import { accountName, accountRails } from '../../../utils/accounts'
+import { accountName, accountRails, bankRailInfo } from '../../../utils/accounts'
 import { statusTone } from '../../../utils/status'
 
 function CopyField({
@@ -95,14 +95,18 @@ export function AccountDetails({
             const clabe = strDetail('clabe') || strDetail('CLABE')
             const pixKey = strDetail('pixKey') || strDetail('key')
             const bic = strDetail('bic') || strDetail('swiftCode') || strDetail('BIC')
+            const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
             return (
               <div key={acc.id} className="rounded-2xl border border-line bg-fog/50 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-ink">{accountName(acc)}</p>
-                    <p className="text-[11px] text-muted">
-                      Settles → {acc.currency_out} ({acc.rail_out})
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <CurrencyIcon currency={acc.currency_in} fallback={meta.symbol} tone="dark" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">{accountName(acc)}</p>
+                      <p className="truncate text-[11px] text-muted">
+                        Settles → {acc.currency_out} ({acc.rail_out})
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {acc.status === 'pending' && onRefresh && (

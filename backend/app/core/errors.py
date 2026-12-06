@@ -1,7 +1,10 @@
+import logging
 from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 
 class DueAPIError(Exception):
@@ -28,6 +31,14 @@ class DueAPIError(Exception):
 
 async def due_api_error_handler(_request: Request, exc: DueAPIError) -> JSONResponse:
     """Render DueAPIError in the unified API error shape."""
+    if exc.request_id or exc.status_code >= 500:
+        logger.warning(
+            "API error status=%s code=%s request_id=%s message=%s",
+            exc.status_code,
+            exc.code,
+            exc.request_id,
+            exc.message,
+        )
     return JSONResponse(
         status_code=exc.status_code,
         content={

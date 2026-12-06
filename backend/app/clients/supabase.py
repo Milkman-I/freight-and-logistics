@@ -1,11 +1,12 @@
 import asyncio
 from typing import Any, Self
 
-from fastapi import HTTPException, status
+from fastapi import status
 from supabase import AsyncClient, acreate_client
 from supabase.lib.client_options import AsyncClientOptions
 
 from app.config import Settings, get_settings
+from app.core.errors import DueAPIError
 
 
 class SupabaseClient:
@@ -33,12 +34,10 @@ class SupabaseClient:
             url = self._settings.supabase_url.strip()
             key = self._settings.supabase_service_role_key.strip()
             if not url or not key:
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail={
-                        "code": "supabase_not_configured",
-                        "message": "Supabase credentials are missing.",
-                    },
+                raise DueAPIError(
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                    "supabase_not_configured",
+                    "Supabase credentials are missing.",
                 )
             self._client = await acreate_client(
                 url,
@@ -98,11 +97,12 @@ class SupabaseClient:
         columns: str = "*",
         in_filters: dict[str, list[Any]] | None = None,
         gte_filters: dict[str, Any] | None = None,
+        neq_filters: dict[str, Any] | None = None,
         order_by: str | None = None,
         desc: bool = False,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch multiple rows matching equality, IN, and GTE filters."""
+        """Fetch multiple rows matching equality, IN, GTE, and NEQ filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)
         for col, val in (filters or {}).items():
@@ -111,6 +111,8 @@ class SupabaseClient:
             query = query.in_(col, vals)
         for col, val in (gte_filters or {}).items():
             query = query.gte(col, val)
+        for col, val in (neq_filters or {}).items():
+            query = query.neq(col, val)
         if order_by:
             query = query.order(order_by, desc=desc)
         if limit is not None:
@@ -131,6 +133,8 @@ class SupabaseClient:
         """Insert a single row and return the persisted record."""
         client = await self._get_client()
         res = await client.table(table).insert(row).execute()
+        if not res.data:
+            raise DueAPIError(500, "db_write_failed", f"Insert into {table} returned no rows.")
         return res.data[0]
 
     async def update(
@@ -157,6 +161,8 @@ class SupabaseClient:
         """Upsert a row using on_conflict key(s) and return the persisted record."""
         client = await self._get_client()
         res = await client.table(table).upsert(row, on_conflict=on_conflict).execute()
+        if not res.data:
+            raise DueAPIError(500, "db_write_failed", f"Upsert into {table} returned no rows.")
         return res.data[0]
 
 

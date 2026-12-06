@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthApiError
 
 from app.clients.due import DueClient
@@ -21,6 +22,8 @@ from app.main import app
 
 @dataclass
 class FakeResult:
+    """Minimal mimic of PostgREST response object."""
+
     data: Any
     count: int | None = None
 
@@ -125,6 +128,13 @@ class FakeQuery:
             if self._limit is not None:
                 matched = matched[: self._limit]
             if self._maybe_single:
+                if len(matched) > 1:
+                    raise APIError(
+                        {
+                            "message": "JSON object requested, multiple (or no) rows returned",
+                            "code": "PGRST116",
+                        }
+                    )
                 return FakeResult(data=matched[0] if matched else None)
             return FakeResult(data=matched, count=len(matched) if self._count_exact else None)
 
@@ -137,19 +147,19 @@ class FakeQuery:
 
         if self._op == "update":
             updated: list[dict[str, Any]] = []
-            for r in rows:
-                if self._matches(r):
-                    r.update(copy.deepcopy(self._payload))
-                    updated.append(copy.deepcopy(r))
+            for row in rows:
+                if self._matches(row):
+                    row.update(copy.deepcopy(self._payload))
+                    updated.append(copy.deepcopy(row))
             return FakeResult(data=updated)
 
         if self._op == "upsert":
             keys = [k.strip() for k in (self._on_conflict or "").split(",") if k.strip()]
             existing = None
             if keys:
-                for r in rows:
-                    if all(r.get(k) == self._payload.get(k) for k in keys):
-                        existing = r
+                for row in rows:
+                    if all(row.get(k) == self._payload.get(k) for k in keys):
+                        existing = row
                         break
             if existing is not None:
                 existing.update(copy.deepcopy(self._payload))
@@ -203,6 +213,7 @@ def make_test_settings(**overrides: Any) -> tuple[Settings, Ed25519PrivateKey]:
         .decode("utf-8")
     )
     defaults: dict[str, Any] = {
+        "_env_file": None,
         "app_env": "test",
         "supabase_url": "https://test.supabase.co",
         "supabase_service_role_key": "sb_test_service_key",
@@ -244,6 +255,8 @@ def make_quote_jwt(
 
 @dataclass
 class TestEnv:
+    """Bundle of in-memory DB, clients, settings, and helpers for tests."""
+
     store: dict[str, list[dict[str, Any]]]
     fake_db: FakeSupabase
     sb_client: SupabaseClient
@@ -253,11 +266,13 @@ class TestEnv:
     _monkeypatch: Any = field(repr=False)
 
     def set_user(self, user_id: str = "user-1", email: str = "jane@example.com") -> CurrentUser:
+        """Override FastAPI get_current_user dependency for the given user."""
         cu = CurrentUser(id=user_id, email=email)
         app.dependency_overrides[get_current_user] = lambda: cu
         return cu
 
     def clear_user(self) -> None:
+        """Remove get_current_user dependency override."""
         app.dependency_overrides.pop(get_current_user, None)
 
     def seed_profile(
@@ -273,6 +288,7 @@ class TestEnv:
         country: str = "US",
         category: str = "employed",
     ) -> dict[str, Any]:
+        """Insert or update a profile row in the in-memory store."""
         row = {
             "id": user_id,
             "email": email,
@@ -296,6 +312,7 @@ class TestEnv:
 
 @pytest.fixture()
 def env(monkeypatch: pytest.MonkeyPatch):
+    """Provide isolated in-memory Supabase and DueClient mocks across all app modules."""
     test_settings, wh_priv = make_test_settings()
     store: dict[str, list[dict[str, Any]]] = {
         "profiles": [
@@ -306,6 +323,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
                 "kyc_status": "not_started",
                 "tos_status": "pending",
                 "due_account_id": None,
+                "status": "active",
             }
         ],
         "wallets": [],
@@ -329,6 +347,8 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.clients.vault",
         "app.routers.meta",
         "app.routers.sandbox",
+        "app.services.meta",
+        "app.services.sandbox",
         "app.services.onboarding",
         "app.services.compliance",
         "app.services.wallets",
@@ -337,13 +357,13 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.services.transfers",
         "app.services.webhooks",
     ):
-        m = __import__(mod, fromlist=["*"])
-        if hasattr(m, "get_settings"):
-            monkeypatch.setattr(m, "get_settings", lambda: test_settings)
-        if hasattr(m, "get_supabase_client"):
-            monkeypatch.setattr(m, "get_supabase_client", lambda: sb_client)
-        if hasattr(m, "get_due_client"):
-            monkeypatch.setattr(m, "get_due_client", lambda: due_client)
+        module = __import__(mod, fromlist=["*"])
+        if hasattr(module, "get_settings"):
+            monkeypatch.setattr(module, "get_settings", lambda: test_settings)
+        if hasattr(module, "get_supabase_client"):
+            monkeypatch.setattr(module, "get_supabase_client", lambda: sb_client)
+        if hasattr(module, "get_due_client"):
+            monkeypatch.setattr(module, "get_due_client", lambda: due_client)
 
     app.dependency_overrides[get_settings] = lambda: test_settings
     yield TestEnv(

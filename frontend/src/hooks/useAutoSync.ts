@@ -18,9 +18,17 @@ export function useAutoSync(
   { hasCache = false, intervalMs = 25_000, pollEnabled = true, cooldownMs = 5_000 }: Options = {},
 ) {
   const [syncing, setSyncing] = useState(false)
+  const mountedRef = useRef(true)
   const inFlightRef = useRef(false)
   const queuedForceRef = useRef(false)
   const lastSyncRef = useRef(0)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const run = useCallback(
     async (sync = false, force = false) => {
@@ -32,7 +40,7 @@ export function useAutoSync(
 
       inFlightRef.current = true
       let nextSync = sync
-      if (nextSync) setSyncing(true)
+      if (nextSync && mountedRef.current) setSyncing(true)
       try {
         while (true) {
           try {
@@ -41,14 +49,14 @@ export function useAutoSync(
           } catch {
             // Callers surface errors inside loadFn; avoid unhandled rejections on timers/listeners.
           }
-          if (!queuedForceRef.current) break
+          if (!queuedForceRef.current || !mountedRef.current) break
           queuedForceRef.current = false
           nextSync = true
-          setSyncing(true)
+          if (mountedRef.current) setSyncing(true)
         }
       } finally {
         inFlightRef.current = false
-        setSyncing(false)
+        if (mountedRef.current) setSyncing(false)
       }
     },
     [loadFn, cooldownMs],

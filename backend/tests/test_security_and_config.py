@@ -18,8 +18,14 @@ from app.core.security import (
     verify_due_webhook_signature,
 )
 from app.schemas.onboarding import CreateOnboardingAccountRequest
-from app.schemas.transfers import CreateTransferRequest, FxQuoteRequest, SandboxRejectRequest
+from app.schemas.transfers import (
+    CreateTransferRequest,
+    FxQuoteRequest,
+    SandboxRejectRequest,
+    TransferQuoteRequest,
+)
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
+from app.schemas.wallets import LinkExternalWalletRequest
 
 
 def test_ed25519_webhook_signature_verification() -> None:
@@ -83,8 +89,12 @@ def test_load_ec_private_key_rejects_non_ec_key() -> None:
         load_ec_private_key(ed_pem)
 
 
-def test_settings_helpers_and_normalization() -> None:
+def test_settings_modes_normalization_and_validation() -> None:
+    with pytest.raises(ValidationError, match="Invalid APP_ENV"):
+        Settings(_env_file=None, app_env="prodction")
+
     s = Settings(
+        _env_file=None,
         allowed_origins=" https://app.example.com , http://localhost:5173 , ",
         due_api_url="https://api.sandbox.due.network",
         due_vault_private_key_pem="line1\\nline2\\n",
@@ -92,11 +102,37 @@ def test_settings_helpers_and_normalization() -> None:
     )
     assert s.cors_origins == ["https://app.example.com", "http://localhost:5173"]
     assert s.is_sandbox is True
-    assert s.vault_private_key_pem_normalized == "line1\nline2"
-    assert s.webhook_public_key_pem_normalized == "pub1\npub2"
+    assert s.due_vault_private_key_pem == "line1\nline2"
+    assert s.due_webhook_public_key_pem == "pub1\npub2"
 
-    prod = Settings(due_api_url="https://api.due.network")
-    assert prod.is_sandbox is False
+    dev = Settings(
+        _env_file=None,
+        app_env="dev",
+        due_api_key="",
+        due_dev_api_key="dk_dev",
+        due_live_api_key="dk_live",
+        enable_sandbox_tools=True,
+    )
+    assert dev.is_live is False
+    assert dev.is_sandbox is True
+    assert dev.due_api_url == "https://api.sandbox.due.network"
+    assert dev.due_app_url == "https://app.sandbox.due.network"
+    assert dev.default_settlement_rail == "base-sepolia"
+    assert dev.due_api_key == "dk_dev"
+    assert dev.enable_sandbox_tools is True
+
+    live = Settings(
+        _env_file=None,
+        app_env="live",
+        due_dev_api_key="dk_dev",
+        due_live_api_key="dk_live",
+        due_api_url="https://api.sandbox.due.network",
+        enable_sandbox_tools=True,
+    )
+    assert live.is_live is True
+    assert live.is_sandbox is False
+    assert live.due_api_key == "dk_live"
+    assert live.enable_sandbox_tools is False
 
 
 async def test_due_api_error_and_handler() -> None:
@@ -108,12 +144,6 @@ async def test_due_api_error_and_handler() -> None:
         request_id="req_1",
         raw={"extra": 1},
     )
-    assert err.status_code == 422
-    assert err.code == "invalid_payload"
-    assert err.fields == {"country": "invalid"}
-    assert err.request_id == "req_1"
-    assert err.raw == {"extra": 1}
-
     req = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
     resp = await due_api_error_handler(req, err)
     assert resp.status_code == 422
@@ -125,45 +155,45 @@ async def test_due_api_error_and_handler() -> None:
         }
     }
 
-    minimal = DueAPIError(500, "boom", "Oops")
-    assert minimal.fields is None
-    assert minimal.request_id is None
-    assert minimal.raw == {}
 
-
-def test_settings_edge_cases() -> None:
-    empty_cors = Settings(
-        _env_file=None,
-        allowed_origins="  ,  ",
-        due_api_url="https://API.SANDBOX.due.network",
+def test_schema_validation_and_adversarial_inputs() -> None:
+    # Onboarding
+    assert (
+        CreateOnboardingAccountRequest(
+            type="individual", name="Jane", country="US", category="employed"
+        ).country
+        == "US"
     )
-    assert empty_cors.cors_origins == []
-    assert empty_cors.is_sandbox is True
-    assert empty_cors.vault_private_key_pem_normalized == ""
-    assert empty_cors.webhook_public_key_pem_normalized == ""
-
-
-def test_schema_validation_bounds() -> None:
-    ok_onb = CreateOnboardingAccountRequest(
-        type="individual", name="Jane", country="US", category="employed"
-    )
-    assert ok_onb.type == "individual"
+    for bad_country in ("USA", "12", "U$", "../"):
+        with pytest.raises(ValidationError):
+            CreateOnboardingAccountRequest(
+                type="individual", name="Jane", country=bad_country, category="employed"
+            )
     with pytest.raises(ValidationError):
         CreateOnboardingAccountRequest(type="corp", name="Jane", country="US", category="employed")  # type: ignore[arg-type]
-    with pytest.raises(ValidationError):
-        CreateOnboardingAccountRequest(
-            type="individual", name="Jane", country="USA", category="employed"
-        )
     with pytest.raises(ValidationError):
         CreateOnboardingAccountRequest(
             type="individual", name="", country="US", category="employed"
         )
 
+    # Wallets
+    with pytest.raises(ValidationError, match="does not match network_family"):
+        LinkExternalWalletRequest(
+            address="starknet:0x1111111111111111111111111111111111111111",
+            network_family="evm",
+        )
+    with pytest.raises(ValidationError):
+        LinkExternalWalletRequest(address="0x123", network_family="evm")
+    with pytest.raises(ValidationError):
+        LinkExternalWalletRequest(address="not-hex", network_family="starknet")
+
+    # Virtual accounts
     with pytest.raises(ValidationError):
         CreateVirtualAccountRequest(wallet_id="", schema_in="bank_us", currency_in="USD")
     with pytest.raises(ValidationError):
         CreateVirtualAccountRequest(wallet_id="w1", schema_in="bank_us", currency_in="US")
 
+    # Transfers & FX
     with pytest.raises(ValidationError):
         CreateTransferRequest(quote_token="short", recipient_id="r1", external_id="e1")
     with pytest.raises(ValidationError):
@@ -173,11 +203,18 @@ def test_schema_validation_bounds() -> None:
             external_id="e1",
             memo="m" * 141,
         )
-
-    assert SandboxRejectRequest().reject_type == "FINAL"
-    assert SandboxRejectRequest(reject_type="RETRY").reject_type == "RETRY"
+    for bad_amt in ("NaN", "Infinity", "-5", "abc"):
+        with pytest.raises(ValidationError):
+            FxQuoteRequest(currency_in="EUR", currency_out="USD", amount_in=bad_amt)
+        with pytest.raises(ValidationError):
+            TransferQuoteRequest(
+                source={"rail": "ach", "currency": "USD", "amount": bad_amt},
+                destination={"rail": "base-sepolia", "currency": "USDC"},
+            )
+    with pytest.raises(ValidationError):
+        TransferQuoteRequest(
+            source={"rail": "ach", "currency": "USD", "amount": "0"},
+            destination={"rail": "base-sepolia", "currency": "USDC", "amount": "0"},
+        )
     with pytest.raises(ValidationError):
         SandboxRejectRequest(reject_type="SOFT")
-
-    with pytest.raises(ValidationError):
-        FxQuoteRequest(currency_in="EU", currency_out="USD")

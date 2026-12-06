@@ -67,11 +67,11 @@ export function KycStrip({
   }
 
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-3 rounded-[24px] border border-line bg-fog px-5 py-4">
+    <div className="mt-6 flex flex-col items-start gap-3 rounded-[24px] border border-line bg-fog px-5 py-4 sm:flex-row sm:items-center">
       <StatusPill tone={kyc === 'not_started' ? 'lime' : statusTone(kyc)}>{s.label}</StatusPill>
-      <p className="min-w-0 flex-1 text-sm font-medium text-ink">{message}</p>
+      <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-ink">{message}</p>
       {ctaLabel && (
-        <PillButton size="sm" onClick={onOpenKyc}>
+        <PillButton size="sm" onClick={onOpenKyc} className="w-full shrink-0 sm:w-auto">
           {ctaLabel}
         </PillButton>
       )}

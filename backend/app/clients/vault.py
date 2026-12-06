@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from app.clients.due import DueClient, get_due_client
+from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 from app.core.security import (
@@ -24,7 +24,7 @@ class VaultClient:
 
     def _require_signing_config(self) -> tuple[str, Any]:
         cred_id = self._settings.due_vault_credential_id.strip()
-        pem = self._settings.vault_private_key_pem_normalized
+        pem = self._settings.due_vault_private_key_pem
         if not cred_id or not pem:
             raise DueAPIError(
                 503,
@@ -45,8 +45,8 @@ class VaultClient:
             "/v1/vaults/credentials/init",
             json_body={"kind": "Key", "name": name},
         )
-        challenge = init["challenge"]
-        client_data_hash = init["clientDataHash"]
+        challenge = require_field(init, "challenge", context="vault credential init")
+        client_data_hash = require_field(init, "clientDataHash", context="vault credential init")
         compact_json = json.dumps(
             {"clientDataHash": client_data_hash, "publicKey": public_pem},
             separators=(",", ":"),
@@ -80,9 +80,12 @@ class VaultClient:
         except DueAPIError as exc:
             if exc.status_code != 403 or exc.code != "ACTION_SIGNATURE_REQUIRED":
                 raise
-            data = exc.raw.get("data") or {}
-            challenge_id = data.get("challengeIdentifier")
-            client_data = ((data.get("factors") or {}).get("Key") or {}).get("clientData")
+            data = exc.raw.get("data")
+            data_dict = data if isinstance(data, dict) else {}
+            challenge_id = data_dict.get("challengeIdentifier")
+            factors = data_dict.get("factors")
+            key_factor = factors.get("Key") if isinstance(factors, dict) else None
+            client_data = key_factor.get("clientData") if isinstance(key_factor, dict) else None
             if not challenge_id or not client_data:
                 raise DueAPIError(
                     502,
@@ -132,4 +135,4 @@ class VaultClient:
             {"payload": {"keyId": vault_key_id, "hash": hash_hex}},
             delegated_user_id=delegated_user_id,
         )
-        return str(resp["signature"])
+        return str(require_field(resp, "signature", context="vault sign"))
