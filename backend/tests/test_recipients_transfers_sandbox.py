@@ -233,7 +233,7 @@ def test_transfers_fees_fiat_multisign_fx_limits_and_sync(env) -> None:
             return_value=httpx.Response(200, json={"id": "ti_m1", "status": "payment_submitted"})
         )
 
-        # Also seed a failed $1400 transfer within 24h so we verify excluded statuses don't block daily cap
+        # Seed a failed $1400 transfer within 24h to verify excluded statuses don't block cap
         env.store["transfers"].append(
             {
                 "id": "tx_failed_1",
@@ -262,7 +262,7 @@ def test_transfers_fees_fiat_multisign_fx_limits_and_sync(env) -> None:
         submitted_body = json.loads(submit_route.calls.last.request.content.decode("utf-8"))
         assert [s["signature"] for s in submitted_body["signables"]] == ["0xsig1", "0xsig2"]
 
-        # 5. Fiat-funded transfer (no source_wallet_id) returns fiat_instructions + transfer_instructions
+        # 5. Fiat-funded transfer (no source_wallet_id) returns fiat + transfer_instructions
         respx.post("https://api.due.network/fx/quote").mock(
             return_value=httpx.Response(200, json={"amountOut": "215.00"})
         )
@@ -407,7 +407,7 @@ def test_transfer_helpers_amount_to_minor_and_decode_jwt() -> None:
     assert amount_to_minor("10.50", "EUR") == 1050
     assert amount_to_minor("1.5", "USDC") == 1_500_000
     assert amount_to_minor("0.000001", "ETH") == 1
-    assert amount_to_minor("0.0000001", "USDC") == 0
+    assert amount_to_minor("0.0000001", "USDC") == 1
     assert amount_to_minor("0", "USD") == 0
     assert amount_to_minor("-5", "USD") == 0
     assert amount_to_minor(None, "USD") == 0

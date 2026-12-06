@@ -277,7 +277,7 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
         assert ev_row["processed"] is False
         assert "transient db error" in ev_row["processing_error"]
 
-        # Clear fault and replay exact same event -> now processed=True, subsequent replay is duplicate
+        # Clear fault and replay same event -> now processed=True, next replay is duplicate
         env.fake_db.on_execute = None
         retry_ok = client.post(
             "/api/webhooks/due",

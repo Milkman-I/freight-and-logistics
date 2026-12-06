@@ -65,10 +65,11 @@ def test_wallets_vault_external_balance_and_isolation(env) -> None:
         assert vault_route.call_count == 1
 
         # External Starknet wallet with set_primary=True demotes vault primary flag
+        sn_addr = "starknet:0x049D36570D4E46F48E99674BD3FCC84644DDD6B96F7C741B1562B82F9E004DC7"
         ext_sn = client.post(
             "/api/wallets/external",
             json={
-                "address": "starknet:0x049D36570D4E46F48E99674BD3FCC84644DDD6B96F7C741B1562B82F9E004DC7",
+                "address": sn_addr,
                 "network_family": "starknet",
                 "set_primary": True,
             },
