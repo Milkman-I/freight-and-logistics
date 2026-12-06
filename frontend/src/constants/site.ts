@@ -3,6 +3,10 @@
    All marketing copy lives here so pages stay lean.
    ============================================================ */
 
+import type { ICONS } from '../components/iconPaths'
+
+type IconKey = keyof typeof ICONS
+
 export const NAV_LINKS = [
   { label: 'Products', to: '#products' },
   { label: 'Use Cases', to: '#use-cases' },
@@ -10,18 +14,18 @@ export const NAV_LINKS = [
   { label: 'Security', to: '#security' },
 ] as const
 
-export const RAIL_PILLS = [
-  'US ACH',
-  'Fedwire',
-  'SEPA Instant',
-  'Named EUR IBAN',
-  'Base USDC',
-  'Base EURC',
-  'Due MPC Vault',
-  'Sumsub KYC / KYB',
-  '0x & Starknet',
-  'Signed Webhooks',
-] as const
+export const RAIL_PILLS: readonly { label: string; flag?: string; icon?: IconKey }[] = [
+  { label: 'US ACH', flag: '/flags/us.svg' },
+  { label: 'Fedwire', icon: 'bank' },
+  { label: 'SEPA Instant', flag: '/flags/eu.svg' },
+  { label: 'Named EUR IBAN', flag: '/flags/eu.svg' },
+  { label: 'Base USDC', icon: 'wallet' },
+  { label: 'Base EURC', icon: 'wallet' },
+  { label: 'Due MPC Vault', icon: 'vault' },
+  { label: 'Sumsub KYC / KYB', icon: 'userCheck' },
+  { label: '0x & Starknet', icon: 'layers' },
+  { label: 'Signed Webhooks', icon: 'shieldCheck' },
+]
 
 export const PRODUCT_STAGES = [
   {
@@ -96,38 +100,49 @@ export const TICKER_METRICS = [
   { value: '100%', label: 'idempotent ledger' },
 ] as const
 
-export const USE_CASE_CARDS = [
+export const USE_CASE_CARDS: readonly {
+  title: string
+  body: string
+  tags: string
+  icon: IconKey
+}[] = [
   {
     title: 'Freight & Logistics',
     body: 'Collect shipper invoices on local US & EU bank rails and settle carriers or customs brokers on time without wire delays.',
     tags: 'Virtual Accounts · Payouts · FX',
+    icon: 'truck',
   },
   {
     title: 'Global Freelancers',
     body: 'Give US and European clients local bank details in your own legal name and receive Base USDC/EURC in seconds.',
     tags: 'Named IBAN · US Checking · MPC Vault',
+    icon: 'user',
   },
   {
     title: 'Cross-Border Treasury',
     body: 'Consolidate USD ACH and SEPA receivables into one Base settlement balance with configurable transfer caps.',
     tags: 'Multi-Rail · Vault Controls · Ledger',
+    icon: 'vault',
   },
   {
     title: 'Remote Payroll',
     body: 'Maintain a vetted recipient address book and disburse supplier or contractor batches with signed webhook receipts.',
     tags: 'Recipients · Payouts · Webhooks',
+    icon: 'send',
   },
   {
     title: 'Web3 & On-Chain Teams',
     body: 'Bridge traditional client retainers on ACH/SEPA straight into self-custody 0x or Starknet treasury wallets.',
     tags: '0x Wallets · Base · FX Quotes',
+    icon: 'wallet',
   },
   {
     title: 'B2B Suppliers',
     body: 'Accept domestic transfers from buyers in North America and Europe while eliminating correspondent FX leakage.',
     tags: 'Collections · KYB · Zero Markup',
+    icon: 'building',
   },
-] as const
+]
 
 export const ACCOUNT_TIERS = {
   individual: {

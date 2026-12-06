@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Icon } from '../../../components/icons'
+import { ICONS } from '../../../components/iconPaths'
 
 const CORRIDORS = [
   {
@@ -36,7 +38,7 @@ export function CorridorGlobe() {
   return (
     <section
       id="rails"
-      className="relative overflow-hidden bg-[#163300] py-20 text-[#F4FAEB] sm:py-24"
+      className="relative overflow-hidden bg-[#163300] py-14 text-[#F4FAEB] sm:py-24"
     >
       <div
         aria-hidden
@@ -47,12 +49,13 @@ export function CorridorGlobe() {
         }}
       />
 
-      <div className="relative mx-auto max-w-6xl px-6">
+      <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
         {/* Center corridor visualization matching OpenDue's dotted globe band */}
         <div className="relative grid grid-cols-1 items-center gap-8 py-4 md:grid-cols-[1fr_auto_1fr]">
           <div className="text-center md:text-left">
-            <p className="text-3xl font-extrabold tracking-tight text-[#F4FAEB] sm:text-5xl">
-              <span className="text-[#9FE870]">→</span> {corridor.from}
+            <p className="inline-flex items-center gap-2.5 text-3xl font-extrabold tracking-tight text-[#F4FAEB] sm:text-5xl">
+              <Icon d={ICONS.arrowRight} className="h-7 w-7 text-[#9FE870] sm:h-9 sm:w-9" />
+              <span>{corridor.from}</span>
             </p>
           </div>
 
@@ -80,20 +83,21 @@ export function CorridorGlobe() {
             </svg>
 
             {/* Floating crisp transfer pill over globe equator */}
-            <div className="absolute inset-x-0 mx-auto flex w-fit items-center gap-3 rounded-full bg-[#FDFDFC] px-4 py-2.5 text-[#163300] shadow-[0_18px_45px_rgba(0,0,0,0.35)] sm:px-5">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#163300] text-[10px] font-black text-[#9FE870]">
-                ⇄
+            <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100vw-2.5rem)] flex-wrap items-center justify-center gap-2 rounded-full bg-[#FDFDFC] px-3.5 py-2 text-[11px] text-[#163300] shadow-[0_18px_45px_rgba(0,0,0,0.35)] sm:flex-nowrap sm:gap-3 sm:px-5 sm:py-2.5 sm:text-xs">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+                <Icon d={ICONS.swapHorizontal} className="h-3.5 w-3.5" />
               </span>
-              <span className="text-xs font-semibold text-[#45553B]">{corridor.rail}</span>
-              <span className="font-mono text-xs font-extrabold tabular-nums text-[#163300]">
+              <span className="font-semibold text-[#45553B]">{corridor.rail}</span>
+              <span className="font-mono font-extrabold tabular-nums text-[#163300]">
                 {corridor.amount}
               </span>
             </div>
           </div>
 
           <div className="text-center md:text-right">
-            <p className="text-3xl font-extrabold tracking-tight text-[#F4FAEB] sm:text-5xl">
-              {corridor.to} <span className="text-[#9FE870]">←</span>
+            <p className="inline-flex items-center gap-2.5 text-3xl font-extrabold tracking-tight text-[#F4FAEB] sm:text-5xl">
+              <span>{corridor.to}</span>
+              <Icon d={ICONS.arrowLeft} className="h-7 w-7 text-[#9FE870] sm:h-9 sm:w-9" />
             </p>
           </div>
         </div>

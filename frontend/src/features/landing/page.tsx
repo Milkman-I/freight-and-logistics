@@ -9,6 +9,8 @@ import { useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import emeraldMoonrise from '../../assets/emerald-moonrise.png'
+import { Icon } from '../../components/icons'
+import { ICONS } from '../../components/iconPaths'
 import { SiteFooter } from '../../components/SiteFooter'
 import { SiteHeader } from '../../components/SiteHeader'
 import {
@@ -40,9 +42,9 @@ export function Landing({ session }: { session: Session | null }) {
       {/* 2. Full-Viewport Centered Hero Section */}
       <section
         id="top"
-        className="mx-auto flex min-h-[calc(100svh-76px)] max-w-7xl flex-col items-center justify-center px-6 pb-10 pt-16 text-center"
+        className="mx-auto flex min-h-[78svh] max-w-7xl flex-col items-center justify-center px-4 pb-8 pt-10 text-center sm:min-h-[calc(100svh-76px)] sm:px-6 sm:pb-10 sm:pt-16"
       >
-        <h1 className="mx-auto max-w-6xl text-[clamp(3.1rem,8.4vw,7.4rem)] font-black uppercase leading-[0.91] tracking-[-0.045em] text-[#163300]">
+        <h1 className="mx-auto max-w-6xl text-[clamp(2.15rem,8.2vw,7.4rem)] font-black uppercase leading-[0.93] tracking-[-0.045em] text-[#163300]">
           GLOBAL PAYMENT
           <br />
           INFRASTRUCTURE.
@@ -59,9 +61,10 @@ export function Landing({ session }: { session: Session | null }) {
           <button
             type="button"
             onClick={() => goAuth('signup')}
-            className="inline-flex h-13 items-center rounded-full bg-[#163300] px-9 text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5"
+            className="inline-flex h-13 items-center gap-2 rounded-full bg-[#163300] px-9 text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5"
           >
-            Open your account
+            <span>Open your account</span>
+            <Icon d={ICONS.arrowRight} className="h-3.5 w-3.5" />
           </button>
         </div>
       </section>
@@ -74,11 +77,23 @@ export function Landing({ session }: { session: Session | null }) {
         <div className="fl-marquee-track flex w-max gap-3.5">
           {[...RAIL_PILLS, ...RAIL_PILLS].map((pill, idx) => (
             <div
-              key={`${pill}-${idx}`}
-              className="flex h-12 items-center gap-2.5 rounded-2xl bg-[#F3F5F0] px-6 text-sm font-bold tracking-tight text-[#45553B]"
+              key={`${pill.label}-${idx}`}
+              className="flex h-12 items-center gap-2.5 rounded-2xl bg-[#F3F5F0] px-5 text-sm font-bold tracking-tight text-[#45553B]"
             >
-              <span className="h-2 w-2 rounded-full bg-[#5B8A1E]" aria-hidden />
-              <span>{pill}</span>
+              {pill.flag ? (
+                <img
+                  src={pill.flag}
+                  alt=""
+                  aria-hidden
+                  className="h-5 w-5 rounded-full object-cover ring-1 ring-[#E6EAE4]"
+                />
+              ) : (
+                <Icon
+                  d={ICONS[pill.icon ?? 'check']}
+                  className="h-4 w-4 shrink-0 text-[#5B8A1E]"
+                />
+              )}
+              <span>{pill.label}</span>
             </div>
           ))}
         </div>
@@ -88,7 +103,7 @@ export function Landing({ session }: { session: Session | null }) {
       <ProductStage onCta={() => goAuth('signup')} />
 
       {/* 5. "Global payments that cost less to run" Section */}
-      <section className="mx-auto max-w-6xl px-6 pb-24 pt-8">
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-6 sm:pb-24 sm:pt-8">
         <div className="max-w-2xl">
           <h2 className="flex items-start gap-3 text-3xl font-bold tracking-tight text-[#163300] sm:text-4xl">
             <span className="mt-3 h-3 w-3 shrink-0 rounded-full bg-[#163300]" aria-hidden />
@@ -131,37 +146,59 @@ export function Landing({ session }: { session: Session | null }) {
           </div>
 
           {/* Right layered 5-card Lime Voltage collage */}
-          <div className="grid grid-cols-2 gap-4 lg:col-span-6">
-            <div className="rounded-[28px] bg-[#E9F5DF] p-6 text-[#163300]">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5B8A1E]">
-                01 · Unified
-              </p>
-              <p className="mt-8 text-2xl font-extrabold leading-tight">One platform</p>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:col-span-6">
+            <div className="flex flex-col justify-between rounded-[24px] bg-[#E9F5DF] p-5 text-[#163300] sm:rounded-[28px] sm:p-6">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5B8A1E]">
+                  01 · Unified
+                </p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDFDFC] text-[#163300]">
+                  <Icon d={ICONS.layers} className="h-4 w-4" />
+                </span>
+              </div>
+              <p className="mt-6 text-2xl font-extrabold leading-tight sm:mt-8">One platform</p>
             </div>
 
-            <div className="rounded-[28px] bg-[#163300] p-6 text-[#F4FAEB]">
+            <div className="rounded-[24px] bg-[#163300] p-5 text-[#F4FAEB] sm:rounded-[28px] sm:p-6">
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#9FE870]">
                 One API
               </p>
               <ul className="mt-4 space-y-2 text-xs font-semibold text-[#E9F5DF]">
-                <li className="rounded-lg bg-[#1A2E0E] px-3 py-1.5">↓ Collect</li>
-                <li className="rounded-lg bg-[#1A2E0E] px-3 py-1.5">◉ Hold</li>
-                <li className="rounded-lg bg-[#1A2E0E] px-3 py-1.5">⇄ Convert</li>
-                <li className="rounded-lg bg-[#1A2E0E] px-3 py-1.5">↗ Pay out</li>
+                <li className="flex items-center gap-2 rounded-lg bg-[#1A2E0E] px-3 py-1.5">
+                  <Icon d={ICONS.arrowDown} className="h-3.5 w-3.5 text-[#9FE870]" />
+                  <span>Collect</span>
+                </li>
+                <li className="flex items-center gap-2 rounded-lg bg-[#1A2E0E] px-3 py-1.5">
+                  <Icon d={ICONS.vault} className="h-3.5 w-3.5 text-[#9FE870]" />
+                  <span>Hold</span>
+                </li>
+                <li className="flex items-center gap-2 rounded-lg bg-[#1A2E0E] px-3 py-1.5">
+                  <Icon d={ICONS.swapHorizontal} className="h-3.5 w-3.5 text-[#9FE870]" />
+                  <span>Convert</span>
+                </li>
+                <li className="flex items-center gap-2 rounded-lg bg-[#1A2E0E] px-3 py-1.5">
+                  <Icon d={ICONS.outArrow} className="h-3.5 w-3.5 text-[#9FE870]" />
+                  <span>Pay out</span>
+                </li>
               </ul>
             </div>
 
-            <div className="rounded-[28px] bg-[#9FE870] p-6 text-[#163300]">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em]">Rails</p>
+            <div className="flex flex-col justify-between rounded-[24px] bg-[#9FE870] p-5 text-[#163300] sm:rounded-[28px] sm:p-6">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em]">Rails</p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+                  <Icon d={ICONS.globe} className="h-4 w-4" />
+                </span>
+              </div>
               <p className="mt-4 text-lg font-extrabold leading-snug">
                 ACH · Fedwire · SEPA · USDC · EURC · Base
               </p>
             </div>
 
-            <div className="flex flex-col justify-between rounded-[28px] border border-[#E6EAE4] bg-[#FDFDFC] p-6 shadow-[0_18px_45px_rgba(22,51,0,0.08)]">
+            <div className="flex flex-col justify-between rounded-[24px] border border-[#E6EAE4] bg-[#FDFDFC] p-5 shadow-[0_18px_45px_rgba(22,51,0,0.08)] sm:rounded-[28px] sm:p-6">
               <div className="flex items-center justify-between">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#163300] text-sm font-black text-[#9FE870]">
-                  ✓
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+                  <Icon d={ICONS.check} className="h-4 w-4" />
                 </span>
                 <span className="rounded-full bg-[#E9F5DF] px-2.5 py-0.5 text-[11px] font-bold text-[#163300]">
                   Instant
@@ -184,12 +221,12 @@ export function Landing({ session }: { session: Session | null }) {
       {/* 7. Horizontal Numbers Ticker */}
       <section
         aria-label="Platform metrics"
-        className="fl-marquee-wrap overflow-hidden border-b border-[#E6EAE4] bg-[#FDFDFC] py-7"
+        className="fl-marquee-wrap overflow-hidden border-b border-[#E6EAE4] bg-[#FDFDFC] py-5 sm:py-7"
       >
         <div className="fl-marquee-track-slow flex w-max items-center gap-8">
           {[...TICKER_METRICS, ...TICKER_METRICS].map((metric, idx) => (
             <div key={`${metric.label}-${idx}`} className="flex items-center gap-8">
-              <div className="flex items-baseline gap-2.5 whitespace-nowrap text-2xl sm:text-3xl">
+              <div className="flex items-baseline gap-2.5 whitespace-nowrap text-xl sm:text-3xl">
                 <span className="font-extrabold tracking-tight text-[#163300] tabular-nums">
                   {metric.value}
                 </span>
@@ -202,32 +239,36 @@ export function Landing({ session }: { session: Session | null }) {
       </section>
 
       {/* 8. Floating Badges Centerpiece + 3x2 Use-Case Grid */}
-      <section id="use-cases" className="mx-auto max-w-6xl px-6 py-24">
+      <section id="use-cases" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="relative py-10 text-center lg:py-20">
           {/* Desktop decorative Lime-Voltage corner badges matching OpenDue's floating builder cloud */}
           <div
             aria-hidden
-            className="pointer-events-none absolute left-4 top-0 hidden h-24 w-24 items-center justify-center rounded-3xl bg-[#12260A] text-xs font-bold text-[#9FE870] shadow-md lg:flex"
+            className="pointer-events-none absolute left-4 top-0 hidden h-24 w-24 flex-col items-center justify-center gap-1.5 rounded-3xl bg-[#12260A] text-xs font-bold text-[#9FE870] shadow-md lg:flex"
           >
-            SEPA · ACH
+            <Icon d={ICONS.bank} className="h-5 w-5" />
+            <span>SEPA · ACH</span>
           </div>
           <div
             aria-hidden
-            className="pointer-events-none absolute right-6 top-2 hidden h-24 w-24 items-center justify-center rounded-3xl bg-[#F3F5F0] text-xs font-extrabold text-[#163300] lg:flex"
+            className="pointer-events-none absolute right-6 top-2 hidden h-24 w-24 flex-col items-center justify-center gap-1.5 rounded-3xl bg-[#F3F5F0] text-xs font-extrabold text-[#163300] lg:flex"
           >
-            Base 0x
+            <Icon d={ICONS.wallet} className="h-5 w-5 text-[#5B8A1E]" />
+            <span>Base 0x</span>
           </div>
           <div
             aria-hidden
-            className="pointer-events-none absolute bottom-2 left-10 hidden h-24 w-24 items-center justify-center rounded-3xl bg-[#E9F5DF] text-xs font-bold text-[#163300] lg:flex"
+            className="pointer-events-none absolute bottom-2 left-10 hidden h-24 w-24 flex-col items-center justify-center gap-1.5 rounded-3xl bg-[#E9F5DF] text-xs font-bold text-[#163300] lg:flex"
           >
-            Collect
+            <Icon d={ICONS.inArrow} className="h-5 w-5 text-[#5B8A1E]" />
+            <span>Collect</span>
           </div>
           <div
             aria-hidden
-            className="pointer-events-none absolute bottom-0 right-10 hidden h-24 w-24 items-center justify-center rounded-3xl bg-[#9FE870] text-xs font-extrabold text-[#163300] lg:flex"
+            className="pointer-events-none absolute bottom-0 right-10 hidden h-24 w-24 flex-col items-center justify-center gap-1.5 rounded-3xl bg-[#9FE870] text-xs font-extrabold text-[#163300] lg:flex"
           >
-            Convert
+            <Icon d={ICONS.swapHorizontal} className="h-5 w-5" />
+            <span>Convert</span>
           </div>
 
           <h2 className="mx-auto max-w-xl text-3xl font-bold tracking-tight text-[#163300] sm:text-5xl">
@@ -245,15 +286,19 @@ export function Landing({ session }: { session: Session | null }) {
               key={card.title}
               type="button"
               onClick={() => goAuth('signup')}
-              className="group flex flex-col justify-between border-b border-r border-[#E6EAE4] bg-[#FDFDFC] p-7 text-left transition-colors hover:bg-[#F3F5F0]/70"
+              className="group flex flex-col justify-between border-b border-r border-[#E6EAE4] bg-[#FDFDFC] p-5 text-left transition-colors hover:bg-[#F3F5F0]/70 sm:p-7"
             >
               <div>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold tracking-tight text-[#163300]">{card.title}</h3>
-                  <span className="text-base font-bold text-[#163300] transition-transform group-hover:translate-x-1">
-                    →
+                <div className="mb-4 flex items-center justify-between">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E9F5DF] text-[#163300]">
+                    <Icon d={ICONS[card.icon]} className="h-4 w-4" />
                   </span>
+                  <Icon
+                    d={ICONS.arrowRight}
+                    className="h-4 w-4 text-[#163300] transition-transform group-hover:translate-x-1"
+                  />
                 </div>
+                <h3 className="text-lg font-bold tracking-tight text-[#163300]">{card.title}</h3>
                 <p className="mt-2.5 text-sm leading-relaxed text-[#45553B]">{card.body}</p>
               </div>
               <p className="mt-6 text-xs font-semibold text-[#5B8A1E]">{card.tags}</p>
@@ -263,7 +308,7 @@ export function Landing({ session }: { session: Session | null }) {
       </section>
 
       {/* 9. Personal & Business Giant Rounded Cards */}
-      <section className="mx-auto max-w-6xl px-6 pb-20">
+      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-20">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="flex items-center gap-3 text-3xl font-bold tracking-tight text-[#163300] sm:text-4xl">
@@ -278,10 +323,11 @@ export function Landing({ session }: { session: Session | null }) {
 
         <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Personal dark card */}
-          <div className="flex flex-col justify-between rounded-[36px] bg-[#163300] p-8 text-[#F4FAEB] sm:p-10">
+          <div className="flex flex-col justify-between rounded-[28px] bg-[#163300] p-6 text-[#F4FAEB] sm:rounded-[36px] sm:p-10">
             <div>
-              <p className="text-2xl font-black uppercase tracking-tight text-[#9FE870]">
-                {ACCOUNT_TIERS.individual.wordmark}
+              <p className="inline-flex items-center gap-2 text-2xl font-black uppercase tracking-tight text-[#9FE870]">
+                <Icon d={ICONS.user} className="h-5 w-5" />
+                <span>{ACCOUNT_TIERS.individual.wordmark}</span>
               </p>
               <h3 className="mt-6 text-2xl font-bold tracking-tight text-[#F4FAEB]">
                 {ACCOUNT_TIERS.individual.title}
@@ -290,8 +336,8 @@ export function Landing({ session }: { session: Session | null }) {
               <ul className="mt-6 space-y-2.5 text-sm text-[#E9F5DF]">
                 {ACCOUNT_TIERS.individual.bullets.map((bullet) => (
                   <li key={bullet} className="flex items-start gap-2.5">
-                    <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#9FE870] text-[10px] font-black text-[#163300]">
-                      ✓
+                    <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#9FE870] text-[#163300]">
+                      <Icon d={ICONS.check} className="h-2.5 w-2.5" />
                     </span>
                     <span>{bullet}</span>
                   </li>
@@ -308,18 +354,19 @@ export function Landing({ session }: { session: Session | null }) {
                 type="button"
                 onClick={() => goAuth('signup')}
                 aria-label={ACCOUNT_TIERS.individual.cta}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[#9FE870] text-base font-bold text-[#163300] transition-transform hover:translate-x-0.5"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-[#9FE870] text-[#163300] transition-transform hover:translate-x-0.5"
               >
-                →
+                <Icon d={ICONS.arrowRight} className="h-4 w-4" />
               </button>
             </div>
           </div>
 
           {/* Business spring card */}
-          <div className="flex flex-col justify-between rounded-[36px] border border-[#E6EAE4] bg-[#E9F5DF] p-8 text-[#163300] sm:p-10">
+          <div className="flex flex-col justify-between rounded-[28px] border border-[#E6EAE4] bg-[#E9F5DF] p-6 text-[#163300] sm:rounded-[36px] sm:p-10">
             <div>
-              <p className="text-2xl font-black uppercase tracking-tight text-[#5B8A1E]">
-                {ACCOUNT_TIERS.business.wordmark}
+              <p className="inline-flex items-center gap-2 text-2xl font-black uppercase tracking-tight text-[#5B8A1E]">
+                <Icon d={ICONS.building} className="h-5 w-5" />
+                <span>{ACCOUNT_TIERS.business.wordmark}</span>
               </p>
               <h3 className="mt-6 text-2xl font-bold tracking-tight text-[#163300]">
                 {ACCOUNT_TIERS.business.title}
@@ -328,8 +375,8 @@ export function Landing({ session }: { session: Session | null }) {
               <ul className="mt-6 space-y-2.5 text-sm text-[#163300]">
                 {ACCOUNT_TIERS.business.bullets.map((bullet) => (
                   <li key={bullet} className="flex items-start gap-2.5">
-                    <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#163300] text-[10px] font-black text-[#9FE870]">
-                      ✓
+                    <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+                      <Icon d={ICONS.check} className="h-2.5 w-2.5" />
                     </span>
                     <span>{bullet}</span>
                   </li>
@@ -346,9 +393,9 @@ export function Landing({ session }: { session: Session | null }) {
                 type="button"
                 onClick={() => goAuth('signup')}
                 aria-label={ACCOUNT_TIERS.business.cta}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[#163300] text-base font-bold text-[#9FE870] transition-transform hover:translate-x-0.5"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-[#163300] text-[#9FE870] transition-transform hover:translate-x-0.5"
               >
-                →
+                <Icon d={ICONS.arrowRight} className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -356,22 +403,12 @@ export function Landing({ session }: { session: Session | null }) {
       </section>
 
       {/* 10. Security & Compliance Statement */}
-      <section id="security" className="mx-auto max-w-6xl px-6 py-24 text-center">
+      <section id="security" className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6 sm:py-24">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E9F5DF] text-[#163300]">
-          <svg
-            viewBox="0 0 24 24"
-            className="h-7 w-7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            aria-hidden
-          >
-            <rect x={4} y={11} width={16} height={10} rx={2.5} />
-            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-          </svg>
+          <Icon d={ICONS.lock} className="h-7 w-7" />
         </div>
 
-        <h2 className="mx-auto mt-6 max-w-4xl text-[clamp(2.5rem,7vw,5.5rem)] font-black uppercase leading-[0.94] tracking-[-0.045em] text-[#163300]">
+        <h2 className="mx-auto mt-6 max-w-4xl text-[clamp(2.1rem,7.5vw,5.5rem)] font-black uppercase leading-[0.94] tracking-[-0.045em] text-[#163300]">
           SECURITY
           <br />
           IS EVERYTHING
@@ -382,48 +419,41 @@ export function Landing({ session }: { session: Session | null }) {
           key isolation, row-level Supabase policies, and signed webhooks in one platform.
         </p>
 
-        <div className="relative mx-auto mt-12 h-72 overflow-hidden rounded-[36px] border border-[#33461F] bg-[#12260A] sm:h-80">
+        <div className="relative mx-auto mt-10 flex min-h-[20rem] flex-col justify-end overflow-hidden rounded-[28px] border border-[#33461F] bg-[#12260A] p-5 sm:mt-12 sm:h-80 sm:rounded-[36px] sm:p-6">
           <img
             src={emeraldMoonrise}
             alt="Secure custodial infrastructure"
-            className="h-full w-full object-cover opacity-50"
+            className="absolute inset-0 h-full w-full object-cover opacity-50"
           />
           <div
             aria-hidden
             className="absolute inset-0 bg-gradient-to-t from-[#0E1F03]/95 via-[#12260A]/55 to-transparent"
           />
 
-          <div className="absolute right-6 top-6 flex h-12 w-12 items-center justify-center rounded-full border border-[#33461F] bg-[#163300] text-[#9FE870]">
-            <svg
-              viewBox="0 0 24 24"
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              aria-hidden
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
+          <div className="absolute right-5 top-5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-[#33461F] bg-[#163300] text-[#9FE870] sm:right-6 sm:top-6 sm:h-12 sm:w-12">
+            <Icon d={ICONS.shieldCheck} className="h-5 w-5 sm:h-6 sm:w-6" />
           </div>
 
-          <div className="absolute inset-x-6 bottom-6 flex flex-wrap justify-center gap-3">
-            {['Sumsub KYC & KYB', 'Due MPC Vault · RLS Isolation', 'Signed Webhook Audits'].map(
-              (badge) => (
-                <span
-                  key={badge}
-                  className="rounded-full border border-[#33461F] bg-[#163300]/90 px-4 py-2 text-xs font-bold text-[#E9F5DF]"
-                >
-                  {badge}
-                </span>
-              ),
-            )}
+          <div className="relative z-10 mt-auto flex flex-wrap justify-center gap-2.5 pt-20 sm:gap-3">
+            {[
+              { label: 'Sumsub KYC & KYB', icon: ICONS.userCheck },
+              { label: 'Due MPC Vault · RLS Isolation', icon: ICONS.lock },
+              { label: 'Signed Webhook Audits', icon: ICONS.shieldCheck },
+            ].map((badge) => (
+              <span
+                key={badge.label}
+                className="inline-flex items-center gap-2 rounded-full border border-[#33461F] bg-[#163300]/90 px-3.5 py-2 text-xs font-bold text-[#E9F5DF] sm:px-4"
+              >
+                <Icon d={badge.icon} className="h-3.5 w-3.5 text-[#9FE870]" />
+                <span>{badge.label}</span>
+              </span>
+            ))}
           </div>
         </div>
       </section>
 
       {/* 12. "Live in four steps" Interactive Horizontal Timeline */}
-      <section className="mx-auto max-w-6xl px-6 pb-24">
+      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
         <div className="text-center">
           <h2 className="text-3xl font-bold tracking-tight text-[#163300] sm:text-5xl">
             Live in four steps
@@ -449,9 +479,9 @@ export function Landing({ session }: { session: Session | null }) {
             </p>
           </div>
 
-          <div className="-mt-4 flex items-center gap-3 rounded-full border border-[#E6EAE4] bg-[#FDFDFC] px-4 py-2.5 shadow-lg">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#163300] text-[10px] font-black text-[#9FE870]">
-              ✓
+          <div className="-mt-4 flex max-w-full items-center gap-3 rounded-2xl border border-[#E6EAE4] bg-[#FDFDFC] px-3.5 py-2 shadow-lg sm:rounded-full sm:px-4 sm:py-2.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+              <Icon d={ICONS.check} className="h-3.5 w-3.5" />
             </span>
             <div className="text-left">
               <p className="text-xs font-bold text-[#163300]">{activeLiveStep.toastTitle}</p>
@@ -484,7 +514,9 @@ export function Landing({ session }: { session: Session | null }) {
                         ? 'border-[#5B8A1E] bg-[#163300]'
                         : 'border-[#E6EAE4] bg-[#FDFDFC]'
                   }`}
-                />
+                >
+                  {completed && !active && <Icon d={ICONS.check} className="h-3 w-3 text-[#9FE870]" />}
+                </span>
                 <span className="mt-4 font-mono text-xs font-bold text-[#5B8A1E]">{step.step}</span>
                 <h3
                   className={`mt-1 text-base font-bold tracking-tight ${
@@ -504,9 +536,9 @@ export function Landing({ session }: { session: Session | null }) {
 
       {/* 13. Curved-Bottom Closing CTA + Multi-Column Dark Footer */}
       <div className="bg-[#12260A]">
-        <section className="rounded-b-[48px] bg-[#FDFDFC] px-6 py-24 text-center sm:rounded-b-[64px] sm:py-28">
+        <section className="rounded-b-[32px] bg-[#FDFDFC] px-4 py-16 text-center sm:rounded-b-[64px] sm:px-6 sm:py-28">
           <div className="mx-auto max-w-4xl">
-            <h2 className="text-[clamp(2.5rem,7vw,5.5rem)] font-black uppercase leading-[0.94] tracking-[-0.045em] text-[#163300]">
+            <h2 className="text-[clamp(2.1rem,7.5vw,5.5rem)] font-black uppercase leading-[0.94] tracking-[-0.045em] text-[#163300]">
               MOVE MONEY
               <br />
               WITHOUT BORDERS
@@ -519,9 +551,10 @@ export function Landing({ session }: { session: Session | null }) {
               <button
                 type="button"
                 onClick={() => goAuth('signup')}
-                className="inline-flex h-12 items-center rounded-full bg-[#163300] px-8 text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5"
+                className="inline-flex h-12 items-center gap-2 rounded-full bg-[#163300] px-8 text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5"
               >
-                Open account
+                <span>Open account</span>
+                <Icon d={ICONS.arrowRight} className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
