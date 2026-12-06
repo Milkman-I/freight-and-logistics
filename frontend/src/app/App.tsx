@@ -14,6 +14,7 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { PageLoader } from '../components/PageLoader'
 import { clearUserCache } from '../services/cache'
 import { setCachedRailProfile } from '../services/profiles'
 import { supabase } from '../services/supabase'
@@ -65,8 +66,16 @@ function PublicOnly({ session, children }: { session: Session | null; children: 
 }
 
 function AppRoutes() {
+  const location = useLocation()
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(false)
+  const [loadedPath, setLoadedPath] = useState<string | null>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLoadedPath(location.pathname), 420)
+    return () => window.clearTimeout(timer)
+  }, [location.pathname])
+  const transitioning = loadedPath !== location.pathname
 
   useEffect(() => {
     supabase.auth
@@ -93,11 +102,13 @@ function AppRoutes() {
   }, [])
 
   if (!ready) {
-    return <div className="min-h-screen bg-paper" aria-busy="true" />
+    return <PageLoader visible routeKey="boot" />
   }
 
   return (
-    <Routes>
+    <>
+      <PageLoader visible={transitioning} routeKey={location.pathname} />
+      <Routes>
       <Route
         path="/"
         element={
@@ -151,6 +162,7 @@ function AppRoutes() {
       <Route path="/privacy" element={<LegalPage kind="privacy" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   )
 }
 
