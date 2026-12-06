@@ -222,36 +222,35 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
       <section className="flex min-h-screen flex-col justify-between px-6 py-6 sm:px-10 lg:px-14 xl:px-20">
         {/* Top Utility Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link to="/" aria-label="F&L home" className="lg:hidden">
-              <Logo variant="dark" />
-            </Link>
-            <div className="flex items-center rounded-full bg-[#163300] p-1">
-              <button
-                type="button"
-                onClick={() => navigate('/login')}
-                className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                  !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-                }`}
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/signup')}
-                className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                  isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-                }`}
-              >
-                Open account
-              </button>
-            </div>
+          <Link to="/" aria-label="F&L home" className="order-1 lg:hidden">
+            <Logo variant="dark" />
+          </Link>
+
+          <div className="order-3 grid w-full grid-cols-2 rounded-full bg-[#163300] p-1 sm:order-2 sm:inline-flex sm:w-auto">
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className={`rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors sm:py-1.5 ${
+                !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
+              }`}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/signup')}
+              className={`rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors sm:py-1.5 ${
+                isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
+              }`}
+            >
+              Open account
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-4 py-2 text-xs font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF]"
+            className="order-2 ml-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-3.5 py-2 text-xs font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF] sm:order-3 sm:px-4"
           >
             <Icon d={ICONS.arrowLeft} className="h-3.5 w-3.5" />
             <span>Back to website</span>
