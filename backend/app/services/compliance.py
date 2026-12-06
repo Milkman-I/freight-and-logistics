@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.clients.due import DueClient, get_due_client
+from app.clients.due import DueClient, extract_items, get_due_client
 from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account
@@ -99,9 +99,8 @@ async def list_endorsements(
     sb = get_supabase_client()
     _, due_account_id = await require_due_account(user)
     raw = await due.get("/v1/kyc/endorsements", account_id=due_account_id)
-    items = raw if isinstance(raw, list) else raw.get("items", [])
     results: list[EndorsementSummary] = []
-    for item in items:
+    for item in extract_items(raw):
         code = str(item.get("code") or "")
         st = str(item.get("status") or "requested")
         if not code:
@@ -125,7 +124,9 @@ async def request_endorsement(
     sb = get_supabase_client()
     profile, due_account_id = await require_due_account(user)
     if profile.get("kyc_status") != "approved":
-        raise DueAPIError(403, "kyc_not_approved", "Complete base KYC before requesting endorsements.")
+        raise DueAPIError(
+            403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
+        )
 
     res = await due.post(f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={})
     st = str(res.get("status") or "requested")
@@ -138,25 +139,20 @@ async def request_endorsement(
     # Persist initial RFIs & submissions directly from response (Due emits no creation webhook)
     open_sub_id: str | None = None
     for rfi in res.get("informationRequests") or []:
-        if isinstance(rfi, dict):
-            await persist_rfi_record(user.id, rfi)
-            if (
-                not open_sub_id
-                and isinstance(rfi.get("submission"), dict)
-                and rfi["submission"].get("status") == "open"
-            ):
-                open_sub_id = rfi["submission"].get("id")
+        if not isinstance(rfi, dict):
+            continue
+        await persist_rfi_record(user.id, rfi)
+        nested_sub = rfi.get("submission")
+        if not open_sub_id and isinstance(nested_sub, dict) and nested_sub.get("status") == "open":
+            open_sub_id = nested_sub.get("id")
 
-    sub = res.get("submission")
-    if isinstance(sub, dict):
+    candidates = [res.get("submission"), *(res.get("submissions") or [])]
+    for sub in candidates:
+        if not isinstance(sub, dict):
+            continue
         await persist_submission_record(user.id, sub)
-        if sub.get("status") == "open":
-            open_sub_id = open_sub_id or sub.get("id")
-    for s in res.get("submissions") or []:
-        if isinstance(s, dict):
-            await persist_submission_record(user.id, s)
-            if not open_sub_id and s.get("status") == "open":
-                open_sub_id = s.get("id")
+        if not open_sub_id and sub.get("status") == "open":
+            open_sub_id = sub.get("id")
 
     return EndorsementRequestResponse(
         code=code,
@@ -164,6 +160,22 @@ async def request_endorsement(
         open_submission_id=open_sub_id,
         raw=res,
     )
+
+
+async def _sync_compliance_state(
+    user: CurrentUser,
+    due_account_id: str,
+    due: DueClient,
+) -> None:
+    rfi_resp = await due.get("/v1/information_requests", account_id=due_account_id)
+    for rfi in extract_items(rfi_resp):
+        await persist_rfi_record(user.id, rfi)
+
+    sub_resp = await due.get("/v1/kyc/submissions", account_id=due_account_id)
+    for sub in extract_items(sub_resp):
+        await persist_submission_record(user.id, sub)
+
+    await list_endorsements(user, due=due)
 
 
 async def get_compliance_tasks(
@@ -177,19 +189,7 @@ async def get_compliance_tasks(
     profile, due_account_id = await require_due_account(user)
 
     if sync:
-        rfi_resp = await due.get("/v1/information_requests", account_id=due_account_id)
-        rfi_items = rfi_resp if isinstance(rfi_resp, list) else rfi_resp.get("items", [])
-        for rfi in rfi_items:
-            if isinstance(rfi, dict):
-                await persist_rfi_record(user.id, rfi)
-
-        sub_resp = await due.get("/v1/kyc/submissions", account_id=due_account_id)
-        sub_items = sub_resp if isinstance(sub_resp, list) else sub_resp.get("items", [])
-        for s in sub_items:
-            if isinstance(s, dict):
-                await persist_submission_record(user.id, s)
-
-        await list_endorsements(user, due=due)
+        await _sync_compliance_state(user, due_account_id, due)
 
     if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
         end_rows = await sb.fetch_many("endorsements", {"user_id": user.id}, columns="code,status")
@@ -270,10 +270,9 @@ async def get_submission_hosted_link(
 
     check_id = _has_video_id_check(live_sub)
     if check_id:
-        ext = await due.post(
+        ext = await due.get(
             f"/v1/kyc/submissions/{submission_id}/external_checks/{check_id}/link",
             account_id=due_account_id,
-            json_body={},
         )
         return HostedLinkResponse(url=str(ext["url"]), kind="sumsub_video_id")
 
@@ -318,4 +317,6 @@ async def get_rfi_hosted_link(
     if not url and res.get("token") and rfi_row.get("active_submission_id"):
         sub_id = rfi_row["active_submission_id"]
         url = f"{settings.due_app_url.rstrip('/')}/kyc_submissions/{sub_id}?token={res['token']}"
+    if not url:
+        raise DueAPIError(502, "missing_rfi_link", "Due did not return a hosted RFI link.")
     return HostedLinkResponse(url=str(url), kind="rfi_session")

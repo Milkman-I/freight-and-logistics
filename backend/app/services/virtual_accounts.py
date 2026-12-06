@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.clients.due import DueClient, get_due_client
+from app.clients.due import DueClient, extract_items, get_due_client
 from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
@@ -90,9 +90,8 @@ async def list_virtual_accounts(
 
     if sync:
         raw = await due.get("/v1/virtual_accounts/list", account_id=due_account_id)
-        items = raw if isinstance(raw, list) else raw.get("items", [])
-        for va in items:
-            if isinstance(va, dict) and va.get("key"):
+        for va in extract_items(raw):
+            if va.get("key"):
                 await upsert_va_for_user(user.id, va)
 
     return await sb.fetch_many(
@@ -100,6 +99,88 @@ async def list_virtual_accounts(
         {"user_id": user.id},
         order_by="created_at",
     )
+
+
+async def _validate_channel_and_endorsements(
+    user_id: str,
+    due_account_id: str,
+    schema_in: str,
+    currency_in: str,
+    due: DueClient,
+) -> None:
+    """Ensure the requested static_deposit channel is available and endorsements are approved."""
+    channels_raw = await due.get(
+        "/v1/channels",
+        params={"onlyAvailable": "true"},
+        account_id=due_account_id,
+    )
+    channels = extract_items(channels_raw, key="channels")
+    matching = [
+        c
+        for c in channels
+        if c.get("type") == "static_deposit"
+        and str(c.get("currencyCode", "")).upper() == currency_in
+        and schema_in in (c.get("railSettings") or {}).get("schemas", [])
+    ]
+    if not matching:
+        raise DueAPIError(
+            400,
+            "channel_not_available",
+            f"{currency_in} bank accounts ({schema_in}) are not available "
+            "for your account country.",
+        )
+
+    required_codes = {
+        str(code) for ch in matching for code in (ch.get("endorsementsRequired") or [])
+    }
+    if not required_codes:
+        return
+
+    end_rows = await get_supabase_client().fetch_many(
+        "endorsements",
+        {"user_id": user_id},
+        columns="code,status",
+        in_filters={"code": list(required_codes)},
+    )
+    approved = {r["code"] for r in end_rows if r.get("status") == "approved"}
+    missing = sorted(required_codes - approved)
+    if missing:
+        raise DueAPIError(
+            400,
+            "endorsement_required",
+            f"Required endorsements not approved yet: {', '.join(missing)}",
+            fields={"missing_endorsements": missing},
+        )
+
+
+def _build_va_payload(
+    user_id: str,
+    due_wallet_id: str,
+    payload: CreateVirtualAccountRequest,
+    *,
+    rail_out: str,
+    currency_in: str,
+    currency_out: str,
+    settings: Settings,
+) -> dict[str, Any]:
+    reference = payload.reference or f"fl-{user_id[:8]}-{currency_in.lower()}-{rail_out}"
+    body: dict[str, Any] = {
+        "destination": due_wallet_id,
+        "schemaIn": payload.schema_in,
+        "currencyIn": currency_in,
+        "railOut": rail_out,
+        "currencyOut": currency_out,
+        "reference": reference,
+    }
+    if settings.default_app_fee_bps != 0:
+        body["applicationFeeBps"] = settings.default_app_fee_bps
+    if settings.default_app_fee_amount != 0:
+        body["applicationFeeAmount"] = str(settings.default_app_fee_amount)
+    if payload.destination_purpose_code:
+        body["destinationPurposeCode"] = payload.destination_purpose_code
+    if payload.destination_memo:
+        body["destinationMemo"] = payload.destination_memo
+    return body
 
 
 async def create_virtual_account(
@@ -137,65 +218,22 @@ async def create_virtual_account(
     if existing:
         return existing
 
-    # Check channel availability and missing endorsements before calling Due
-    channels_raw = await due.get(
-        "/v1/channels",
-        params={"onlyAvailable": "true"},
-        account_id=due_account_id,
+    await _validate_channel_and_endorsements(
+        user.id,
+        due_account_id,
+        payload.schema_in,
+        currency_in,
+        due,
     )
-    channels = channels_raw if isinstance(channels_raw, list) else channels_raw.get("channels", [])
-    matching = [
-        c
-        for c in channels
-        if c.get("type") == "static_deposit"
-        and str(c.get("currencyCode", "")).upper() == currency_in
-        and payload.schema_in in (c.get("railSettings") or {}).get("schemas", [])
-    ]
-    if not matching:
-        raise DueAPIError(
-            400,
-            "channel_not_available",
-            f"{currency_in} bank accounts ({payload.schema_in}) are not available for your account country.",
-        )
-    required_codes: set[str] = set()
-    for ch in matching:
-        for code in ch.get("endorsementsRequired") or []:
-            required_codes.add(str(code))
-    if required_codes:
-        end_rows = await sb.fetch_many(
-            "endorsements",
-            {"user_id": user.id},
-            columns="code,status",
-            in_filters={"code": list(required_codes)},
-        )
-        approved = {r["code"] for r in end_rows if r.get("status") == "approved"}
-        missing = sorted(required_codes - approved)
-        if missing:
-            raise DueAPIError(
-                400,
-                "endorsement_required",
-                f"Required endorsements not approved yet: {', '.join(missing)}",
-                fields={"missing_endorsements": missing},
-            )
-
-    reference = payload.reference or f"fl-{user.id[:8]}-{currency_in.lower()}-{rail_out}"
-    body: dict[str, Any] = {
-        "destination": due_wallet_id,
-        "schemaIn": payload.schema_in,
-        "currencyIn": currency_in,
-        "railOut": rail_out,
-        "currencyOut": currency_out,
-        "reference": reference,
-    }
-    if settings.default_app_fee_bps != 0:
-        body["applicationFeeBps"] = settings.default_app_fee_bps
-    if settings.default_app_fee_amount != 0:
-        body["applicationFeeAmount"] = str(settings.default_app_fee_amount)
-    if payload.destination_purpose_code:
-        body["destinationPurposeCode"] = payload.destination_purpose_code
-    if payload.destination_memo:
-        body["destinationMemo"] = payload.destination_memo
-
+    body = _build_va_payload(
+        user.id,
+        due_wallet_id,
+        payload,
+        rail_out=rail_out,
+        currency_in=currency_in,
+        currency_out=currency_out,
+        settings=settings,
+    )
     va = await due.post("/v1/virtual_accounts", account_id=due_account_id, json_body=body)
     return await upsert_va_for_user(user.id, va, wallet_row=wallet)
 

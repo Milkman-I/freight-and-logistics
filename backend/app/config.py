@@ -13,13 +13,16 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
-    allowed_origins: str = "http://localhost:5173,http://localhost:4173"
+    allowed_origins: str = (
+        "https://freight-logistics.xyz,https://www.freight-logistics.xyz,"
+        "http://localhost:5173,http://localhost:4173"
+    )
 
     supabase_url: str = ""
     supabase_service_role_key: str = ""
 
-    due_api_url: str = "https://api.sandbox.due.network"
-    due_app_url: str = "https://app.sandbox.due.network"
+    due_api_url: str = "https://api.due.network"
+    due_app_url: str = "https://app.due.network"
     due_fx_url: str = "https://api.due.network/fx"
     due_api_key: str = ""
 
@@ -28,7 +31,7 @@ class Settings(BaseSettings):
     due_webhook_public_key_pem: str = ""
     due_webhook_public_url: str = ""
 
-    default_settlement_rail: str = "base-sepolia"
+    default_settlement_rail: str = "base"
     default_app_fee_bps: int = 0
     default_app_fee_amount: float = 0.0
     max_transfer_usd: float = 10000.0

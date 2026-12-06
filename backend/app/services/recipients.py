@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.clients.due import DueClient, get_due_client
+from app.clients.due import DueClient, extract_items, get_due_client
 from app.clients.supabase import get_supabase_client
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
@@ -36,9 +36,8 @@ async def list_recipients(
 
     if sync:
         raw = await due.get("/v1/recipients", account_id=due_account_id)
-        items = raw if isinstance(raw, list) else raw.get("items", [])
-        for rec in items:
-            if isinstance(rec, dict) and rec.get("id"):
+        for rec in extract_items(raw):
+            if rec.get("id"):
                 await _upsert_recipient(user.id, rec)
 
     return await get_supabase_client().fetch_many(

@@ -5,23 +5,30 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from app.clients.due import DueClient, get_due_client
+from app.clients.due import DueClient, extract_items, get_due_client
 from app.clients.supabase import get_supabase_client
 from app.clients.vault import VaultClient
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
-from app.schemas.transfers import CreateTransferRequest, TransferEstimateOrQuoteRequest
+from app.schemas.transfers import (
+    CreateTransferRequest,
+    QuoteSideInput,
+    TransferEstimateOrQuoteRequest,
+)
 from app.services.wallets import get_owned_wallet
 
 _CRYPTO_CURRENCIES = {"USDC", "EURC", "USDT", "BRLA", "ETH"}
 
 
 def amount_to_minor(amount: str | float | None, currency: str) -> int:
+    """Convert a decimal amount string/float into integer minor units (0 if <= 0)."""
     if amount is None:
         return 0
     decimals = 6 if currency.upper() in _CRYPTO_CURRENCIES else 2
     val = Decimal(str(amount)) * (Decimal(10) ** decimals)
+    if val <= 0:
+        return 0
     return max(1, int(val))
 
 
@@ -37,24 +44,23 @@ def _decode_jwt_payload(token: str) -> dict[str, Any]:
         return {}
 
 
-def _build_quote_body(payload: TransferEstimateOrQuoteRequest, settings: Settings) -> dict[str, Any]:
-    src: dict[str, Any] = {
-        "rail": payload.source.rail,
-        "currency": payload.source.currency.upper(),
+def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "rail": side.rail,
+        "currency": side.currency.upper(),
     }
-    if payload.source.amount is not None:
-        src["amount"] = payload.source.amount
-    if payload.source.channel_type:
-        src["channelType"] = payload.source.channel_type
+    if side.amount is not None:
+        data["amount"] = side.amount
+    if side.channel_type:
+        data["channelType"] = side.channel_type
+    return data
 
-    dst: dict[str, Any] = {
-        "rail": payload.destination.rail,
-        "currency": payload.destination.currency.upper(),
-    }
-    if payload.destination.amount is not None:
-        dst["amount"] = payload.destination.amount
-    if payload.destination.channel_type:
-        dst["channelType"] = payload.destination.channel_type
+
+def _build_quote_body(
+    payload: TransferEstimateOrQuoteRequest, settings: Settings
+) -> dict[str, Any]:
+    src = _build_quote_side(payload.source)
+    dst = _build_quote_side(payload.destination)
 
     # Inject configurable platform fees on the destination leg when receiving exact or payout
     if settings.default_app_fee_bps != 0 or settings.default_app_fee_amount != 0:
@@ -131,9 +137,7 @@ async def _enforce_limits(user_id: str, usd_minor: int, settings: Settings) -> N
         )
         excluded = {"failed", "canceled", "expired", "refund_processed"}
         used_minor = sum(
-            int(r.get("usd_equivalent_minor") or 0)
-            for r in rows
-            if r.get("status") not in excluded
+            int(r.get("usd_equivalent_minor") or 0) for r in rows if r.get("status") not in excluded
         )
         daily_minor = int(Decimal(str(settings.daily_transfer_limit_usd)) * Decimal(100))
         if used_minor + usd_minor > daily_minor:
@@ -178,9 +182,7 @@ async def upsert_transfer_row(
         "fx_rate": tf.get("fxRate"),
         "fee_minor": amount_to_minor(src.get("fee"), currency) if src.get("fee") else 0,
         "app_fee_minor": (
-            amount_to_minor(src.get("applicationFee"), currency)
-            if src.get("applicationFee")
-            else 0
+            amount_to_minor(src.get("applicationFee"), currency) if src.get("applicationFee") else 0
         ),
         "expires_at": tf.get("expiresAt"),
     }
@@ -200,6 +202,32 @@ async def upsert_transfer_row(
     )
 
 
+async def _submit_vault_intent(
+    due: DueClient,
+    vault_client: VaultClient,
+    due_account_id: str,
+    due_tf_id: str,
+    key_id: str,
+) -> str | None:
+    """Fetch transfer_intent, sign all signables with the MPC vault key, and submit."""
+    intent = await due.post(
+        f"/v1/transfers/{due_tf_id}/transfer_intent",
+        account_id=due_account_id,
+        json_body={},
+    )
+    for signable in intent.get("signables") or []:
+        signable["signature"] = await vault_client.sign_hash(
+            vault_key_id=key_id,
+            hash_hex=str(signable["hash"]),
+        )
+    submitted = await due.post(
+        "/v1/transfer_intents/submit",
+        account_id=due_account_id,
+        json_body=intent,
+    )
+    return submitted.get("status") if isinstance(submitted, dict) else None
+
+
 async def create_transfer(
     user: CurrentUser,
     payload: CreateTransferRequest,
@@ -214,7 +242,6 @@ async def create_transfer(
     sb = get_supabase_client()
     _, due_account_id = await require_verified_user(user)
 
-    # Idempotency check
     existing_tx = await sb.fetch_one(
         "transfers",
         {"user_id": user.id, "external_id": payload.external_id},
@@ -222,7 +249,6 @@ async def create_transfer(
     if existing_tx:
         return {"transfer": existing_tx, "execution_mode": "idempotent_replay"}
 
-    # Validate recipient ownership
     recipient = await sb.fetch_one(
         "recipients",
         {"id": payload.recipient_id, "user_id": user.id, "is_active": True},
@@ -230,12 +256,12 @@ async def create_transfer(
     if not recipient:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found or inactive.")
 
-    # Validate optional source wallet ownership
-    wallet: dict[str, Any] | None = None
-    if payload.source_wallet_id:
-        wallet = await get_owned_wallet(user.id, payload.source_wallet_id)
+    wallet = (
+        await get_owned_wallet(user.id, payload.source_wallet_id)
+        if payload.source_wallet_id
+        else None
+    )
 
-    # Pre-check limits if quote JWT exposes source amount & currency
     q_claims = _decode_jwt_payload(payload.quote_token)
     q_src = q_claims.get("source") if isinstance(q_claims, dict) else None
     usd_minor: int | None = None
@@ -271,24 +297,11 @@ async def create_transfer(
         key_id = wallet.get("due_vault_key_id")
         if not key_id:
             raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
-        intent = await due.post(
-            f"/v1/transfers/{due_tf_id}/transfer_intent",
-            account_id=due_account_id,
-            json_body={},
+        new_status = await _submit_vault_intent(
+            due, vault_client, due_account_id, due_tf_id, str(key_id)
         )
-        for signable in intent.get("signables") or []:
-            sig = await vault_client.sign_hash(
-                vault_key_id=str(key_id),
-                hash_hex=str(signable["hash"]),
-            )
-            signable["signature"] = sig
-        submitted = await due.post(
-            "/v1/transfer_intents/submit",
-            account_id=due_account_id,
-            json_body=intent,
-        )
-        if isinstance(submitted, dict) and submitted.get("status"):
-            tf["status"] = submitted["status"]
+        if new_status:
+            tf["status"] = new_status
         execution_mode = "vault_submitted"
     elif wallet and wallet.get("kind") == "external":
         funding_address = await due.post(
@@ -326,9 +339,8 @@ async def list_transfers(
 
     if sync:
         raw = await due.get("/v1/transfers", account_id=due_account_id)
-        items = raw if isinstance(raw, list) else raw.get("items", [])
-        for tf in items:
-            if isinstance(tf, dict) and tf.get("id"):
+        for tf in extract_items(raw):
+            if tf.get("id"):
                 src = tf.get("source") or {}
                 direction = "in" if src.get("virtualAccountId") else "out"
                 await upsert_transfer_row(user.id, tf, direction=direction)

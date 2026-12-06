@@ -186,3 +186,9 @@ async def close_due_client() -> None:
     if _due_client is not None:
         await _due_client.aclose()
         _due_client = None
+
+
+def extract_items(raw: Any, key: str = "items") -> list[dict[str, Any]]:
+    """Normalize a Due list or paginated dict response into a list of dicts."""
+    items = raw if isinstance(raw, list) else (raw.get(key) or [] if isinstance(raw, dict) else [])
+    return [item for item in items if isinstance(item, dict)]

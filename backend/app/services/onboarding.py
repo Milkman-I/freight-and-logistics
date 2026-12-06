@@ -76,8 +76,10 @@ async def get_onboarding_status(
     profile = await get_user_profile(user.id)
     due_account_id = profile.get("due_account_id")
 
-    if sync and due_account_id and (
-        profile.get("kyc_status") != "approved" or profile.get("tos_status") != "accepted"
+    if (
+        sync
+        and due_account_id
+        and (profile.get("kyc_status") != "approved" or profile.get("tos_status") != "accepted")
     ):
         account = await due.get(f"/v1/accounts/{due_account_id}")
         await _sync_account_fields(user.id, account)
