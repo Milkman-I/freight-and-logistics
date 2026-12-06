@@ -91,7 +91,28 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           } catch {
             // Ignore storage access restrictions
           }
-          setNotice({ kind: 'error', message: error.message })
+          const lower = error.message.toLowerCase()
+          const msg =
+            lower.includes('database error saving new user') ||
+            lower.includes('already registered') ||
+            lower.includes('duplicate')
+              ? 'An account with this email already exists. Please sign in instead.'
+              : error.message
+          setNotice({ kind: 'error', message: msg })
+        } else if (
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          try {
+            sessionStorage.removeItem('fl-post-signup')
+          } catch {
+            // Ignore storage access restrictions
+          }
+          setNotice({
+            kind: 'error',
+            message: 'An account with this email already exists. Please sign in instead.',
+          })
         } else if (data.session) {
           navigate('/kyc', { replace: true })
         } else {

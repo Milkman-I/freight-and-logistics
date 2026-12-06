@@ -33,7 +33,6 @@ export function BankAccountsSection({
   onOpenBankAccount: (rail: AvailableBankChannel) => void
 }) {
   const [search, setSearch] = useState('')
-  const [showAll, setShowAll] = useState(false)
 
   const opened = accounts.filter((a) => a.status !== 'failed')
   const openable = availableRails.filter(
@@ -54,8 +53,7 @@ export function BankAccountsSection({
         )
       })
     : openable
-  const visible = showAll || q ? filtered : filtered.slice(0, 4)
-  const hiddenCount = Math.max(0, filtered.length - visible.length)
+  const visible = filtered
 
   return (
     <SectionCard
@@ -188,18 +186,6 @@ export function BankAccountsSection({
                 )
               })}
             </div>
-
-            {(hiddenCount > 0 || showAll) && !q && (
-              <button
-                type="button"
-                onClick={() => setShowAll((s) => !s)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-line bg-fog px-4 py-1.5 text-xs font-bold text-ink transition-colors hover:bg-spring"
-              >
-                {showAll
-                  ? 'Show fewer currencies'
-                  : `Show ${hiddenCount} more ${hiddenCount === 1 ? 'currency' : 'currencies'}`}
-              </button>
-            )}
           </>
         )}
       </div>

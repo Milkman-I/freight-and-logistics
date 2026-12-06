@@ -94,6 +94,10 @@ export function WalletsSection({
               {busyAction === 'ext-wallet' ? 'Linking…' : 'Save external wallet'}
             </PillButton>
           </div>
+          <p className="text-[11px] text-muted">
+            Wallets cannot be edited or unlinked after creation — double-check the address before
+            saving.
+          </p>
         </form>
       )}
 

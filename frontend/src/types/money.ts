@@ -170,3 +170,20 @@ export type CreateTransferResponse = {
   funding_address?: { details?: Record<string, unknown> } | null
   transfer_instructions?: Record<string, unknown> | null
 }
+
+export type FxMarket = {
+  pair: string
+  rate: number
+  markupBps: number
+  updatedAt: string
+}
+
+export type FxQuote = {
+  currencyIn: string
+  currencyOut: string
+  amountIn: string
+  amountOut: string
+  rate: number
+  markupBps: number
+  createdAt: string
+}

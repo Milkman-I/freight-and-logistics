@@ -9,6 +9,8 @@ import type {
   ComplianceTasksResponse,
   CreateTransferResponse,
   EndorsementRequestResponse,
+  FxMarket,
+  FxQuote,
   HostedLinkResponse,
   MetaCategory,
   MetaCountry,
@@ -87,11 +89,18 @@ async function apiRequest<T>(
     const detail = obj.detail
     if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
       const d = detail as Record<string, unknown>
+      const fields = (d.fields as Record<string, unknown> | null) ?? null
+      const baseMsg = String(d.message || `Request failed (${res.status})`)
+      const fieldList = fields
+        ? Object.entries(fields)
+            .map(([k, v]) => `${k} (${String(v)})`)
+            .join(', ')
+        : ''
       throw new ApiError(
         res.status,
         String(d.code || 'api_error'),
-        String(d.message || `Request failed (${res.status})`),
-        (d.fields as Record<string, unknown> | null) ?? null,
+        fieldList ? `${baseMsg}: ${fieldList}` : baseMsg,
+        fields,
       )
     }
     if (Array.isArray(detail) && detail.length > 0) {
@@ -273,31 +282,33 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
       ch.railSettings && typeof ch.railSettings === 'object' ? ch.railSettings : {}
     ) as Record<string, unknown>
     const schemas = Array.isArray(rs.schemas) ? (rs.schemas as string[]) : []
-    const bankSchema = schemas.find((s) => typeof s === 'string' && s.startsWith('bank_'))
-    if (!currencyIn || !bankSchema) continue
+    const bankSchemas = schemas.filter((s) => typeof s === 'string' && s.startsWith('bank_'))
+    if (!currencyIn || bankSchemas.length === 0) continue
 
-    const key = `${bankSchema}:${currencyIn}`
     const endorsements = Array.isArray(ch.endorsementsRequired)
       ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
       : []
 
-    const existing = byKey.get(key)
-    if (existing) {
-      for (const e of endorsements) {
-        if (!existing.endorsements_required.includes(e)) {
-          existing.endorsements_required.push(e)
+    for (const bankSchema of bankSchemas) {
+      const key = `${bankSchema}:${currencyIn}`
+      const existing = byKey.get(key)
+      if (existing) {
+        for (const e of endorsements) {
+          if (!existing.endorsements_required.includes(e)) {
+            existing.endorsements_required.push(e)
+          }
         }
+        continue
       }
-      continue
-    }
 
-    byKey.set(key, {
-      schema_in: bankSchema,
-      currency_in: currencyIn,
-      currency_out: currencyIn === 'EUR' ? 'EURC' : 'USDC',
-      rail,
-      endorsements_required: endorsements,
-    })
+      byKey.set(key, {
+        schema_in: bankSchema,
+        currency_in: currencyIn,
+        currency_out: currencyIn === 'EUR' ? 'EURC' : 'USDC',
+        rail,
+        endorsements_required: [...endorsements],
+      })
+    }
   }
 
   return Array.from(byKey.values()).sort((a, b) => {
@@ -379,6 +390,26 @@ export async function createTransfer(payload: {
 export async function listTransfers(sync = false): Promise<TransferRow[]> {
   const res = await apiRequest<{ transfers: TransferRow[] }>(`/api/transfers?sync=${sync}`)
   return res.transfers ?? []
+}
+
+// ---------- FX Quotes ----------
+
+export async function getFxMarkets(): Promise<FxMarket[]> {
+  const res = await apiRequest<unknown>('/api/fx/markets', { auth: false })
+  return extractList(res, 'markets', 'items') as FxMarket[]
+}
+
+export async function getFxQuote(payload: {
+  currency_in: string
+  currency_out: string
+  amount_in?: string
+  amount_out?: string
+}): Promise<FxQuote> {
+  return apiRequest<FxQuote>('/api/fx/quote', {
+    method: 'POST',
+    body: payload,
+    auth: false,
+  })
 }
 
 // ---------- Sandbox Helpers (only active when backend sandbox tools enabled) ----------

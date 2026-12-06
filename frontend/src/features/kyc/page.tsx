@@ -42,6 +42,7 @@ import type { AccountType, UserProfile } from '../../types/user'
 import { bankRailInfo } from '../../utils/accounts'
 import { statusTone } from '../../utils/status'
 import { BankAccountsSection } from './components/BankAccountsSection'
+import { FxQuotesSection } from './components/FxQuotesSection'
 import { OnboardingForm } from './components/OnboardingForm'
 import { ReadinessSidebar } from './components/ReadinessSidebar'
 import { VerificationTasks } from './components/VerificationTasks'
@@ -304,6 +305,13 @@ export function KycPage({ session }: { session: Session }) {
   }
 
   async function handleProvisionVault() {
+    if (wallets.some((w) => w.kind === 'due_vault')) {
+      setNotice({
+        kind: 'error',
+        message: 'A Due MPC Vault is already created for this account and cannot be replaced.',
+      })
+      return
+    }
     await runAction(
       'vault',
       async () => {
@@ -320,15 +328,37 @@ export function KycPage({ session }: { session: Session }) {
     network_family: 'evm' | 'starknet'
     set_primary: boolean
   }): Promise<boolean> {
-    if (!payload.address.trim()) {
+    const addr = payload.address.trim()
+    if (!addr) {
       setNotice({ kind: 'error', message: 'Enter a valid wallet address.' })
+      return false
+    }
+    if (payload.network_family === 'evm' && !/^0x[a-fA-F0-9]{40}$/.test(addr)) {
+      setNotice({
+        kind: 'error',
+        message: 'Enter a valid EVM address (0x followed by 40 hex characters).',
+      })
+      return false
+    }
+    if (payload.network_family === 'starknet' && !/^0x[a-fA-F0-9]{1,64}$/.test(addr)) {
+      setNotice({
+        kind: 'error',
+        message: 'Enter a valid Starknet address starting with 0x.',
+      })
+      return false
+    }
+    if (wallets.some((w) => w.address.toLowerCase() === addr.toLowerCase())) {
+      setNotice({
+        kind: 'error',
+        message: 'This wallet is already linked. Linked wallets cannot be changed or removed.',
+      })
       return false
     }
     let ok = false
     await runAction(
       'ext-wallet',
       async () => {
-        await linkExternalWallet({ ...payload, address: payload.address.trim() })
+        await linkExternalWallet({ ...payload, address: addr })
         setNotice({ kind: 'success', message: 'External wallet linked.' })
         await reload(true, true)
         ok = true
@@ -546,6 +576,8 @@ export function KycPage({ session }: { session: Session }) {
                     />
                   </>
                 )}
+
+                <FxQuotesSection />
               </>
             )}
           </div>

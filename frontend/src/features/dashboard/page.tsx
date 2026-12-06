@@ -186,7 +186,7 @@ export function Dashboard({ session }: { session: Session }) {
   const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
   const isVerified = kyc === 'approved' && tosStatus === 'accepted'
   const openKyc = () => navigate('/kyc')
-  const settlementRail = accounts[0]?.rail_out || 'base-sepolia'
+  const settlementRail = accounts[0]?.rail_out || 'base'
 
   if (loading) return <PageLoader />
 

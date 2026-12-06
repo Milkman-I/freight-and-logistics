@@ -45,55 +45,189 @@ export function SendModal({
 
   // New recipient sub-form
   const [showNewRec, setShowNewRec] = useState(false)
+  const [recAccountType, setRecAccountType] = useState<'individual' | 'business'>('individual')
+  const [recFirstName, setRecFirstName] = useState('')
+  const [recLastName, setRecLastName] = useState('')
   const [recName, setRecName] = useState('')
-  const [recSchema, setRecSchema] = useState<'bank_us' | 'bank_sepa'>('bank_us')
+  const [recSchema, setRecSchema] = useState<'bank_us' | 'bank_sepa' | 'evm' | 'solana'>('bank_us')
   const [recRouting, setRecRouting] = useState('')
   const [recAccount, setRecAccount] = useState('')
   const [recIban, setRecIban] = useState('')
+  const [recAddress, setRecAddress] = useState('')
+  const [recStreet, setRecStreet] = useState('')
+  const [recCity, setRecCity] = useState('')
+  const [recState, setRecState] = useState('')
+  const [recPostalCode, setRecPostalCode] = useState('')
+  const [recCountry, setRecCountry] = useState('USA')
+  const [cryptoToken, setCryptoToken] = useState<'USDC' | 'EURC'>('USDC')
 
   const selectedRecipient = recipients.find((r) => r.id === recipientId) ?? null
+  const isCryptoRecipient =
+    selectedRecipient?.schema === 'evm' || selectedRecipient?.schema === 'solana'
   const isSepaRecipient = selectedRecipient?.schema === 'bank_sepa'
-  const dstRail = isSepaRecipient ? 'sepa' : 'ach'
-  const dstCurrency = isSepaRecipient ? 'EUR' : 'USD'
+  const dstRail = isCryptoRecipient
+    ? selectedRecipient?.schema === 'solana'
+      ? 'solana'
+      : settlementRail
+    : isSepaRecipient
+      ? 'sepa'
+      : 'ach'
+  const dstCurrency = isCryptoRecipient ? cryptoToken : isSepaRecipient ? 'EUR' : 'USD'
   const isFiatSource = sourceWalletId === '__fiat__'
-  const srcRail = isFiatSource ? (isSepaRecipient ? 'sepa' : 'ach') : settlementRail
-  const srcCurrency = isFiatSource ? dstCurrency : isSepaRecipient ? 'EURC' : 'USDC'
+  const srcRail = isFiatSource
+    ? isCryptoRecipient || isSepaRecipient
+      ? 'sepa'
+      : 'ach'
+    : settlementRail
+  const srcCurrency = isFiatSource
+    ? isCryptoRecipient
+      ? 'EUR'
+      : dstCurrency
+    : isCryptoRecipient
+      ? cryptoToken
+      : isSepaRecipient
+        ? 'EURC'
+        : 'USDC'
 
   const activeStep = result ? 3 : quoteRes ? 2 : 1
 
   async function handleCreateRecipient(e: React.FormEvent) {
     e.preventDefault()
     setNotice(null)
-    if (!recName.trim()) {
-      setNotice({ kind: 'error', message: 'Enter a recipient name.' })
+    const isCryptoSchema = recSchema === 'evm' || recSchema === 'solana'
+
+    if (isCryptoSchema) {
+      const label = recName.trim()
+      const addr = recAddress.trim()
+      if (!label) {
+        setNotice({ kind: 'error', message: 'Enter a label for the crypto wallet recipient.' })
+        return
+      }
+      if (!addr) {
+        setNotice({ kind: 'error', message: 'Enter the recipient wallet address.' })
+        return
+      }
+      if (recSchema === 'evm' && !/^0x[a-fA-F0-9]{40}$/.test(addr)) {
+        setNotice({
+          kind: 'error',
+          message: 'Enter a valid EVM address starting with 0x (42 characters).',
+        })
+        return
+      }
+      setBusy(true)
+      try {
+        const created = await createRecipient({
+          name: label,
+          is_external: true,
+          details: { schema: recSchema, address: addr },
+        })
+        setRecipientId(created.id)
+        setShowNewRec(false)
+        setRecName('')
+        setRecAddress('')
+        setNotice({ kind: 'success', message: 'Crypto recipient added.' })
+        await onCreated()
+      } catch (err) {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Failed to create recipient.',
+        })
+      } finally {
+        setBusy(false)
+      }
       return
     }
+
+    const displayName =
+      recAccountType === 'individual'
+        ? `${recFirstName.trim()} ${recLastName.trim()}`.trim()
+        : recName.trim()
+
+    if (recAccountType === 'individual' && (!recFirstName.trim() || !recLastName.trim())) {
+      setNotice({
+        kind: 'error',
+        message: 'Enter first and last name for an individual recipient.',
+      })
+      return
+    }
+    if (recAccountType === 'business' && !recName.trim()) {
+      setNotice({ kind: 'error', message: 'Enter the recipient company name.' })
+      return
+    }
+    if (recSchema === 'bank_us') {
+      if (
+        !recRouting.trim() ||
+        !recAccount.trim() ||
+        !recStreet.trim() ||
+        !recCity.trim() ||
+        !recState.trim() ||
+        !recPostalCode.trim() ||
+        !recCountry.trim()
+      ) {
+        setNotice({
+          kind: 'error',
+          message: 'Enter routing, account number, and full beneficiary address for US ACH.',
+        })
+        return
+      }
+    } else if (!recIban.trim()) {
+      setNotice({ kind: 'error', message: 'Enter a valid IBAN for SEPA.' })
+      return
+    }
+
+    const ownerFields =
+      recAccountType === 'individual'
+        ? {
+            accountType: 'individual',
+            firstName: recFirstName.trim(),
+            lastName: recLastName.trim(),
+          }
+        : {
+            accountType: 'business',
+            companyName: recName.trim(),
+          }
+
     const details: Record<string, unknown> =
       recSchema === 'bank_us'
         ? {
             schema: 'bank_us',
+            ...ownerFields,
             routingNumber: recRouting.trim(),
             accountNumber: recAccount.trim(),
-            accountName: recName.trim(),
+            beneficiaryAddress: {
+              street_line_1: recStreet.trim(),
+              city: recCity.trim(),
+              state: recState.trim().toUpperCase(),
+              postal_code: recPostalCode.trim(),
+              country: recCountry.trim().toUpperCase(),
+            },
           }
         : {
             schema: 'bank_sepa',
-            IBAN: recIban.trim(),
-            accountName: recName.trim(),
+            ...ownerFields,
+            IBAN: recIban.trim().replace(/\s+/g, '').toUpperCase(),
           }
+
     setBusy(true)
     try {
       const created = await createRecipient({
-        name: recName.trim(),
+        name: displayName,
         is_external: true,
         details,
       })
       setRecipientId(created.id)
       setShowNewRec(false)
+      setRecFirstName('')
+      setRecLastName('')
       setRecName('')
       setRecRouting('')
       setRecAccount('')
       setRecIban('')
+      setRecAddress('')
+      setRecStreet('')
+      setRecCity('')
+      setRecState('')
+      setRecPostalCode('')
       setNotice({ kind: 'success', message: 'Recipient added.' })
       await onCreated()
     } catch (err) {
@@ -279,43 +413,127 @@ export function SendModal({
                   className="space-y-3 rounded-2xl border border-line bg-fog p-4"
                 >
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <TextInput
-                      value={recName}
-                      onChange={(e) => setRecName(e.target.value)}
-                      placeholder="Recipient name"
-                      className="bg-paper"
+                    <Select
+                      value={recAccountType}
+                      onChange={(v) => setRecAccountType(v as 'individual' | 'business')}
+                      options={[
+                        { value: 'individual', label: 'Individual' },
+                        { value: 'business', label: 'Business' },
+                      ]}
                     />
                     <Select
                       value={recSchema}
-                      onChange={(v) => setRecSchema(v as 'bank_us' | 'bank_sepa')}
+                      onChange={(v) =>
+                        setRecSchema(v as 'bank_us' | 'bank_sepa' | 'evm' | 'solana')
+                      }
                       options={[
                         { value: 'bank_us', label: 'US Bank (ACH)' },
                         { value: 'bank_sepa', label: 'EUR Bank (SEPA)' },
+                        { value: 'evm', label: 'Crypto Wallet (EVM / Base)' },
+                        { value: 'solana', label: 'Crypto Wallet (Solana)' },
                       ]}
                     />
                   </div>
-                  {recSchema === 'bank_us' ? (
-                    <div className="grid grid-cols-2 gap-2.5">
+                  {recSchema === 'evm' || recSchema === 'solana' ? (
+                    <div className="space-y-2.5">
                       <TextInput
-                        value={recRouting}
-                        onChange={(e) => setRecRouting(e.target.value)}
-                        placeholder="Routing number"
+                        value={recName}
+                        onChange={(e) => setRecName(e.target.value)}
+                        placeholder="Wallet label (e.g. Treasury Base Wallet)"
                         className="bg-paper"
                       />
                       <TextInput
-                        value={recAccount}
-                        onChange={(e) => setRecAccount(e.target.value)}
-                        placeholder="Account number"
-                        className="bg-paper"
+                        value={recAddress}
+                        onChange={(e) => setRecAddress(e.target.value)}
+                        placeholder={
+                          recSchema === 'evm' ? '0x… EVM wallet address' : 'Solana wallet address'
+                        }
+                        className="bg-paper font-mono"
                       />
                     </div>
                   ) : (
-                    <TextInput
-                      value={recIban}
-                      onChange={(e) => setRecIban(e.target.value)}
-                      placeholder="IBAN (e.g. DE89...)"
-                      className="bg-paper"
-                    />
+                    <>
+                      {recAccountType === 'individual' ? (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <TextInput
+                            value={recFirstName}
+                            onChange={(e) => setRecFirstName(e.target.value)}
+                            placeholder="First name"
+                            className="bg-paper"
+                          />
+                          <TextInput
+                            value={recLastName}
+                            onChange={(e) => setRecLastName(e.target.value)}
+                            placeholder="Last name"
+                            className="bg-paper"
+                          />
+                        </div>
+                      ) : (
+                        <TextInput
+                          value={recName}
+                          onChange={(e) => setRecName(e.target.value)}
+                          placeholder="Company legal name"
+                          className="bg-paper"
+                        />
+                      )}
+                      {recSchema === 'bank_us' ? (
+                        <div className="space-y-2.5">
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <TextInput
+                              value={recRouting}
+                              onChange={(e) => setRecRouting(e.target.value)}
+                              placeholder="Routing number (9 digits)"
+                              className="bg-paper"
+                            />
+                            <TextInput
+                              value={recAccount}
+                              onChange={(e) => setRecAccount(e.target.value)}
+                              placeholder="Account number"
+                              className="bg-paper"
+                            />
+                          </div>
+                          <TextInput
+                            value={recStreet}
+                            onChange={(e) => setRecStreet(e.target.value)}
+                            placeholder="Street address (e.g. 123 Main St)"
+                            className="bg-paper"
+                          />
+                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                            <TextInput
+                              value={recCity}
+                              onChange={(e) => setRecCity(e.target.value)}
+                              placeholder="City"
+                              className="bg-paper"
+                            />
+                            <TextInput
+                              value={recState}
+                              onChange={(e) => setRecState(e.target.value)}
+                              placeholder="State (e.g. US-NY)"
+                              className="bg-paper"
+                            />
+                            <TextInput
+                              value={recPostalCode}
+                              onChange={(e) => setRecPostalCode(e.target.value)}
+                              placeholder="ZIP / Postal"
+                              className="bg-paper"
+                            />
+                            <TextInput
+                              value={recCountry}
+                              onChange={(e) => setRecCountry(e.target.value)}
+                              placeholder="Country (USA)"
+                              className="bg-paper"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <TextInput
+                          value={recIban}
+                          onChange={(e) => setRecIban(e.target.value)}
+                          placeholder="IBAN (e.g. DE89370400440532013000)"
+                          className="bg-paper"
+                        />
+                      )}
+                    </>
                   )}
                   <PillButton type="submit" size="sm" disabled={busy}>
                     Save recipient
@@ -341,22 +559,43 @@ export function SendModal({
             </div>
 
             {/* Funding Source */}
-            <div>
-              <FieldLabel>Pay from</FieldLabel>
-              <Select
-                value={sourceWalletId || '__fiat__'}
-                onChange={(v) => {
-                  setSourceWalletId(v)
-                  setQuoteRes(null)
-                }}
-                options={[
-                  ...wallets.map((w) => ({
-                    value: w.id,
-                    label: `${w.kind === 'due_vault' ? 'Due MPC Vault' : `External (${w.network_family})`} · ${w.address.slice(0, 8)}…`,
-                  })),
-                  { value: '__fiat__', label: `Bank transfer (${dstCurrency})` },
-                ]}
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className={isCryptoRecipient ? '' : 'sm:col-span-2'}>
+                <FieldLabel>Pay from</FieldLabel>
+                <Select
+                  value={sourceWalletId || '__fiat__'}
+                  onChange={(v) => {
+                    setSourceWalletId(v)
+                    setQuoteRes(null)
+                  }}
+                  options={[
+                    ...wallets.map((w) => ({
+                      value: w.id,
+                      label: `${w.kind === 'due_vault' ? 'Due MPC Vault' : `External (${w.network_family})`} · ${w.address.slice(0, 8)}…`,
+                    })),
+                    {
+                      value: '__fiat__',
+                      label: `Bank transfer (${isCryptoRecipient ? 'EUR · SEPA' : dstCurrency})`,
+                    },
+                  ]}
+                />
+              </div>
+              {isCryptoRecipient && (
+                <div>
+                  <FieldLabel>Destination token</FieldLabel>
+                  <Select
+                    value={cryptoToken}
+                    onChange={(v) => {
+                      setCryptoToken(v as 'USDC' | 'EURC')
+                      setQuoteRes(null)
+                    }}
+                    options={[
+                      { value: 'USDC', label: 'USDC' },
+                      { value: 'EURC', label: 'EURC' },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Amount & Memo */}
