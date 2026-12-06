@@ -8,6 +8,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import emeraldMoonrise from '../../assets/emerald-moonrise.png'
+import { Icon } from '../../components/icons'
+import { ICONS } from '../../components/iconPaths'
 import { Logo } from '../../components/Logo'
 import { type Notice, NoticeBanner } from '../../components/ui'
 import { supabase } from '../../services/supabase'
@@ -224,36 +226,36 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
             <Link to="/" aria-label="F&L home" className="lg:hidden">
               <Logo variant="dark" />
             </Link>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-2 rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-4 py-2 text-xs font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF]"
-            >
-              <span aria-hidden>←</span>
-              Back to website
-            </button>
+            <div className="flex items-center rounded-full bg-[#163300] p-1">
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                  !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/signup')}
+                className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                  isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                }`}
+              >
+                Open account
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center rounded-full bg-[#163300] p-1">
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/signup')}
-              className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              Open account
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#E6EAE4] bg-[#F3F5F0] px-4 py-2 text-xs font-bold text-[#163300] transition-colors hover:bg-[#E9F5DF]"
+          >
+            <Icon d={ICONS.arrowLeft} className="h-3.5 w-3.5" />
+            <span>Back to website</span>
+          </button>
         </div>
 
         {/* Centered Auth Form */}
