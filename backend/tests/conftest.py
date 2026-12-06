@@ -3,6 +3,7 @@ import copy
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -130,7 +131,7 @@ class FakeQuery:
         if self._op == "insert":
             new_row = copy.deepcopy(self._payload)
             new_row.setdefault("id", f"{self._table}_{len(rows) + 1}")
-            new_row.setdefault("created_at", "2026-12-04T06:00:00+00:00")
+            new_row.setdefault("created_at", datetime.now(UTC).isoformat())
             rows.append(new_row)
             return FakeResult(data=[copy.deepcopy(new_row)])
 
@@ -155,7 +156,7 @@ class FakeQuery:
                 return FakeResult(data=[copy.deepcopy(existing)])
             new_row = copy.deepcopy(self._payload)
             new_row.setdefault("id", f"{self._table}_{len(rows) + 1}")
-            new_row.setdefault("created_at", "2026-12-04T06:00:00+00:00")
+            new_row.setdefault("created_at", datetime.now(UTC).isoformat())
             rows.append(new_row)
             return FakeResult(data=[copy.deepcopy(new_row)])
 
@@ -320,14 +321,10 @@ def env(monkeypatch: pytest.MonkeyPatch):
     sb_client = SupabaseClient(test_settings, client=fake_db)  # type: ignore[arg-type]
     due_client = DueClient(test_settings)
 
-    async def _fake_get_supabase_admin() -> FakeSupabase:
-        return fake_db
-
     for mod in (
         "app.config",
         "app.clients.due",
         "app.clients.supabase",
-        "app.core.supabase",
         "app.core.auth",
         "app.clients.vault",
         "app.routers.meta",
@@ -345,8 +342,6 @@ def env(monkeypatch: pytest.MonkeyPatch):
             monkeypatch.setattr(m, "get_settings", lambda: test_settings)
         if hasattr(m, "get_supabase_client"):
             monkeypatch.setattr(m, "get_supabase_client", lambda: sb_client)
-        if hasattr(m, "get_supabase_admin"):
-            monkeypatch.setattr(m, "get_supabase_admin", _fake_get_supabase_admin)
         if hasattr(m, "get_due_client"):
             monkeypatch.setattr(m, "get_due_client", lambda: due_client)
 

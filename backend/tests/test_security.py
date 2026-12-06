@@ -5,8 +5,11 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import Request
+from pydantic import ValidationError
 
 from app.config import Settings
+from app.core.errors import DueAPIError, due_api_error_handler
 from app.core.security import (
     generate_ec_p256_keypair,
     load_ec_private_key,
@@ -14,6 +17,9 @@ from app.core.security import (
     sign_ecdsa_p256_hex,
     verify_due_webhook_signature,
 )
+from app.schemas.onboarding import CreateOnboardingAccountRequest
+from app.schemas.transfers import CreateTransferRequest, FxQuoteRequest, SandboxRejectRequest
+from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 
 
 def test_ed25519_webhook_signature_verification() -> None:
@@ -91,3 +97,83 @@ def test_settings_helpers_and_normalization() -> None:
 
     prod = Settings(due_api_url="https://api.due.network")
     assert prod.is_sandbox is False
+
+
+async def test_due_api_error_and_handler() -> None:
+    err = DueAPIError(
+        422,
+        "invalid_payload",
+        "Bad input",
+        fields={"country": "invalid"},
+        request_id="req_1",
+        raw={"extra": 1},
+    )
+    assert err.status_code == 422
+    assert err.code == "invalid_payload"
+    assert err.fields == {"country": "invalid"}
+    assert err.request_id == "req_1"
+    assert err.raw == {"extra": 1}
+
+    req = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    resp = await due_api_error_handler(req, err)
+    assert resp.status_code == 422
+    assert json.loads(resp.body.decode("utf-8")) == {
+        "detail": {
+            "code": "invalid_payload",
+            "message": "Bad input",
+            "fields": {"country": "invalid"},
+        }
+    }
+
+    minimal = DueAPIError(500, "boom", "Oops")
+    assert minimal.fields is None
+    assert minimal.request_id is None
+    assert minimal.raw == {}
+
+
+def test_settings_edge_cases() -> None:
+    empty_cors = Settings(allowed_origins="  ,  ", due_api_url="https://API.SANDBOX.due.network")
+    assert empty_cors.cors_origins == []
+    assert empty_cors.is_sandbox is True
+    assert empty_cors.vault_private_key_pem_normalized == ""
+    assert empty_cors.webhook_public_key_pem_normalized == ""
+
+
+def test_schema_validation_bounds() -> None:
+    ok_onb = CreateOnboardingAccountRequest(
+        type="individual", name="Jane", country="US", category="employed"
+    )
+    assert ok_onb.type == "individual"
+    with pytest.raises(ValidationError):
+        CreateOnboardingAccountRequest(type="corp", name="Jane", country="US", category="employed")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        CreateOnboardingAccountRequest(
+            type="individual", name="Jane", country="USA", category="employed"
+        )
+    with pytest.raises(ValidationError):
+        CreateOnboardingAccountRequest(
+            type="individual", name="", country="US", category="employed"
+        )
+
+    with pytest.raises(ValidationError):
+        CreateVirtualAccountRequest(wallet_id="", schema_in="bank_us", currency_in="USD")
+    with pytest.raises(ValidationError):
+        CreateVirtualAccountRequest(wallet_id="w1", schema_in="bank_us", currency_in="US")
+
+    with pytest.raises(ValidationError):
+        CreateTransferRequest(quote_token="short", recipient_id="r1", external_id="e1")
+    with pytest.raises(ValidationError):
+        CreateTransferRequest(
+            quote_token="x" * 12,
+            recipient_id="r1",
+            external_id="e1",
+            memo="m" * 141,
+        )
+
+    assert SandboxRejectRequest().reject_type == "FINAL"
+    assert SandboxRejectRequest(reject_type="RETRY").reject_type == "RETRY"
+    with pytest.raises(ValidationError):
+        SandboxRejectRequest(reject_type="SOFT")
+
+    with pytest.raises(ValidationError):
+        FxQuoteRequest(currency_in="EU", currency_out="USD")

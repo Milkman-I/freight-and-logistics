@@ -185,7 +185,9 @@ def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
         assert body["tasks"][0]["submission_id"] == "ksub_eur_1"
         assert body["tasks"][0]["is_video_id"] is True
         done_rows = [
-            r for r in env.store["compliance_submissions"] if r["due_submission_id"] == "ksub_done_1"
+            r
+            for r in env.store["compliance_submissions"]
+            if r["due_submission_id"] == "ksub_done_1"
         ]
         assert done_rows[0]["status"] == "completed"
 
@@ -205,7 +207,7 @@ def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
                 },
             )
         )
-        respx.post(
+        respx.get(
             "https://api.sandbox.due.network/v1/kyc/submissions/ksub_eur_1/external_checks/chk_vid_1/link"
         ).mock(return_value=httpx.Response(200, json={"url": "https://sumsub.example.com/vid/1"}))
         sub_vid = client.post("/api/compliance/submissions/ksub_eur_1/link")
@@ -253,3 +255,69 @@ def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
         assert rej_tasks.status_code == 200
         assert rej_tasks.json()["tasks"] == []
         assert len(rej_tasks.json()["endorsements"]) == 1
+
+
+async def test_onboarding_and_compliance_unit_edge_cases(env) -> None:
+    from app.services.compliance import persist_submission_record
+    from app.services.onboarding import build_tos_url, map_due_kyc_status
+
+    assert map_due_kyc_status(None) == "not_started"
+    assert map_due_kyc_status("something_new") == "under_review"
+    assert map_due_kyc_status("passed") == "approved"
+    assert map_due_kyc_status("failed") == "rejected"
+
+    assert build_tos_url(None, env.settings) is None
+    assert (
+        build_tos_url("/tos/t1", env.settings, "https://app.example.com/cb")
+        == "https://app.sandbox.due.network/tos/t1?redirect=https%3A%2F%2Fapp.example.com%2Fcb"
+    )
+    assert (
+        build_tos_url("https://custom.due.network/tos/t1", env.settings)
+        == "https://custom.due.network/tos/t1"
+    )
+
+    # Missing id is a no-op
+    await persist_submission_record("user-1", {"status": "open"})
+    assert env.store["compliance_submissions"] == []
+
+    # Monotonic status: completed -> processing/open must NOT downgrade
+    await persist_submission_record("user-1", {"id": "sub_mono", "status": "completed"})
+    await persist_submission_record("user-1", {"id": "sub_mono", "status": "processing"})
+    await persist_submission_record("user-1", {"id": "sub_mono", "status": "open"})
+    assert env.store["compliance_submissions"][0]["status"] == "completed"
+
+    # Monotonic status: processing -> open must NOT downgrade, processing -> completed DOES upgrade
+    await persist_submission_record("user-1", {"id": "sub_mono_2", "status": "processing"})
+    await persist_submission_record("user-1", {"id": "sub_mono_2", "status": "open"})
+    assert env.store["compliance_submissions"][1]["status"] == "processing"
+    await persist_submission_record("user-1", {"id": "sub_mono_2", "status": "completed"})
+    assert env.store["compliance_submissions"][1]["status"] == "completed"
+
+
+@respx.mock
+def test_onboarding_status_sync_skips_due_when_already_verified(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_done", kyc_status="approved", tos_status="accepted")
+    acct_route = respx.get("https://api.sandbox.due.network/v1/accounts/acct_done").mock(
+        return_value=httpx.Response(200, json={"id": "acct_done"})
+    )
+    with TestClient(app) as client:
+        res = client.get("/api/onboarding/status?sync=true")
+        assert res.status_code == 200
+        assert not acct_route.called
+
+
+@respx.mock
+def test_rfi_missing_link_returns_502(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_rfi_502")
+    env.store["information_requests"].append(
+        {"user_id": "user-1", "due_rfi_id": "ir_empty_1", "status": "requested"}
+    )
+    respx.post("https://api.sandbox.due.network/v1/information_requests/ir_empty_1/session").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    with TestClient(app) as client:
+        res = client.post("/api/compliance/rfi/ir_empty_1/link")
+        assert res.status_code == 502
+        assert res.json()["detail"]["code"] == "missing_rfi_link"

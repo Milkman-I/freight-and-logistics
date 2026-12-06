@@ -31,18 +31,22 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
         # 1. Missing webhook public key -> 503
         no_key = Settings(**{**env.settings.model_dump(), "due_webhook_public_key_pem": ""})
         env._monkeypatch.setattr("app.services.webhooks.get_settings", lambda: no_key)
-        raw0, sig0 = sign_webhook(env.wh_priv, {"id": "whe_0", "type": "bp.tos_accepted", "data": {}})
+        raw0, sig0 = sign_webhook(
+            env.wh_priv, {"id": "whe_0", "type": "bp.tos_accepted", "data": {}}
+        )
         assert (
-            client.post("/api/webhooks/due", content=raw0, headers={"X-Webhook-Signature": sig0})
-            .status_code
+            client.post(
+                "/api/webhooks/due", content=raw0, headers={"X-Webhook-Signature": sig0}
+            ).status_code
             == 503
         )
         env._monkeypatch.setattr("app.services.webhooks.get_settings", lambda: env.settings)
 
         # 2. Invalid signature -> 401
         assert (
-            client.post("/api/webhooks/due", content=raw0, headers={"X-Webhook-Signature": "bad"})
-            .status_code
+            client.post(
+                "/api/webhooks/due", content=raw0, headers={"X-Webhook-Signature": "bad"}
+            ).status_code
             == 401
         )
 
@@ -139,8 +143,12 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
                 "data": {"ownerId": "acct_wh1", "code": "usd_pr_bank_v1", "status": "requested"},
             },
         )
-        client.post("/api/webhooks/due", content=raw_end_new, headers={"X-Webhook-Signature": sig_end_new})
-        client.post("/api/webhooks/due", content=raw_end_old, headers={"X-Webhook-Signature": sig_end_old})
+        client.post(
+            "/api/webhooks/due", content=raw_end_new, headers={"X-Webhook-Signature": sig_end_new}
+        )
+        client.post(
+            "/api/webhooks/due", content=raw_end_old, headers={"X-Webhook-Signature": sig_end_old}
+        )
         assert env.store["endorsements"][0]["status"] == "approved"
 
         # 6. transfer.status_changed for VA backed by external wallet tags category=external_sweep
@@ -154,7 +162,12 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
                     "ownerId": "acct_wh1",
                     "id": "tf_sweep_1",
                     "status": "settled",
-                    "source": {"virtualAccountId": "va_due_ext_1", "rail": "ach", "currency": "USD", "amount": "300"},
+                    "source": {
+                        "virtualAccountId": "va_due_ext_1",
+                        "rail": "ach",
+                        "currency": "USD",
+                        "amount": "300",
+                    },
                     "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "300"},
                 },
             },
@@ -183,11 +196,18 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
                     "ownerId": "acct_wh1",
                     "id": "tf_sweep_1",
                     "status": "awaiting_funds",
-                    "source": {"virtualAccountId": "va_due_ext_1", "rail": "ach", "currency": "USD", "amount": "300"},
+                    "source": {
+                        "virtualAccountId": "va_due_ext_1",
+                        "rail": "ach",
+                        "currency": "USD",
+                        "amount": "300",
+                    },
                 },
             },
         )
-        client.post("/api/webhooks/due", content=raw_tf_old, headers={"X-Webhook-Signature": sig_tf_old})
+        client.post(
+            "/api/webhooks/due", content=raw_tf_old, headers={"X-Webhook-Signature": sig_tf_old}
+        )
         assert sweep_row["status"] == "settled"
 
         # 7. transaction.confirmed: standalone creates txn_<id>, linked to transferId is skipped
@@ -196,7 +216,13 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
             {
                 "id": "whe_txn_1",
                 "type": "transaction.confirmed",
-                "data": {"ownerId": "acct_wh1", "id": "onchain_1", "currency": "USDC", "amount": "50.5", "rail": "base-sepolia"},
+                "data": {
+                    "ownerId": "acct_wh1",
+                    "id": "onchain_1",
+                    "currency": "USDC",
+                    "amount": "50.5",
+                    "rail": "base-sepolia",
+                },
             },
         )
         raw_txn_linked, sig_txn_l = sign_webhook(
@@ -204,11 +230,23 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
             {
                 "id": "whe_txn_2",
                 "type": "transaction.confirmed",
-                "data": {"ownerId": "acct_wh1", "id": "onchain_2", "transferId": "tf_sweep_1", "currency": "USDC", "amount": "50.5"},
+                "data": {
+                    "ownerId": "acct_wh1",
+                    "id": "onchain_2",
+                    "transferId": "tf_sweep_1",
+                    "currency": "USDC",
+                    "amount": "50.5",
+                },
             },
         )
-        client.post("/api/webhooks/due", content=raw_txn_standalone, headers={"X-Webhook-Signature": sig_txn_s})
-        client.post("/api/webhooks/due", content=raw_txn_linked, headers={"X-Webhook-Signature": sig_txn_l})
+        client.post(
+            "/api/webhooks/due",
+            content=raw_txn_standalone,
+            headers={"X-Webhook-Signature": sig_txn_s},
+        )
+        client.post(
+            "/api/webhooks/due", content=raw_txn_linked, headers={"X-Webhook-Signature": sig_txn_l}
+        )
         assert any(t["due_transfer_id"] == "txn_onchain_1" for t in env.store["transfers"])
         assert not any(t["due_transfer_id"] == "txn_onchain_2" for t in env.store["transfers"])
 
@@ -233,7 +271,9 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
         )
         assert failed_res.status_code == 500
         assert failed_res.json()["detail"]["code"] == "webhook_processing_failed"
-        ev_row = next(e for e in env.store["webhook_events"] if e["provider_event_id"] == "whe_retry_1")
+        ev_row = next(
+            e for e in env.store["webhook_events"] if e["provider_event_id"] == "whe_retry_1"
+        )
         assert ev_row["processed"] is False
         assert "transient db error" in ev_row["processing_error"]
 
@@ -253,3 +293,97 @@ def test_webhook_all_events_out_of_order_and_failure_recovery(env) -> None:
             headers={"X-Webhook-Signature": sig_fail},
         )
         assert dup.status_code == 200 and dup.json() == {"received": True, "duplicate": True}
+
+
+def test_webhook_helpers_and_additional_events(env) -> None:
+    from app.services.webhooks import _is_older_event
+
+    assert _is_older_event(None, "2026-12-04T06:00:00Z") is False
+    assert _is_older_event("2026-12-04T06:00:00Z", None) is False
+    assert _is_older_event("not-a-date", "2026-12-04T06:00:00Z") is False
+    assert _is_older_event("2026-12-04T05:00:00Z", "2026-12-04T06:00:00Z") is True
+    assert _is_older_event("2026-12-04T07:00:00Z", "2026-12-04T06:00:00Z") is False
+
+    env.seed_profile(due_account_id="acct_wh2", kyc_status="not_started", tos_status="pending")
+    with TestClient(app) as client:
+        # bp.kyc.status_changed -> approved
+        raw_kyc, sig_kyc = sign_webhook(
+            env.wh_priv,
+            {
+                "id": "whe_bp_kyc_1",
+                "type": "bp.kyc.status_changed",
+                "data": {"id": "acct_wh2", "kyc": {"status": "passed"}},
+            },
+        )
+        assert (
+            client.post(
+                "/api/webhooks/due",
+                content=raw_kyc,
+                headers={"X-Webhook-Signature": sig_kyc},
+            ).status_code
+            == 200
+        )
+        assert env.store["profiles"][0]["kyc_status"] == "approved"
+
+        # virtual_account.updated -> upserts VA
+        raw_va, sig_va = sign_webhook(
+            env.wh_priv,
+            {
+                "id": "whe_va_1",
+                "type": "virtual_account.updated",
+                "data": {
+                    "ownerId": "acct_wh2",
+                    "id": "va_due_99",
+                    "key": "va_key_99",
+                    "schemaIn": "bank_us",
+                    "currencyIn": "USD",
+                    "railOut": "base-sepolia",
+                    "currencyOut": "USDC",
+                    "isActive": True,
+                    "details": {"routingNumber": "021000021", "accountNumber": "123456"},
+                },
+            },
+        )
+        assert (
+            client.post(
+                "/api/webhooks/due",
+                content=raw_va,
+                headers={"X-Webhook-Signature": sig_va},
+            ).status_code
+            == 200
+        )
+        assert len(env.store["virtual_accounts"]) == 1
+        assert env.store["virtual_accounts"][0]["due_va_key"] == "va_key_99"
+
+        # Unknown event type + unknown ownerId -> gracefully 200 & marked processed=True
+        raw_unk, sig_unk = sign_webhook(
+            env.wh_priv,
+            {
+                "id": "whe_unknown_1",
+                "type": "future.event.v99",
+                "data": {"ownerId": "acct_nonexistent"},
+            },
+        )
+        res_unk = client.post(
+            "/api/webhooks/due",
+            content=raw_unk,
+            headers={"X-Webhook-Signature": sig_unk},
+        )
+        assert res_unk.status_code == 200 and res_unk.json() == {"received": True}
+        ev = next(
+            e for e in env.store["webhook_events"] if e["provider_event_id"] == "whe_unknown_1"
+        )
+        assert ev["processed"] is True
+
+
+def test_webhook_invalid_payload_returns_400(env) -> None:
+    with TestClient(app) as client:
+        for bad_raw in (b"not-json{", b"\xff\xfe", b"[1, 2, 3]"):
+            sig = env.wh_priv.sign(bad_raw).hex()
+            res = client.post(
+                "/api/webhooks/due",
+                content=bad_raw,
+                headers={"X-Webhook-Signature": sig},
+            )
+            assert res.status_code == 400
+            assert res.json()["detail"]["code"] == "invalid_webhook_payload"

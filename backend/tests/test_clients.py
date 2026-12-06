@@ -275,18 +275,35 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
 
     await env.sb_client.insert_one(
         "endorsements",
-        {"user_id": "user-1", "code": "sepa", "status": "requested", "created_at": "2026-12-04T01:00:00Z"},
+        {
+            "user_id": "user-1",
+            "code": "sepa",
+            "status": "requested",
+            "created_at": "2026-12-04T01:00:00Z",
+        },
     )
     await env.sb_client.insert_one(
         "endorsements",
-        {"user_id": "user-1", "code": "ach", "status": "approved", "created_at": "2026-12-04T02:00:00Z"},
+        {
+            "user_id": "user-1",
+            "code": "ach",
+            "status": "approved",
+            "created_at": "2026-12-04T02:00:00Z",
+        },
     )
     await env.sb_client.upsert_one(
         "endorsements",
-        {"user_id": "user-1", "code": "sepa", "status": "approved", "created_at": "2026-12-04T03:00:00Z"},
+        {
+            "user_id": "user-1",
+            "code": "sepa",
+            "status": "approved",
+            "created_at": "2026-12-04T03:00:00Z",
+        },
         on_conflict="user_id,code",
     )
-    assert await env.sb_client.count("endorsements", {"user_id": "user-1", "status": "approved"}) == 2
+    assert (
+        await env.sb_client.count("endorsements", {"user_id": "user-1", "status": "approved"}) == 2
+    )
     one = await env.sb_client.fetch_one("endorsements", {"user_id": "user-1"}, neq={"code": "ach"})
     assert one is not None and one["code"] == "sepa"
 

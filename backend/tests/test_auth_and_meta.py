@@ -83,7 +83,7 @@ def test_meta_and_fx_endpoints(env) -> None:
         user=SimpleNamespace(id="user-1", email="jane@example.com")
     )
 
-    cat_route = respx.get("https://api.sandbox.due.network/v1/account_categories/").mock(
+    cat_route = respx.get("https://api.sandbox.due.network/v1/account_categories").mock(
         return_value=httpx.Response(200, json={"items": [{"code": "logistics"}]})
     )
     countries_route = respx.get("https://api.sandbox.due.network/v1/countries").mock(
@@ -166,3 +166,58 @@ def test_meta_and_fx_endpoints(env) -> None:
         )
         assert q.status_code == 200
         assert fx_quote_route.calls.last.request.content
+
+
+def test_health_and_auth_error_variants(env) -> None:
+    env.fake_db.auth.tokens["http-err-tok"] = httpx.ConnectError("auth down")
+    env.fake_db.auth.tokens["runtime-err-tok"] = RuntimeError("unexpected")
+    env.fake_db.auth.tokens["no-email-tok"] = SimpleNamespace(
+        user=SimpleNamespace(id="user-1", email=None)
+    )
+
+    with TestClient(app) as client:
+        h = client.get("/health")
+        assert h.status_code == 200
+        assert h.json() == {"status": "ok"}
+
+        for tok in ("http-err-tok", "runtime-err-tok"):
+            res = client.get("/api/onboarding/status", headers={"Authorization": f"Bearer {tok}"})
+            assert res.status_code == 401
+            assert res.json()["detail"]["code"] == "invalid_token"
+
+        ok_no_email = client.get(
+            "/api/onboarding/status",
+            headers={"Authorization": "Bearer no-email-tok"},
+        )
+        assert ok_no_email.status_code == 200
+
+
+@respx.mock
+def test_meta_channels_only_available_false_and_fx_amount_out(env) -> None:
+    env.seed_profile(due_account_id="acct_meta_2")
+    env.fake_db.auth.tokens["meta-tok-2"] = SimpleNamespace(
+        user=SimpleNamespace(id="user-1", email="jane@example.com")
+    )
+    channels_route = respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(200, json=[{"id": "ch_all"}])
+    )
+    fx_route = respx.post("https://api.due.network/fx/quote").mock(
+        return_value=httpx.Response(200, json={"amountIn": "92.00"})
+    )
+
+    with TestClient(app) as client:
+        res = client.get(
+            "/api/meta/channels?only_available=false",
+            headers={"Authorization": "Bearer meta-tok-2"},
+        )
+        assert res.status_code == 200
+        req = channels_route.calls.last.request
+        assert req.headers["Due-Account-Id"] == "acct_meta_2"
+        assert dict(req.url.params) == {}
+
+        fx = client.post(
+            "/api/fx/quote",
+            json={"currency_in": "eur", "currency_out": "usd", "amount_out": "100"},
+        )
+        assert fx.status_code == 200
+        assert b'"amountOut":"100"' in fx_route.calls.last.request.content

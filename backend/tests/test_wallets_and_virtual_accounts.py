@@ -92,8 +92,9 @@ def test_wallets_vault_external_balance_and_isolation(env) -> None:
 
         # Invalid address -> 422
         assert (
-            client.post("/api/wallets/external", json={"address": "bad", "network_family": "evm"})
-            .status_code
+            client.post(
+                "/api/wallets/external", json={"address": "bad", "network_family": "evm"}
+            ).status_code
             == 422
         )
 
@@ -119,7 +120,10 @@ def test_wallets_vault_external_balance_and_isolation(env) -> None:
                 "is_primary": False,
             }
         )
-        assert client.get("/api/wallets/w_unlinked/balance").json()["detail"]["code"] == "wallet_not_linked"
+        assert (
+            client.get("/api/wallets/w_unlinked/balance").json()["detail"]["code"]
+            == "wallet_not_linked"
+        )
 
         # Cross-user wallet access -> 404
         env.store["wallets"].append(
@@ -225,7 +229,10 @@ def test_virtual_accounts_endorsement_named_eur_sync_refresh_and_delete(env) -> 
         assert created.status_code == 200
         va_row = created.json()
         assert va_row["status"] == "pending"
-        assert json.loads(va_create_route.calls.last.request.content.decode("utf-8"))["railOut"] == "base-sepolia"
+        assert (
+            json.loads(va_create_route.calls.last.request.content.decode("utf-8"))["railOut"]
+            == "base-sepolia"
+        )
 
         # 3. Idempotent re-creation does NOT call POST /v1/virtual_accounts again
         dup = client.post(

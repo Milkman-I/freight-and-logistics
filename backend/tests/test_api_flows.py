@@ -67,8 +67,9 @@ def _run_end_to_end_flow(client: TestClient, wh_priv) -> None:
         },
     )
     assert (
-        client.post("/api/webhooks/due", content=raw_tos, headers={"X-Webhook-Signature": sig_tos})
-        .status_code
+        client.post(
+            "/api/webhooks/due", content=raw_tos, headers={"X-Webhook-Signature": sig_tos}
+        ).status_code
         == 200
     )
     dup = client.post(
@@ -86,13 +87,15 @@ def _run_end_to_end_flow(client: TestClient, wh_priv) -> None:
         },
     )
     assert (
-        client.post("/api/webhooks/due", content=raw_kyc, headers={"X-Webhook-Signature": sig_kyc})
-        .status_code
+        client.post(
+            "/api/webhooks/due", content=raw_kyc, headers={"X-Webhook-Signature": sig_kyc}
+        ).status_code
         == 200
     )
     assert (
-        client.post("/api/webhooks/due", content=raw_kyc, headers={"X-Webhook-Signature": "00"})
-        .status_code
+        client.post(
+            "/api/webhooks/due", content=raw_kyc, headers={"X-Webhook-Signature": "00"}
+        ).status_code
         == 401
     )
 
@@ -142,8 +145,9 @@ def _run_end_to_end_flow(client: TestClient, wh_priv) -> None:
         },
     )
     assert (
-        client.post("/api/webhooks/due", content=raw_end, headers={"X-Webhook-Signature": sig_end})
-        .status_code
+        client.post(
+            "/api/webhooks/due", content=raw_end, headers={"X-Webhook-Signature": sig_end}
+        ).status_code
         == 200
     )
 
@@ -257,8 +261,9 @@ def _run_end_to_end_flow(client: TestClient, wh_priv) -> None:
         },
     )
     assert (
-        client.post("/api/webhooks/due", content=raw_va, headers={"X-Webhook-Signature": sig_va})
-        .status_code
+        client.post(
+            "/api/webhooks/due", content=raw_va, headers={"X-Webhook-Signature": sig_va}
+        ).status_code
         == 200
     )
     vas = client.get("/api/virtual-accounts").json()["accounts"]
@@ -387,7 +392,12 @@ def _run_end_to_end_flow(client: TestClient, wh_priv) -> None:
     respx.post("https://api.sandbox.due.network/v1/transfers/tf_ext_1/funding_address").mock(
         return_value=httpx.Response(
             200,
-            json={"details": {"address": "0x3333333333333333333333333333333333333333", "schema": "evm"}},
+            json={
+                "details": {
+                    "address": "0x3333333333333333333333333333333333333333",
+                    "schema": "evm",
+                }
+            },
         )
     )
     tx2 = client.post(
