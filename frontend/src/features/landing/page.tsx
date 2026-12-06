@@ -42,9 +42,9 @@ export function Landing({ session }: { session: Session | null }) {
       {/* 2. Full-Viewport Centered Hero Section */}
       <section
         id="top"
-        className="mx-auto flex min-h-[78svh] max-w-7xl flex-col items-center justify-center px-4 pb-8 pt-10 text-center sm:min-h-[calc(100svh-76px)] sm:px-6 sm:pb-10 sm:pt-16"
+        className="mx-auto flex max-w-7xl flex-col items-center justify-center px-4 py-14 text-center sm:min-h-[calc(100svh-76px)] sm:px-6 sm:py-16"
       >
-        <h1 className="mx-auto max-w-6xl text-[clamp(2.15rem,8.2vw,7.4rem)] font-black uppercase leading-[0.93] tracking-[-0.045em] text-[#163300]">
+        <h1 className="mx-auto max-w-6xl text-[clamp(2.25rem,9vw,7.4rem)] font-black uppercase leading-[0.93] tracking-[-0.045em] text-[#163300]">
           GLOBAL PAYMENT
           <br />
           INFRASTRUCTURE.
@@ -52,12 +52,12 @@ export function Landing({ session }: { session: Session | null }) {
           <span className="text-[#5B8A1E]">ONE PLATFORM.</span>
         </h1>
 
-        <p className="mx-auto mt-8 max-w-2xl text-base leading-relaxed text-[#45553B] sm:text-xl">
+        <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#45553B] sm:mt-8 sm:text-xl">
           Open named USD checking and European IBAN accounts for individuals or freight businesses.
           Collect locally on ACH, Wire, and SEPA — settle on Base or pay out worldwide.
         </p>
 
-        <div className="mt-10 flex justify-center">
+        <div className="mt-7 flex justify-center sm:mt-10">
           <button
             type="button"
             onClick={() => goAuth('signup')}
@@ -117,7 +117,7 @@ export function Landing({ session }: { session: Session | null }) {
 
         <div className="mt-12 grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           {/* Left 6-item hairline list */}
-          <div className="divide-y divide-[#E6EAE4] border-y border-[#E6EAE4] lg:col-span-6">
+          <div className="min-w-0 divide-y divide-[#E6EAE4] border-y border-[#E6EAE4] lg:col-span-6">
             {COST_LESS_ITEMS.map((item, idx) => {
               const isActive = idx === activeCostIdx
               return (
@@ -146,7 +146,7 @@ export function Landing({ session }: { session: Session | null }) {
           </div>
 
           {/* Right layered 5-card Lime Voltage collage */}
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:col-span-6">
+          <div className="grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:col-span-6">
             <div className="flex flex-col justify-between rounded-[24px] bg-[#E9F5DF] p-5 text-[#163300] sm:rounded-[28px] sm:p-6">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5B8A1E]">

@@ -6,7 +6,7 @@
 type Props = { size?: 'md' | 'lg'; variant?: 'light' | 'dark' }
 
 export function Logo({ size = 'md', variant = 'dark' }: Props) {
-  const textSize = size === 'lg' ? 'text-3xl' : 'text-2xl'
+  const textSize = size === 'lg' ? 'text-3xl' : 'text-xl sm:text-2xl'
 
   const main = variant === 'light' ? 'text-[#E9F5DF]' : 'text-ink'
   return (

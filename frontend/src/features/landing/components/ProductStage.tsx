@@ -48,8 +48,8 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
 
       <div className="mt-10 grid grid-cols-1 items-center gap-8 lg:mt-16 lg:grid-cols-12 lg:gap-16">
         {/* Left interactive stage list + copy */}
-        <div className="lg:col-span-5">
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5 lg:flex-col lg:items-start lg:gap-1">
+        <div className="min-w-0 lg:col-span-5">
+          <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[#F3F5F0] p-1 lg:flex lg:flex-col lg:items-start lg:gap-1 lg:rounded-none lg:bg-transparent lg:p-0">
             {PRODUCT_STAGES.map((stage) => {
               const isActive = stage.id === activeId
               return (
@@ -57,8 +57,10 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                   key={stage.id}
                   type="button"
                   onClick={() => setActiveId(stage.id)}
-                  className={`text-left text-2xl font-black uppercase leading-[0.94] tracking-[-0.04em] transition-colors sm:text-4xl lg:text-[54px] ${
-                    isActive ? 'text-[#5B8A1E]' : 'text-[#163300]/18 hover:text-[#163300]/45'
+                  className={`rounded-xl py-2.5 text-center text-[11px] font-extrabold uppercase tracking-tight transition-colors lg:rounded-none lg:py-0 lg:text-left lg:text-[54px] lg:font-black lg:leading-[0.94] lg:tracking-[-0.04em] ${
+                    isActive
+                      ? 'bg-[#163300] text-[#9FE870] lg:bg-transparent lg:text-[#5B8A1E]'
+                      : 'text-[#45553B] hover:text-[#163300] lg:bg-transparent lg:text-[#163300]/18 lg:hover:text-[#163300]/45'
                   }`}
                 >
                   {stage.word}
@@ -83,13 +85,13 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
         </div>
 
         {/* Right visual showcase canvas */}
-        <div className="lg:col-span-7">
+        <div className="min-w-0 lg:col-span-7">
           <div
             className={`relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-[28px] p-4 transition-colors duration-300 sm:min-h-[460px] sm:rounded-[40px] sm:p-10 ${stageBg[activeId]}`}
           >
             {activeId === 'collect' && (
               <div className="relative w-full max-w-sm">
-                <div className="rounded-3xl border border-[#E6EAE4] bg-[#FDFDFC]/90 p-5 shadow-[0_14px_34px_rgba(22,51,0,0.07)]">
+                <div className="rounded-3xl border border-[#E6EAE4] bg-[#FDFDFC]/90 p-4 shadow-[0_14px_34px_rgba(22,51,0,0.07)] sm:p-5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <img
@@ -106,7 +108,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                   </div>
                 </div>
 
-                <div className="-mt-3 ml-3 rounded-3xl border border-[#E6EAE4] bg-[#FDFDFC] p-6 shadow-[0_24px_48px_rgba(22,51,0,0.12)] sm:ml-6">
+                <div className="-mt-2.5 ml-0 rounded-3xl border border-[#E6EAE4] bg-[#FDFDFC] p-4 shadow-[0_24px_48px_rgba(22,51,0,0.12)] sm:-mt-3 sm:ml-6 sm:p-6">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <img
@@ -129,7 +131,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#45553B]">
                       IBAN
                     </p>
-                    <p className="mt-1 font-mono text-base font-bold tracking-wider text-[#163300]">
+                    <p className="mt-1 font-mono text-sm font-bold tracking-wider text-[#163300] sm:text-base">
                       DE89 •••• •••• 0130
                     </p>
                   </div>

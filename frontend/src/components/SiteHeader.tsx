@@ -76,14 +76,14 @@ export function SiteHeader({ anchorPrefix = '' }: { anchorPrefix?: string }) {
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="whitespace-nowrap px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:text-[#9FE870] sm:px-4 sm:text-[11px]"
+            className="whitespace-nowrap px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:text-[#9FE870] sm:px-4 sm:py-2 sm:text-[11px]"
           >
             Sign in
           </button>
           <button
             type="button"
             onClick={() => navigate('/signup')}
-            className="whitespace-nowrap rounded-full bg-[#9FE870] px-3 py-2 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#163300] transition-opacity hover:opacity-95 sm:px-4 sm:text-[11px]"
+            className="whitespace-nowrap rounded-full bg-[#9FE870] px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#163300] transition-opacity hover:opacity-95 sm:px-4 sm:py-2 sm:text-[11px]"
           >
             Open account
           </button>
