@@ -59,8 +59,8 @@ class Settings(BaseSettings):
     default_settlement_rail: str = ""
     default_app_fee_bps: int = 0
     default_app_fee_amount: float = 0.0
-    max_transfer_usd: float = 10000.0
-    daily_transfer_limit_usd: float = 25000.0
+    max_transfer_usd: float = 0.0
+    daily_transfer_limit_usd: float = 0.0
     enable_sandbox_tools: bool = False
 
     @property
