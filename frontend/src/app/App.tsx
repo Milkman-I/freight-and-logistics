@@ -13,7 +13,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { PageLoader } from '../components/PageLoader'
 import { clearUserCache } from '../services/cache'
 import { setCachedRailProfile } from '../services/profiles'
@@ -58,7 +58,9 @@ function PublicOnly({ session, children }: { session: Session | null; children: 
       from.startsWith('/') &&
       !from.startsWith('//') &&
       from !== '/login' &&
-      from !== '/signup'
+      from !== '/signup' &&
+      from !== '/forgot-password' &&
+      from !== '/reset-password'
     const target = isSafeInternal ? from : '/app'
     return <Navigate to={target} replace />
   }
@@ -67,6 +69,7 @@ function PublicOnly({ session, children }: { session: Session | null; children: 
 
 function AppRoutes() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(false)
   const [loadedPath, setLoadedPath] = useState<string | null>(null)
@@ -90,16 +93,19 @@ function AppRoutes() {
       })
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, s) => {
+    } = supabase.auth.onAuthStateChange((event, s) => {
       if (!s) {
         setCachedRailProfile(null)
         clearUserCache()
       }
       setSession(s)
       setReady(true)
+      if (event === 'PASSWORD_RECOVERY') {
+        navigate('/reset-password', { replace: true })
+      }
     })
     return () => subscription.unsubscribe()
-  }, [])
+  }, [navigate])
 
   if (!ready) {
     return <PageLoader visible routeKey="boot" />
@@ -132,6 +138,18 @@ function AppRoutes() {
             <AuthPage key="signup" mode="signup" />
           </PublicOnly>
         }
+      />
+      <Route
+        path="/forgot-password"
+        element={
+          <PublicOnly session={session}>
+            <AuthPage key="forgot" mode="forgot" />
+          </PublicOnly>
+        }
+      />
+      <Route
+        path="/reset-password"
+        element={<AuthPage key="reset" mode="reset" session={session} />}
       />
       <Route
         path="/app"

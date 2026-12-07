@@ -5,7 +5,8 @@
  */
 
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import { Link, useNavigate } from 'react-router-dom'
 import emeraldMoonrise from '../../assets/emerald-moonrise.png'
 import { Icon } from '../../components/icons'
@@ -34,16 +35,28 @@ function clearPostSignupFlag(): void {
   }
 }
 
-export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
+export function AuthPage({
+  mode,
+  session,
+}: {
+  mode: 'signin' | 'signup' | 'forgot' | 'reset'
+  session?: Session | null
+}) {
   const isSignup = mode === 'signup'
+  const isForgot = mode === 'forgot'
+  const isReset = mode === 'reset'
+  const isSignin = mode === 'signin'
   const navigate = useNavigate()
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [agreed, setAgreed] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
   const [formLoading, setFormLoading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -59,6 +72,75 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
   async function submitEmail(e: FormEvent) {
     e.preventDefault()
     setNotice(null)
+
+    if (isForgot) {
+      if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+        setNotice({ kind: 'error', message: 'That email doesn’t look right — check and try again.' })
+        return
+      }
+      setFormLoading(true)
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/reset-password`,
+        })
+        if (error) {
+          setNotice({ kind: 'error', message: mapAuthError(error.message) })
+        } else {
+          setNotice({
+            kind: 'success',
+            message: 'Reset link sent! Check your inbox and open the link to set a new password.',
+          })
+        }
+      } catch (err) {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        })
+      } finally {
+        setFormLoading(false)
+      }
+      return
+    }
+
+    if (isReset) {
+      if (!session) {
+        setNotice({
+          kind: 'error',
+          message: 'Your reset link is invalid or has expired. Please request a new password reset link.',
+        })
+        return
+      }
+      if (password.length < 8) {
+        setNotice({ kind: 'error', message: 'Password must be at least 8 characters.' })
+        return
+      }
+      if (password !== confirmPassword) {
+        setNotice({ kind: 'error', message: 'Passwords do not match — check and try again.' })
+        return
+      }
+      setFormLoading(true)
+      try {
+        const { error } = await supabase.auth.updateUser({ password })
+        if (error) {
+          setNotice({ kind: 'error', message: mapAuthError(error.message) })
+        } else {
+          setResetDone(true)
+          setNotice({
+            kind: 'success',
+            message: 'Password updated! Taking you to your dashboard…',
+          })
+          window.setTimeout(() => navigate('/app', { replace: true }), 1400)
+        }
+      } catch (err) {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        })
+      } finally {
+        setFormLoading(false)
+      }
+      return
+    }
 
     if (isSignup) {
       if (!agreed) {
@@ -141,7 +223,13 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
     }
   }
 
-  const ctaLabel = isSignup ? 'Create account' : 'Sign in'
+  const ctaLabel = isSignup
+    ? 'Create account'
+    : isForgot
+      ? 'Send reset link'
+      : isReset
+        ? 'Update password'
+        : 'Sign in'
 
   return (
     <main className="page-enter grid min-h-screen w-full grid-cols-1 bg-[#FDFDFC] text-[#163300] lg:grid-cols-2">
@@ -179,6 +267,12 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
                 <br />
                 <span className="text-[#9FE870]">GLOBAL RAILS.</span>
               </>
+            ) : isForgot || isReset ? (
+              <>
+                ACCOUNT RECOVERY.
+                <br />
+                <span className="text-[#9FE870]">SECURE ACCESS.</span>
+              </>
             ) : (
               <>
                 YOUR TREASURY.
@@ -191,7 +285,9 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           <p className="mt-6 text-base leading-relaxed text-[#C9E3AE]">
             {isSignup
               ? 'Open named USD checking and European IBAN accounts built for global earners and freight teams.'
-              : 'Manage virtual accounts, live FX quotes, custodial vaults, and worldwide payouts from one ledger.'}
+              : isForgot || isReset
+                ? 'Recover your credentials securely and get back to managing your global USD, EUR, and Base accounts.'
+                : 'Manage virtual accounts, live FX quotes, custodial vaults, and worldwide payouts from one ledger.'}
           </p>
 
           <ul className="mt-8 space-y-4 text-sm text-[#E9F5DF]">
@@ -262,19 +358,49 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
         {/* Centered Auth Form */}
         <div className="mx-auto w-full max-w-[440px] py-10">
           <span className="inline-flex rounded-full bg-[#E9F5DF] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#5B8A1E]">
-            {isSignup ? 'Individual KYC & Business KYB' : 'Member Access'}
+            {isSignup
+              ? 'Individual KYC & Business KYB'
+              : isForgot || isReset
+                ? 'Account Recovery'
+                : 'Member Access'}
           </span>
 
           <h1 className="mt-4 text-3xl font-black tracking-[-0.035em] text-[#163300] sm:text-4xl">
-            {isSignup ? 'Open your F&L account' : 'Welcome back'}
+            {isSignup
+              ? 'Open your F&L account'
+              : isForgot
+                ? 'Reset your password'
+                : isReset
+                  ? 'Set a new password'
+                  : 'Welcome back'}
           </h1>
           <p className="mt-2 text-sm text-[#45553B]">
             {isSignup
               ? 'Set up credentials for individual verification or freight business treasury.'
-              : 'Sign in to manage virtual accounts, wallets, and global payouts.'}
+              : isForgot
+                ? 'Enter the email linked to your F&L account and we’ll send you a secure reset link.'
+                : isReset
+                  ? 'Choose a strong new password (at least 8 characters) to secure your account.'
+                  : 'Sign in to manage virtual accounts, wallets, and global payouts.'}
           </p>
 
           <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
+
+          {isReset && !session && !resetDone && (
+            <div className="mt-5 rounded-2xl border border-[#E6EAE4] bg-[#F3F5F0] p-4 text-xs text-[#45553B]">
+              <p className="font-semibold text-[#163300]">No active recovery session detected.</p>
+              <p className="mt-1">
+                Open this page from the link in your reset email, or{' '}
+                <Link
+                  to="/forgot-password"
+                  className="font-bold text-[#5B8A1E] underline underline-offset-2 hover:text-[#163300]"
+                >
+                  Request a new reset link
+                </Link>
+                .
+              </p>
+            </div>
+          )}
 
           <form onSubmit={submitEmail} className="mt-7 space-y-4" noValidate>
             {isSignup && (
@@ -296,50 +422,77 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
               </div>
             )}
 
-            <AuthInput
-              label="Work or personal email"
-              placeholder="you@company.com"
-              type="email"
-              value={email}
-              onChange={setEmail}
-              autoComplete="email"
-            />
-
-            <div>
+            {!isReset && (
               <AuthInput
-                label={isSignup ? 'Create password' : 'Password'}
-                placeholder={isSignup ? '8+ characters' : 'Your password'}
-                type="password"
-                value={password}
-                onChange={setPassword}
-                autoComplete={isSignup ? 'new-password' : 'current-password'}
-                onToggleVisibility={() => setShowPassword((s) => !s)}
-                reveal={showPassword}
+                label="Work or personal email"
+                placeholder="you@company.com"
+                type="email"
+                value={email}
+                onChange={setEmail}
+                autoComplete="email"
               />
-              {isSignup && password.length > 0 && (
-                <div className="mt-2 flex items-center gap-2">
-                  <div className="flex flex-1 gap-1.5">
-                    {[1, 2, 3].map((lvl) => (
-                      <span
-                        key={lvl}
-                        className={`h-1.5 flex-1 rounded-full transition-colors ${
-                          pwScore >= lvl
-                            ? pwScore === 1
-                              ? 'bg-[#F5A623]'
-                              : pwScore === 2
-                                ? 'bg-[#5B8A1E]'
-                                : 'bg-[#163300]'
-                            : 'bg-[#E6EAE4]'
-                        }`}
-                      />
-                    ))}
+            )}
+
+            {!isForgot && (
+              <div>
+                <AuthInput
+                  label={isReset ? 'New password' : isSignup ? 'Create password' : 'Password'}
+                  labelRight={
+                    isSignin ? (
+                      <Link
+                        to="/forgot-password"
+                        className="text-xs font-bold text-[#5B8A1E] underline-offset-4 hover:text-[#163300] hover:underline"
+                      >
+                        Forgot password?
+                      </Link>
+                    ) : undefined
+                  }
+                  placeholder={isSignup || isReset ? '8+ characters' : 'Your password'}
+                  type="password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete={isSignup || isReset ? 'new-password' : 'current-password'}
+                  onToggleVisibility={() => setShowPassword((s) => !s)}
+                  reveal={showPassword}
+                />
+                {(isSignup || isReset) && password.length > 0 && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="flex flex-1 gap-1.5">
+                      {[1, 2, 3].map((lvl) => (
+                        <span
+                          key={lvl}
+                          className={`h-1.5 flex-1 rounded-full transition-colors ${
+                            pwScore >= lvl
+                              ? pwScore === 1
+                                ? 'bg-[#F5A623]'
+                                : pwScore === 2
+                                  ? 'bg-[#5B8A1E]'
+                                  : 'bg-[#163300]'
+                              : 'bg-[#E6EAE4]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#45553B]">
+                      {pwScore === 1 ? 'At least 8 chars' : pwScore === 2 ? 'Good' : 'Strong'}
+                    </span>
                   </div>
-                  <span className="text-[11px] font-semibold text-[#45553B]">
-                    {pwScore === 1 ? 'At least 8 chars' : pwScore === 2 ? 'Good' : 'Strong'}
-                  </span>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
+
+            {isReset && (
+              <AuthInput
+                label="Confirm new password"
+                placeholder="Re-enter your new password"
+                type="password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                autoComplete="new-password"
+                onToggleVisibility={() => setShowConfirmPassword((s) => !s)}
+                reveal={showConfirmPassword}
+              />
+            )}
 
             {isSignup && (
               <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-[13px] text-[#45553B]">
@@ -390,7 +543,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
 
             <button
               type="submit"
-              disabled={formLoading}
+              disabled={formLoading || (isReset && (resetDone || !session))}
               className="!mt-6 h-12 w-full rounded-full bg-[#163300] text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5 disabled:opacity-50"
             >
               {formLoading ? 'Working…' : ctaLabel}
@@ -398,12 +551,18 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
           </form>
 
           <div className="mt-6 flex items-center justify-between text-xs text-[#45553B]">
-            <span>{isSignup ? 'Already have an account?' : 'New to Freight & Logistics?'}</span>
+            <span>
+              {isForgot || isReset
+                ? 'Remembered your password?'
+                : isSignup
+                  ? 'Already have an account?'
+                  : 'New to Freight & Logistics?'}
+            </span>
             <Link
-              to={isSignup ? '/login' : '/signup'}
+              to={isForgot || isReset ? '/login' : isSignup ? '/login' : '/signup'}
               className="font-bold text-[#163300] underline underline-offset-4 hover:text-[#5B8A1E]"
             >
-              {isSignup ? 'Sign in' : 'Open an account'}
+              {isForgot || isReset ? 'Back to sign in' : isSignup ? 'Sign in' : 'Open an account'}
             </Link>
           </div>
 
@@ -432,6 +591,7 @@ export function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
 
 function AuthInput({
   label,
+  labelRight,
   placeholder,
   value,
   onChange,
@@ -441,6 +601,7 @@ function AuthInput({
   reveal,
 }: {
   label: string
+  labelRight?: ReactNode
   placeholder: string
   value: string
   onChange: (v: string) => void
@@ -453,7 +614,10 @@ function AuthInput({
   const shown = isPassword && reveal ? 'text' : type
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-bold text-[#163300]">{label}</span>
+      <span className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="text-xs font-bold text-[#163300]">{label}</span>
+        {labelRight}
+      </span>
       <span className="relative block">
         <input
           value={value}
