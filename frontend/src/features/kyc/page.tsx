@@ -563,31 +563,32 @@ export function KycPage({ session }: { session: Session }) {
                 )}
 
                 {verified && (
-                  <>
-                    <WalletsSection
-                      wallets={wallets}
-                      busyAction={busyAction}
-                      onProvisionVault={() => void handleProvisionVault()}
-                      onLinkExternal={handleLinkExternal}
-                    />
-                    <BankAccountsSection
-                      wallets={wallets}
-                      selectedWalletId={selectedWalletId}
-                      onSelectWallet={setSelectedWalletId}
-                      accounts={accounts}
-                      availableRails={availableRails}
-                      endorsements={endorsements}
-                      tasks={tasks}
-                      busyAction={busyAction}
-                      notice={notice}
-                      onDismissNotice={() => setNotice(null)}
-                      onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
-                      onResumeTask={(task) => void handleOpenTask(task)}
-                    />
-                  </>
+                  <WalletsSection
+                    wallets={wallets}
+                    busyAction={busyAction}
+                    onProvisionVault={() => void handleProvisionVault()}
+                    onLinkExternal={handleLinkExternal}
+                  />
                 )}
 
                 <FxQuotesSection verified={verified} />
+
+                {verified && (
+                  <BankAccountsSection
+                    wallets={wallets}
+                    selectedWalletId={selectedWalletId}
+                    onSelectWallet={setSelectedWalletId}
+                    accounts={accounts}
+                    availableRails={availableRails}
+                    endorsements={endorsements}
+                    tasks={tasks}
+                    busyAction={busyAction}
+                    notice={notice}
+                    onDismissNotice={() => setNotice(null)}
+                    onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
+                    onResumeTask={(task) => void handleOpenTask(task)}
+                  />
+                )}
               </>
             )}
           </div>
