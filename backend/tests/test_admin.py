@@ -76,7 +76,7 @@ def test_admin_list_users_and_update_fees(env) -> None:
         assert bob["effective_app_fee_amount"] == 1.25
 
         jane = next(u for u in body["users"] if u["id"] == "user-1")
-        assert jane["app_fee_bps"] is None
+        assert jane["app_fee_bps"] == 250
         assert jane["effective_app_fee_bps"] == 250
 
         # Search filter
@@ -94,14 +94,14 @@ def test_admin_list_users_and_update_fees(env) -> None:
         assert upd.json()["user"]["effective_app_fee_bps"] == 50
         assert upd.json()["user"]["effective_app_fee_amount"] == 0.5
 
-        # Reset app_fee_bps back to null (global default), leave app_fee_amount untouched
+        # Reset app_fee_bps back to global default (250), leave app_fee_amount untouched
         reset = client.patch(
             "/api/admin/users/user-1/fees",
             json={"app_fee_bps": None},
             headers=headers,
         )
         assert reset.status_code == 200
-        assert reset.json()["user"]["app_fee_bps"] is None
+        assert reset.json()["user"]["app_fee_bps"] == 250
         assert reset.json()["user"]["effective_app_fee_bps"] == 250
         assert reset.json()["user"]["app_fee_amount"] == 0.5
 

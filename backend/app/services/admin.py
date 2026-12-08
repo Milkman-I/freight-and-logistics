@@ -14,6 +14,8 @@ _PROFILE_COLUMNS = (
 def _format_user_fee_row(row: dict[str, Any], settings: Settings) -> dict[str, Any]:
     bps_raw = row.get("app_fee_bps")
     amt_raw = row.get("app_fee_amount")
+    effective_bps = int(bps_raw) if bps_raw is not None else settings.default_app_fee_bps
+    effective_amt = float(amt_raw) if amt_raw is not None else settings.default_app_fee_amount
     return {
         "id": row.get("id"),
         "email": row.get("email", ""),
@@ -23,14 +25,10 @@ def _format_user_fee_row(row: dict[str, Any], settings: Settings) -> dict[str, A
         "due_account_id": row.get("due_account_id"),
         "kyc_status": row.get("kyc_status"),
         "status": row.get("status"),
-        "app_fee_bps": int(bps_raw) if bps_raw is not None else None,
-        "app_fee_amount": float(amt_raw) if amt_raw is not None else None,
-        "effective_app_fee_bps": (
-            int(bps_raw) if bps_raw is not None else settings.default_app_fee_bps
-        ),
-        "effective_app_fee_amount": (
-            float(amt_raw) if amt_raw is not None else settings.default_app_fee_amount
-        ),
+        "app_fee_bps": effective_bps,
+        "app_fee_amount": effective_amt,
+        "effective_app_fee_bps": effective_bps,
+        "effective_app_fee_amount": effective_amt,
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
@@ -84,9 +82,17 @@ async def update_user_fees(
 
     updates: dict[str, Any] = {}
     if "app_fee_bps" in payload.model_fields_set:
-        updates["app_fee_bps"] = payload.app_fee_bps
+        updates["app_fee_bps"] = (
+            payload.app_fee_bps
+            if payload.app_fee_bps is not None
+            else settings.default_app_fee_bps
+        )
     if "app_fee_amount" in payload.model_fields_set:
-        updates["app_fee_amount"] = payload.app_fee_amount
+        updates["app_fee_amount"] = (
+            payload.app_fee_amount
+            if payload.app_fee_amount is not None
+            else settings.default_app_fee_amount
+        )
 
     if not updates:
         raise DueAPIError(
