@@ -3,9 +3,17 @@
    ============================================================ */
 
 import { useState } from 'react'
-import { CurrencyIcon, SectionCard, Select, StatusPill } from '../../../components/ui'
+import {
+  CurrencyIcon,
+  type Notice,
+  NoticeBanner,
+  SectionCard,
+  Select,
+  StatusPill,
+} from '../../../components/ui'
 import type {
   AvailableBankChannel,
+  ComplianceTask,
   EndorsementSummary,
   VirtualAccountRow,
   WalletRow,
@@ -20,8 +28,12 @@ export function BankAccountsSection({
   accounts,
   availableRails,
   endorsements,
+  tasks,
   busyAction,
+  notice,
+  onDismissNotice,
   onOpenBankAccount,
+  onResumeTask,
 }: {
   wallets: WalletRow[]
   selectedWalletId: string
@@ -29,8 +41,12 @@ export function BankAccountsSection({
   accounts: VirtualAccountRow[]
   availableRails: AvailableBankChannel[]
   endorsements: EndorsementSummary[]
+  tasks: ComplianceTask[]
   busyAction: string | null
+  notice?: Notice | null
+  onDismissNotice?: () => void
   onOpenBankAccount: (rail: AvailableBankChannel) => void
+  onResumeTask: (task: ComplianceTask) => void
 }) {
   const [search, setSearch] = useState('')
 
@@ -110,6 +126,9 @@ export function BankAccountsSection({
       )}
 
       <div className="mt-6 border-t border-line pt-5">
+        {notice && (
+          <NoticeBanner notice={notice} onDismiss={onDismissNotice} className="mb-4" />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             {opened.length > 0 ? 'Add another account' : 'Available currencies'}
@@ -145,13 +164,22 @@ export function BankAccountsSection({
                   (e) =>
                     rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
                 )
+                const openTask = tasks.find(
+                  (t) =>
+                    t.preset_code &&
+                    rail.endorsements_required.includes(t.preset_code) &&
+                    t.status !== 'approved' &&
+                    t.status !== 'completed',
+                )
                 const isApproved =
                   rail.endorsements_required.length === 0 ||
                   rail.endorsements_required.every((code) =>
                     endorsements.some((e) => e.code === code && e.status === 'approved'),
                   )
                 const rowKey = `${rail.schema_in}-${rail.currency_in}`
-                const isBusy = busyAction === `rail-${rowKey}`
+                const isBusy =
+                  busyAction === `rail-${rowKey}` ||
+                  (openTask ? busyAction === `task-${openTask.submission_id}` : false)
                 return (
                   <div
                     key={rowKey}
@@ -165,12 +193,25 @@ export function BankAccountsSection({
                         </p>
                         <p className="truncate text-xs text-muted">
                           {meta.railLabel} → {rail.currency_out}
-                          {!isApproved && !isPendingReview ? ' · Extra verification' : ''}
+                          {openTask
+                            ? ' · Action required'
+                            : !isApproved && !isPendingReview
+                              ? ' · Extra verification'
+                              : ''}
                         </p>
                       </div>
                     </div>
 
-                    {isPendingReview ? (
+                    {openTask ? (
+                      <button
+                        type="button"
+                        onClick={() => onResumeTask(openTask)}
+                        disabled={busyAction !== null}
+                        className="shrink-0 rounded-full border border-[#163300] bg-[#163300] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        {isBusy ? 'Opening…' : 'Continue →'}
+                      </button>
+                    ) : isPendingReview ? (
                       <StatusPill tone="warn">In review</StatusPill>
                     ) : (
                       <button

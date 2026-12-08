@@ -577,8 +577,12 @@ export function KycPage({ session }: { session: Session }) {
                       accounts={accounts}
                       availableRails={availableRails}
                       endorsements={endorsements}
+                      tasks={tasks}
                       busyAction={busyAction}
+                      notice={notice}
+                      onDismissNotice={() => setNotice(null)}
                       onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
+                      onResumeTask={(task) => void handleOpenTask(task)}
                     />
                   </>
                 )}
