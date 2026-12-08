@@ -248,3 +248,53 @@ def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
         )
         assert rec.status_code == 200
         assert rec.json()["due_va_id"] == "va_rec_409"
+
+
+@respx.mock
+def test_business_usd_fallback_requests_business_endorsement(env) -> None:
+    env.set_user("user-1", "biz@example.com")
+    env.seed_profile(
+        due_account_id="acct_biz_1",
+        account_type="business",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    env.store["wallets"].append(
+        {
+            "id": "w_biz_1",
+            "user_id": "user-1",
+            "kind": "due_vault",
+            "due_wallet_id": "wlt_biz_1",
+            "due_vault_key_id": "key_biz_1",
+            "address": "0x1111111111111111111111111111111111111111",
+        }
+    )
+
+    def channels_side_effect(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("onlyAvailable") == "true":
+            return httpx.Response(200, json=[])
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "type": "static_deposit",
+                    "accountType": "business",
+                    "currencyCode": "USD",
+                    "railSettings": {"schemas": ["bank_us"]},
+                    "endorsementsRequired": ["usd_pr_bank_v1"],
+                }
+            ],
+        )
+
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(side_effect=channels_side_effect)
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/virtual-accounts",
+            json={"wallet_id": "w_biz_1", "schema_in": "bank_us", "currency_in": "USD"},
+        )
+        assert res.status_code == 400
+        assert res.json()["detail"]["code"] == "endorsement_required"
+        assert res.json()["detail"]["fields"] == {
+            "missing_endorsements": ["usd_pr_bank_business_v1"]
+        }

@@ -145,6 +145,11 @@ export function BankAccountsSection({
                   (e) =>
                     rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
                 )
+                const isApproved =
+                  rail.endorsements_required.length === 0 ||
+                  rail.endorsements_required.every((code) =>
+                    endorsements.some((e) => e.code === code && e.status === 'approved'),
+                  )
                 const rowKey = `${rail.schema_in}-${rail.currency_in}`
                 const isBusy = busyAction === `rail-${rowKey}`
                 return (
@@ -160,6 +165,7 @@ export function BankAccountsSection({
                         </p>
                         <p className="truncate text-xs text-muted">
                           {meta.railLabel} → {rail.currency_out}
+                          {!isApproved && !isPendingReview ? ' · Extra verification' : ''}
                         </p>
                       </div>
                     </div>

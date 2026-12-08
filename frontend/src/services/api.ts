@@ -283,8 +283,10 @@ export async function getWalletBalance(walletId: string): Promise<unknown> {
 
 // ---------- Virtual Accounts ----------
 
-export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]> {
-  const res = await apiRequest<unknown>('/api/meta/channels?only_available=true')
+export async function getAvailableBankChannels(
+  accountType?: string | null,
+): Promise<AvailableBankChannel[]> {
+  const res = await apiRequest<unknown>('/api/meta/channels?only_available=false')
   const rawList = extractList(res, 'channels', 'items')
 
   const availableCryptoCurrencies = new Set<string>()
@@ -307,6 +309,8 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
     if (!raw || typeof raw !== 'object') continue
     const ch = raw as Record<string, unknown>
     if (ch.type !== 'static_deposit') continue
+    const chAccountType = ch.accountType ? String(ch.accountType) : null
+    if (accountType && chAccountType && chAccountType !== accountType) continue
 
     const currencyIn = String(ch.currencyCode || '').toUpperCase()
     const rail = String(ch.rail || '')
@@ -318,7 +322,14 @@ export async function getAvailableBankChannels(): Promise<AvailableBankChannel[]
     if (!currencyIn || bankSchemas.length === 0) continue
 
     const endorsements = Array.isArray(ch.endorsementsRequired)
-      ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
+      ? (ch.endorsementsRequired as unknown[])
+          .map((x) => String(x))
+          .filter(Boolean)
+          .map((code) =>
+            currencyIn === 'USD' && accountType === 'business' && code === 'usd_pr_bank_v1'
+              ? 'usd_pr_bank_business_v1'
+              : code,
+          )
       : []
 
     const currencyOut =

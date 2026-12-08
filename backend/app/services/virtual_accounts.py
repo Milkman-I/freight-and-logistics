@@ -105,26 +105,66 @@ async def list_virtual_accounts(
     )
 
 
-async def _assert_channel_available(
-    due_account_id: str,
+def _extract_matching_channels(
+    channels_raw: Any,
     schema_in: str,
     currency_in: str,
-    due: DueClient,
-) -> set[str]:
-    """Ensure the requested static_deposit channel is enabled and return required endorsements."""
-    channels_raw = await due.get(
-        "/v1/channels",
-        params={"onlyAvailable": "true"},
-        account_id=due_account_id,
-    )
+    account_type: str | None,
+) -> list[dict[str, Any]]:
     channels = extract_items(channels_raw, key="channels")
-    matching = [
+    return [
         channel
         for channel in channels
         if channel.get("type") == "static_deposit"
         and str(channel.get("currencyCode", "")).upper() == currency_in
         and schema_in in (channel.get("railSettings") or {}).get("schemas", [])
+        and (
+            not account_type
+            or not channel.get("accountType")
+            or channel.get("accountType") == account_type
+        )
     ]
+
+
+def _normalize_required_endorsements(
+    matching: list[dict[str, Any]],
+    *,
+    currency_in: str,
+    account_type: str | None,
+) -> set[str]:
+    codes = {
+        str(code) for channel in matching for code in (channel.get("endorsementsRequired") or [])
+    }
+    if currency_in == "USD" and account_type == "business":
+        if "usd_pr_bank_v1" in codes:
+            codes.discard("usd_pr_bank_v1")
+            codes.add("usd_pr_bank_business_v1")
+        elif not codes:
+            codes.add("usd_pr_bank_business_v1")
+    return codes
+
+
+async def _assert_channel_available(
+    due_account_id: str,
+    schema_in: str,
+    currency_in: str,
+    due: DueClient,
+    *,
+    account_type: str | None = None,
+) -> set[str]:
+    """Ensure the requested static_deposit channel exists and return required endorsements."""
+    avail_raw = await due.get(
+        "/v1/channels",
+        params={"onlyAvailable": "true"},
+        account_id=due_account_id,
+    )
+    matching = _extract_matching_channels(avail_raw, schema_in, currency_in, account_type)
+    if not matching:
+        # Fallback to full channel catalog so endorsement-gated rails (e.g. USD) trigger
+        # endorsement_required instead of failing as unavailable before endorsement approval.
+        all_raw = await due.get("/v1/channels", account_id=due_account_id)
+        matching = _extract_matching_channels(all_raw, schema_in, currency_in, account_type)
+
     if not matching:
         raise DueAPIError(
             400,
@@ -133,22 +173,32 @@ async def _assert_channel_available(
             "for your account country.",
         )
 
-    return {
-        str(code) for channel in matching for code in (channel.get("endorsementsRequired") or [])
-    }
+    return _normalize_required_endorsements(
+        matching,
+        currency_in=currency_in,
+        account_type=account_type,
+    )
 
 
-async def _assert_endorsements_approved(user_id: str, required_codes: set[str]) -> None:
+async def _assert_endorsements_approved(
+    user_id: str,
+    required_codes: set[str],
+) -> None:
     """Verify all required endorsements are approved for the user."""
     if not required_codes:
         return
+    lookup_codes = set(required_codes)
+    if "usd_pr_bank_business_v1" in lookup_codes:
+        lookup_codes.add("usd_pr_bank_v1")
     endorsement_rows = await get_supabase_client().fetch_many(
         "endorsements",
         {"user_id": user_id},
         columns="code,status",
-        in_filters={"code": list(required_codes)},
+        in_filters={"code": list(lookup_codes)},
     )
     approved = {row["code"] for row in endorsement_rows if row.get("status") == "approved"}
+    if "usd_pr_bank_business_v1" in required_codes and "usd_pr_bank_v1" in approved:
+        approved.add("usd_pr_bank_business_v1")
     missing = sorted(required_codes - approved)
     if missing:
         raise DueAPIError(
@@ -204,7 +254,8 @@ async def create_virtual_account(
     due = due or get_due_client()
     settings = settings or get_settings()
     supabase = get_supabase_client()
-    _, due_account_id = await require_verified_user(user)
+    profile, due_account_id = await require_verified_user(user)
+    account_type = profile.get("account_type")
     wallet = await get_owned_wallet(user.id, payload.wallet_id)
     due_wallet_id = wallet.get("due_wallet_id")
     if not due_wallet_id:
@@ -236,6 +287,7 @@ async def create_virtual_account(
         payload.schema_in,
         currency_in,
         due,
+        account_type=account_type,
     )
     await _assert_endorsements_approved(user.id, required_codes)
 

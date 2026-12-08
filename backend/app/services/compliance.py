@@ -213,7 +213,15 @@ async def request_endorsement(
             403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
         )
 
-    res = await due.post(f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={})
+    try:
+        res = await due.post(f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={})
+    except DueAPIError as exc:
+        raise DueAPIError(
+            exc.status_code,
+            exc.code,
+            f"{exc.message} (Account: {due_account_id}, Endorsement: {code})",
+            fields={**(exc.fields or {}), "due_account_id": due_account_id, "endorsement": code},
+        ) from exc
     endorsement_status = str(res.get("status") or "requested")
     await supabase.upsert_one(
         "endorsements",

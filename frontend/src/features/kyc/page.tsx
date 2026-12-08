@@ -143,7 +143,7 @@ export function KycPage({ session }: { session: Session }) {
           ? await Promise.all([
               listWallets(sync),
               listVirtualAccounts(sync),
-              getAvailableBankChannels().catch(() => []),
+              getAvailableBankChannels(st.account_type ?? p?.account_type).catch(() => []),
             ])
           : [[], [], []]
 
