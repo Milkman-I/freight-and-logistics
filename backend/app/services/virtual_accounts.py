@@ -125,24 +125,6 @@ def _extract_matching_channels(
     ]
 
 
-def _normalize_required_endorsements(
-    matching: list[dict[str, Any]],
-    *,
-    currency_in: str,
-    account_type: str | None,
-) -> set[str]:
-    codes = {
-        str(code) for channel in matching for code in (channel.get("endorsementsRequired") or [])
-    }
-    if currency_in == "USD" and account_type == "business":
-        if "usd_pr_bank_v1" in codes:
-            codes.discard("usd_pr_bank_v1")
-            codes.add("usd_pr_bank_business_v1")
-        elif not codes:
-            codes.add("usd_pr_bank_business_v1")
-    return codes
-
-
 async def _assert_channel_available(
     due_account_id: str,
     schema_in: str,
@@ -159,7 +141,7 @@ async def _assert_channel_available(
     )
     matching = _extract_matching_channels(avail_raw, schema_in, currency_in, account_type)
     if not matching:
-        # Fallback to full channel catalog so endorsement-gated rails (e.g. USD) trigger
+        # Fallback to full channel catalog so endorsement-gated rails trigger
         # endorsement_required instead of failing as unavailable before endorsement approval.
         all_raw = await due.get("/v1/channels", account_id=due_account_id)
         matching = _extract_matching_channels(all_raw, schema_in, currency_in, account_type)
@@ -172,11 +154,9 @@ async def _assert_channel_available(
             "for your account country.",
         )
 
-    return _normalize_required_endorsements(
-        matching,
-        currency_in=currency_in,
-        account_type=account_type,
-    )
+    return {
+        str(code) for channel in matching for code in (channel.get("endorsementsRequired") or [])
+    }
 
 
 async def _assert_endorsements_approved(
@@ -186,18 +166,13 @@ async def _assert_endorsements_approved(
     """Verify all required endorsements are approved for the user."""
     if not required_codes:
         return
-    lookup_codes = set(required_codes)
-    if "usd_pr_bank_business_v1" in lookup_codes:
-        lookup_codes.add("usd_pr_bank_v1")
     endorsement_rows = await get_supabase_client().fetch_many(
         "endorsements",
         {"user_id": user_id},
         columns="code,status",
-        in_filters={"code": list(lookup_codes)},
+        in_filters={"code": list(required_codes)},
     )
     approved = {row["code"] for row in endorsement_rows if row.get("status") == "approved"}
-    if "usd_pr_bank_business_v1" in required_codes and "usd_pr_bank_v1" in approved:
-        approved.add("usd_pr_bank_business_v1")
     missing = sorted(required_codes - approved)
     if missing:
         raise DueAPIError(

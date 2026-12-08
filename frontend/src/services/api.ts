@@ -324,14 +324,7 @@ export async function getAvailableBankChannels(
     if (!currencyIn || bankSchemas.length === 0) continue
 
     const endorsements = Array.isArray(ch.endorsementsRequired)
-      ? (ch.endorsementsRequired as unknown[])
-          .map((x) => String(x))
-          .filter(Boolean)
-          .map((code) =>
-            currencyIn === 'USD' && accountType === 'business' && code === 'usd_pr_bank_v1'
-              ? 'usd_pr_bank_business_v1'
-              : code,
-          )
+      ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
       : []
 
     const currencyOut =

@@ -251,7 +251,7 @@ def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
 
 
 @respx.mock
-def test_business_usd_fallback_requests_business_endorsement(env) -> None:
+def test_fallback_to_full_channels_returns_missing_endorsement(env) -> None:
     env.set_user("user-1", "biz@example.com")
     env.seed_profile(
         due_account_id="acct_biz_1",
@@ -296,5 +296,5 @@ def test_business_usd_fallback_requests_business_endorsement(env) -> None:
         assert res.status_code == 400
         assert res.json()["detail"]["code"] == "endorsement_required"
         assert res.json()["detail"]["fields"] == {
-            "missing_endorsements": ["usd_pr_bank_business_v1"]
+            "missing_endorsements": ["usd_pr_bank_v1"]
         }
