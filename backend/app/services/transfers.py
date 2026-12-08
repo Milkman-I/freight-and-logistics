@@ -16,6 +16,7 @@ from app.schemas.transfers import (
     QuoteSideInput,
     TransferQuoteRequest,
 )
+from app.services.fees import resolve_user_app_fee
 from app.services.wallets import get_owned_wallet
 
 _STABLECOIN_CURRENCIES = {"USDC", "EURC", "USDT", "BRLA"}
@@ -90,18 +91,27 @@ def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
     return data
 
 
-def _build_quote_body(payload: TransferQuoteRequest, settings: Settings) -> dict[str, Any]:
+def _build_quote_body(
+    payload: TransferQuoteRequest,
+    settings: Settings,
+    *,
+    fee_bps: int | None = None,
+    fee_amount: float | None = None,
+) -> dict[str, Any]:
     src = _build_quote_side(payload.source)
     dst = _build_quote_side(payload.destination)
 
+    eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
+    eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
+
     # Inject configurable platform fees on the destination leg when receiving exact or payout
-    if settings.default_app_fee_bps != 0 or settings.default_app_fee_amount != 0:
+    if eff_bps != 0 or eff_amt != 0:
         dst_amt = Decimal(payload.destination.amount or "0")
         target = dst if dst_amt > 0 or src["currency"] in _STABLECOIN_CURRENCIES else src
-        if settings.default_app_fee_bps != 0:
-            target["applicationFeeBps"] = settings.default_app_fee_bps
-        if settings.default_app_fee_amount != 0:
-            target["applicationFeeAmount"] = str(settings.default_app_fee_amount)
+        if eff_bps != 0:
+            target["applicationFeeBps"] = eff_bps
+        if eff_amt != 0:
+            target["applicationFeeAmount"] = str(eff_amt)
 
     return {"source": src, "destination": dst}
 
@@ -117,7 +127,8 @@ async def estimate_transfer(
     due = due or get_due_client()
     settings = settings or get_settings()
     _, due_account_id = await require_due_account(user)
-    body = _build_quote_body(payload, settings)
+    fee_bps, fee_amount = await resolve_user_app_fee(user.id, settings)
+    body = _build_quote_body(payload, settings, fee_bps=fee_bps, fee_amount=fee_amount)
     return await due.post("/v1/transfers/estimate", account_id=due_account_id, json_body=body)
 
 
@@ -132,7 +143,8 @@ async def quote_transfer(
     due = due or get_due_client()
     settings = settings or get_settings()
     _, due_account_id = await require_verified_user(user)
-    body = _build_quote_body(payload, settings)
+    fee_bps, fee_amount = await resolve_user_app_fee(user.id, settings)
+    body = _build_quote_body(payload, settings, fee_bps=fee_bps, fee_amount=fee_amount)
     return await due.post("/v1/transfers/quote", account_id=due_account_id, json_body=body)
 
 

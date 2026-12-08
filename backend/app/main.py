@@ -9,6 +9,7 @@ from app.clients.supabase import close_supabase_client
 from app.config import get_settings
 from app.core.errors import DueAPIError, due_api_error_handler
 from app.routers import (
+    admin,
     compliance,
     health,
     meta,
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(transfers.router)
     app.include_router(webhooks.router)
     app.include_router(sandbox.router)
+    app.include_router(admin.router)
     return app
 
 

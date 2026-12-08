@@ -6,6 +6,7 @@ from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
+from app.services.fees import resolve_user_app_fee
 from app.services.wallets import get_owned_wallet
 
 
@@ -167,8 +168,12 @@ def _build_va_payload(
     currency_in: str,
     currency_out: str,
     settings: Settings,
+    fee_bps: int | None = None,
+    fee_amount: float | None = None,
 ) -> dict[str, Any]:
     reference = payload.reference or f"fl-{user_id[:8]}-{currency_in.lower()}-{rail_out}"
+    eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
+    eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
     body: dict[str, Any] = {
         "destination": due_wallet_id,
         "schemaIn": payload.schema_in,
@@ -177,10 +182,10 @@ def _build_va_payload(
         "currencyOut": currency_out,
         "reference": reference,
     }
-    if settings.default_app_fee_bps != 0:
-        body["applicationFeeBps"] = settings.default_app_fee_bps
-    if settings.default_app_fee_amount != 0:
-        body["applicationFeeAmount"] = str(settings.default_app_fee_amount)
+    if eff_bps != 0:
+        body["applicationFeeBps"] = eff_bps
+    if eff_amt != 0:
+        body["applicationFeeAmount"] = str(eff_amt)
     if payload.destination_purpose_code:
         body["destinationPurposeCode"] = payload.destination_purpose_code
     if payload.destination_memo:
@@ -234,6 +239,7 @@ async def create_virtual_account(
     )
     await _assert_endorsements_approved(user.id, required_codes)
 
+    fee_bps, fee_amount = await resolve_user_app_fee(user.id, settings)
     body = _build_va_payload(
         user.id,
         due_wallet_id,
@@ -242,6 +248,8 @@ async def create_virtual_account(
         currency_in=currency_in,
         currency_out=currency_out,
         settings=settings,
+        fee_bps=fee_bps,
+        fee_amount=fee_amount,
     )
     try:
         virtual_account = await due.post(

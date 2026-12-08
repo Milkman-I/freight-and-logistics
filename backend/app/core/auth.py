@@ -1,12 +1,14 @@
+import hmac
 from typing import Annotated, Any
 
 import httpx
-from fastapi import Depends, status
+from fastapi import Depends, Header, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from supabase_auth.errors import AuthError
 
 from app.clients.supabase import get_supabase_client
+from app.config import get_settings
 from app.core.errors import DueAPIError
 
 _bearer = HTTPBearer(auto_error=False)
@@ -113,3 +115,25 @@ async def require_verified_user(user: CurrentUser) -> tuple[dict[str, Any], str]
             "Terms of Service must be accepted first.",
         )
     return profile, due_account_id
+
+
+async def require_admin(
+    x_admin_key: Annotated[str, Header(alias="X-Admin-Key")] = "",
+) -> str:
+    """Authorize admin callers strictly via the X-Admin-Key header."""
+    settings = get_settings()
+    if not settings.admin_api_key.strip():
+        raise DueAPIError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "admin_not_configured",
+            "ADMIN_API_KEY is not configured on this server.",
+        )
+    if not x_admin_key or not hmac.compare_digest(
+        x_admin_key.strip(), settings.admin_api_key.strip()
+    ):
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "admin_required",
+            "Valid X-Admin-Key header is required.",
+        )
+    return "admin:api_key"

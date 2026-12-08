@@ -349,6 +349,8 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.routers.sandbox",
         "app.services.meta",
         "app.services.sandbox",
+        "app.services.admin",
+        "app.services.fees",
         "app.services.onboarding",
         "app.services.compliance",
         "app.services.wallets",
