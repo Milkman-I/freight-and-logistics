@@ -120,8 +120,7 @@ def _extract_matching_channels(
         and schema_in in (channel.get("railSettings") or {}).get("schemas", [])
         and (
             not account_type
-            or not channel.get("accountType")
-            or channel.get("accountType") == account_type
+            or channel.get("accountType") in (None, "any", account_type)
         )
     ]
 

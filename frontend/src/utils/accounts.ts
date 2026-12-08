@@ -95,6 +95,14 @@ const RAIL_META: Record<string, RailMeta> = {
     subtitle: 'Global SWIFT wire · settles to Base USDC',
     rails: ['SWIFT'],
   },
+  bank_ch: {
+    symbol: 'CHF',
+    shortTitle: 'Switzerland',
+    title: 'Swiss Account (CHF)',
+    railLabel: 'SIC · ACH',
+    subtitle: 'Swiss SIC · settles to Base USDC',
+    rails: ['SIC'],
+  },
 }
 
 RAIL_META.bank_ae = RAIL_META.bank_mena

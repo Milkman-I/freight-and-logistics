@@ -310,7 +310,9 @@ export async function getAvailableBankChannels(
     const ch = raw as Record<string, unknown>
     if (ch.type !== 'static_deposit') continue
     const chAccountType = ch.accountType ? String(ch.accountType) : null
-    if (accountType && chAccountType && chAccountType !== accountType) continue
+    if (accountType && chAccountType && chAccountType !== 'any' && chAccountType !== accountType) {
+      continue
+    }
 
     const currencyIn = String(ch.currencyCode || '').toUpperCase()
     const rail = String(ch.rail || '')
