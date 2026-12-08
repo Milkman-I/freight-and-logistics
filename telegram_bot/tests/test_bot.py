@@ -3,7 +3,13 @@ import respx
 
 from bot.api_client import AdminApiClient
 from bot.config import BotSettings
-from bot.handlers import format_bps_pct, format_user_card, is_authorized
+from bot.handlers import (
+    format_bps_pct,
+    format_dashboard,
+    format_fee_summary,
+    format_user_card,
+    is_authorized,
+)
 
 
 def test_allowed_telegram_user_ids_only() -> None:
@@ -32,9 +38,22 @@ def test_user_card_shows_email_and_hides_uuid() -> None:
     assert "mohamed@freightandlogistics.online" in card
     assert "2.50%" in card
     assert "250 bps" in card
+    assert "$25.00" in card
     assert user_uuid not in card
     assert format_bps_pct(0) == "0%"
     assert format_bps_pct(50) == "0.50%"
+
+    defaults = {"app_fee_bps": 250, "app_fee_amount": 0.0}
+    sample_users = [
+        {"email": "a@x.com", "kyc_status": "approved", "effective_app_fee_bps": 250, "effective_app_fee_amount": 0.0},
+        {"email": "b@x.com", "kyc_status": "not_started", "effective_app_fee_bps": 50, "effective_app_fee_amount": 0.0},
+    ]
+    dash = format_dashboard(sample_users, defaults)
+    assert "Total Users: <b>2</b>" in dash
+    assert "Custom Rates: <b>1</b>" in dash
+    summary = format_fee_summary(sample_users, defaults)
+    assert "b@x.com" in summary
+    assert "a@x.com" not in summary
 
 
 @respx.mock

@@ -10,6 +10,28 @@ from bot.config import BotSettings, get_bot_settings
 
 _PAGE_SIZE = 6
 
+_COUNTRY_FLAGS = {
+    "US": "🇺🇸",
+    "GB": "🇬🇧",
+    "EU": "🇪🇺",
+    "DE": "🇩🇪",
+    "FR": "🇫🇷",
+    "AE": "🇦🇪",
+    "EG": "🇪🇬",
+    "SA": "🇸🇦",
+    "CA": "🇨🇦",
+    "AU": "🇦🇺",
+    "BR": "🇧🇷",
+    "MX": "🇲🇽",
+    "IN": "🇮🇳",
+    "SG": "🇸🇬",
+    "NG": "🇳🇬",
+    "ZA": "🇿🇦",
+    "TR": "🇹🇷",
+    "JP": "🇯🇵",
+    "CH": "🇨🇭",
+}
+
 
 def is_authorized(user_id: int | None, settings: BotSettings | None = None) -> bool:
     """Return True only if Telegram user_id is in the allowed admin set."""
@@ -27,68 +49,191 @@ def format_bps_pct(bps: int) -> str:
     return f"{pct:.2f}%"
 
 
-def format_fee_badge(user: dict[str, Any]) -> str:
+def _is_custom_fee(user: dict[str, Any], defaults: dict[str, Any]) -> bool:
+    bps = int(user.get("effective_app_fee_bps") or 0)
+    amt = float(user.get("effective_app_fee_amount") or 0.0)
+    def_bps = int(defaults.get("app_fee_bps") or 250)
+    def_amt = float(defaults.get("app_fee_amount") or 0.0)
+    return bps != def_bps or amt != def_amt
+
+
+def _kyc_dot(kyc_status: str | None) -> str:
+    s = (kyc_status or "").lower()
+    if s == "approved":
+        return "🟢"
+    if s in ("under_review", "incomplete"):
+        return "🟡"
+    if s == "rejected":
+        return "🔴"
+    return "⚪"
+
+
+def format_fee_badge(user: dict[str, Any], defaults: dict[str, Any] | None = None) -> str:
     """Short fee summary for list buttons."""
     bps = int(user.get("effective_app_fee_bps") or 0)
     amt = float(user.get("effective_app_fee_amount") or 0.0)
     pct_str = format_bps_pct(bps)
+    star = " ★" if defaults and _is_custom_fee(user, defaults) else ""
     if amt > 0:
-        return f"{pct_str} + ${amt:.2f}"
-    return pct_str
+        return f"{pct_str} + ${amt:.2f}{star}"
+    return f"{pct_str}{star}"
+
+
+def format_dashboard(users: list[dict[str, Any]], defaults: dict[str, Any]) -> str:
+    """Render the home control center card with live metrics."""
+    total = len(users)
+    verified = sum(1 for u in users if u.get("kyc_status") == "approved")
+    custom = sum(1 for u in users if _is_custom_fee(u, defaults))
+    def_bps = int(defaults.get("app_fee_bps") or 250)
+    def_amt = float(defaults.get("app_fee_amount") or 0.0)
+    def_flat = f" + ${def_amt:.2f}" if def_amt > 0 else ""
+
+    return (
+        "⚡ <b>F&amp;L Fee Control Center</b>\n\n"
+        "<blockquote>"
+        f"👥 Total Users: <b>{total}</b>\n"
+        f"🟢 KYC Verified: <b>{verified}</b>\n"
+        f"⭐ Custom Rates: <b>{custom}</b>\n"
+        f"🌐 Default Fee: <b>{format_bps_pct(def_bps)}</b> (<code>{def_bps} bps</code>){def_flat}"
+        "</blockquote>\n\n"
+        "Choose an option below to view or edit fees by email:"
+    )
+
+
+def format_fee_summary(users: list[dict[str, Any]], defaults: dict[str, Any]) -> str:
+    """Render a summary grouped by custom vs default fee tiers."""
+    def_bps = int(defaults.get("app_fee_bps") or 250)
+    custom_users = [u for u in users if _is_custom_fee(u, defaults)]
+    default_count = len(users) - len(custom_users)
+
+    lines = [
+        "📊 <b>Fee Tier Breakdown</b>\n",
+        "<blockquote>"
+        f"🌐 <b>Default ({format_bps_pct(def_bps)}):</b> {default_count} user(s)\n"
+        f"⭐ <b>Custom Rates:</b> {len(custom_users)} user(s)"
+        "</blockquote>",
+    ]
+    if custom_users:
+        lines.append("\n<b>Users with Custom Fees:</b>")
+        for u in custom_users[:20]:
+            email = html.escape(str(u.get("email") or "unknown"))
+            badge = format_fee_badge(u)
+            lines.append(f"• <code>{email}</code> — <b>{badge}</b>")
+        if len(custom_users) > 20:
+            lines.append(f"<i>…and {len(custom_users) - 20} more</i>")
+    else:
+        lines.append("\n<i>All users are currently on the default rate.</i>")
+    return "\n".join(lines)
 
 
 def format_user_card(user: dict[str, Any], defaults: dict[str, Any]) -> str:
-    """Render a clean user fee card using email & metadata (never exposing UUID)."""
+    """Render a polished user fee card using email & metadata (never exposing UUID)."""
     email = html.escape(str(user.get("email") or "unknown"))
     name = html.escape(str(user.get("full_name") or "—"))
-    country = html.escape(str(user.get("country") or "—"))
-    acc_type = html.escape(str(user.get("account_type") or "—"))
-    kyc = html.escape(str(user.get("kyc_status") or "—"))
+    country_code = str(user.get("country") or "").upper()
+    flag = _COUNTRY_FLAGS.get(country_code, "🌍")
+    country_label = f"{flag} {html.escape(country_code)}" if country_code else "🌍 —"
+
+    raw_type = str(user.get("account_type") or "")
+    type_label = (
+        "🏢 Business"
+        if raw_type == "business"
+        else ("👤 Personal" if raw_type == "individual" else "—")
+    )
+    kyc_raw = str(user.get("kyc_status") or "not_started")
+    kyc_label = f"{_kyc_dot(kyc_raw)} {html.escape(kyc_raw.replace('_', ' ').title())}"
 
     bps = int(user.get("effective_app_fee_bps") or 0)
     amt = float(user.get("effective_app_fee_amount") or 0.0)
     def_bps = int(defaults.get("app_fee_bps") or 250)
+    is_custom = _is_custom_fee(user, defaults)
+    tag = "⭐ Custom" if is_custom else "🌐 Default"
+
+    example_fee = (1000.0 * (bps / 10000.0)) + amt
 
     return (
         f"👤 <b>{email}</b>\n"
-        f"Name: {name}\n"
-        f"Profile: {acc_type} · {country} · KYC: <code>{kyc}</code>\n\n"
-        f"💰 <b>Current Developer Fee</b>\n"
+        f"<i>{name}</i>\n"
+        f"{type_label}  •  {country_label}  •  {kyc_label}\n\n"
+        "<blockquote>"
+        f"💰 <b>Developer Fee</b> ({tag})\n"
         f"• Percentage: <b>{format_bps_pct(bps)}</b> (<code>{bps} bps</code>)\n"
         f"• Flat Fee: <b>${amt:.2f}</b>\n"
-        f"<i>Default rate: {format_bps_pct(def_bps)} ({def_bps} bps)</i>"
+        f"• On $1,000 transfer: <b>${example_fee:.2f}</b>"
+        "</blockquote>\n\n"
+        f"<i>Global default: {format_bps_pct(def_bps)} ({def_bps} bps)</i>"
     )
 
 
-def _menu_keyboard() -> InlineKeyboardMarkup:
+def _menu_keyboard(users: list[dict[str, Any]], defaults: dict[str, Any]) -> InlineKeyboardMarkup:
+    custom_count = sum(1 for u in users if _is_custom_fee(u, defaults))
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("👥 All Users", callback_data="list:0")],
-            [InlineKeyboardButton("🔍 Search by Email", callback_data="search")],
+            [
+                InlineKeyboardButton(f"👥 All Users ({len(users)})", callback_data="filter:all"),
+                InlineKeyboardButton(f"⭐ Custom ({custom_count})", callback_data="filter:custom"),
+            ],
+            [
+                InlineKeyboardButton("🔍 Search by Email", callback_data="search"),
+                InlineKeyboardButton("📊 Fee Summary", callback_data="summary"),
+            ],
+            [InlineKeyboardButton("🔄 Refresh Stats", callback_data="menu_refresh")],
         ]
     )
 
 
+def _filtered_indices(
+    users: list[dict[str, Any]],
+    defaults: dict[str, Any],
+    flt: str,
+) -> list[int]:
+    if flt == "custom":
+        return [i for i, u in enumerate(users) if _is_custom_fee(u, defaults)]
+    if flt == "verified":
+        return [i for i, u in enumerate(users) if u.get("kyc_status") == "approved"]
+    return list(range(len(users)))
+
+
 def _users_keyboard(
     users: list[dict[str, Any]],
+    defaults: dict[str, Any],
     page: int,
     *,
+    flt: str = "all",
     search_query: str | None = None,
 ) -> InlineKeyboardMarkup:
-    total = len(users)
+    indices = _filtered_indices(users, defaults, flt)
+    total = len(indices)
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     page = max(0, min(page, total_pages - 1))
     start = page * _PAGE_SIZE
-    chunk = users[start : start + _PAGE_SIZE]
+    chunk = indices[start : start + _PAGE_SIZE]
 
-    rows: list[list[InlineKeyboardButton]] = []
-    for offset, user in enumerate(chunk):
-        idx = start + offset
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                "✓ All" if flt == "all" else "All",
+                callback_data="filter:all",
+            ),
+            InlineKeyboardButton(
+                "✓ ⭐ Custom" if flt == "custom" else "⭐ Custom",
+                callback_data="filter:custom",
+            ),
+            InlineKeyboardButton(
+                "✓ 🟢 Verified" if flt == "verified" else "🟢 Verified",
+                callback_data="filter:verified",
+            ),
+        ]
+    ]
+
+    for idx in chunk:
+        user = users[idx]
         email = str(user.get("email") or "unknown")
-        short_email = email if len(email) <= 28 else f"{email[:25]}..."
-        badge = format_fee_badge(user)
+        short_email = email if len(email) <= 26 else f"{email[:23]}..."
+        dot = _kyc_dot(user.get("kyc_status"))
+        badge = format_fee_badge(user, defaults)
         rows.append(
-            [InlineKeyboardButton(f"{short_email}  •  {badge}", callback_data=f"user:{idx}")]
+            [InlineKeyboardButton(f"{dot} {short_email}  •  {badge}", callback_data=f"user:{idx}")]
         )
 
     nav_row: list[InlineKeyboardButton] = []
@@ -102,32 +247,42 @@ def _users_keyboard(
     action_row = [
         InlineKeyboardButton("🔍 Search", callback_data="search"),
         InlineKeyboardButton("🔄 Refresh", callback_data="refresh"),
+        InlineKeyboardButton("🏠 Home", callback_data="menu"),
     ]
     if search_query:
-        action_row.append(InlineKeyboardButton("✖ Clear", callback_data="clear_search"))
+        action_row.insert(1, InlineKeyboardButton("✖ Clear", callback_data="clear_search"))
     rows.append(action_row)
     return InlineKeyboardMarkup(rows)
 
 
-def _user_card_keyboard(idx: int, page: int) -> InlineKeyboardMarkup:
+def _user_card_keyboard(
+    user: dict[str, Any],
+    defaults: dict[str, Any],
+    idx: int,
+    page: int,
+) -> InlineKeyboardMarkup:
+    cur_bps = int(user.get("effective_app_fee_bps") or 0)
+    def_bps = int(defaults.get("app_fee_bps") or 250)
+
+    def _btn(label: str, bps: int) -> InlineKeyboardButton:
+        prefix = "✓ " if cur_bps == bps else ""
+        return InlineKeyboardButton(f"{prefix}{label}", callback_data=f"setbps:{idx}:{bps}")
+
     return InlineKeyboardMarkup(
         [
-            [
-                InlineKeyboardButton("0%", callback_data=f"setbps:{idx}:0"),
-                InlineKeyboardButton("0.5%", callback_data=f"setbps:{idx}:50"),
-                InlineKeyboardButton("1.0%", callback_data=f"setbps:{idx}:100"),
-            ],
-            [
-                InlineKeyboardButton("1.5%", callback_data=f"setbps:{idx}:150"),
-                InlineKeyboardButton("2.0%", callback_data=f"setbps:{idx}:200"),
-                InlineKeyboardButton("2.5% (Def)", callback_data=f"setbps:{idx}:250"),
-            ],
+            [_btn("0%", 0), _btn("0.25%", 25), _btn("0.5%", 50), _btn("1.0%", 100)],
+            [_btn("1.5%", 150), _btn("2.0%", 200), _btn("2.5% (Def)", 250), _btn("3.0%", 300)],
             [
                 InlineKeyboardButton("✏️ Custom %", callback_data=f"askpct:{idx}"),
                 InlineKeyboardButton("💵 Custom Flat $", callback_data=f"askamt:{idx}"),
             ],
-            [InlineKeyboardButton("🔄 Reset to Default", callback_data=f"reset:{idx}")],
-            [InlineKeyboardButton("⬅️ Back to Users", callback_data=f"list:{page}")],
+            [
+                InlineKeyboardButton(
+                    f"🔄 Reset ({format_bps_pct(def_bps)})",
+                    callback_data=f"reset:{idx}",
+                ),
+                InlineKeyboardButton("⬅️ Back to List", callback_data=f"list:{page}"),
+            ],
         ]
     )
 
@@ -157,20 +312,25 @@ def _render_list_text(
     defaults: dict[str, Any],
     page: int,
     *,
+    flt: str = "all",
     search: str | None = None,
 ) -> str:
-    total = len(users)
+    indices = _filtered_indices(users, defaults, flt)
+    total = len(indices)
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     page = max(0, min(page, total_pages - 1))
     def_bps = int(defaults.get("app_fee_bps") or 250)
+    filter_label = {"all": "All", "custom": "Custom Fee", "verified": "Verified KYC"}.get(
+        flt, "All"
+    )
     header = (
-        f"👥 <b>F&amp;L Users ({total})</b>  •  Default: <b>{format_bps_pct(def_bps)}</b>\n"
+        f"👥 <b>{filter_label} Users ({total})</b>  •  Default: <b>{format_bps_pct(def_bps)}</b>\n"
     )
     if search:
         header += f"🔎 Filter: <code>{html.escape(search)}</code>\n"
     if total == 0:
         return f"{header}\nNo matching users found."
-    return f"{header}Page {page + 1}/{total_pages} — tap a user to edit their fee:"
+    return f"{header}Page {page + 1} of {total_pages} — tap a user to edit their fee:"
 
 
 async def _deny(update: Update) -> None:
@@ -188,13 +348,21 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
     if context.user_data is not None:
         context.user_data.pop("awaiting", None)
+        context.user_data["search"] = None
+        context.user_data["filter"] = "all"
+
+    try:
+        users, defaults = await _load_users_into_state(context)
+    except AdminApiError as exc:
+        if update.message:
+            await update.message.reply_text(f"❌ Failed to connect to Admin API: {exc.message}")
+        return
 
     if update.message:
         await update.message.reply_text(
-            "⚡ <b>F&amp;L Fee Manager</b>\n\n"
-            "View all users and customize developer fees by email.",
+            format_dashboard(users, defaults),
             parse_mode=ParseMode.HTML,
-            reply_markup=_menu_keyboard(),
+            reply_markup=_menu_keyboard(users, defaults),
         )
 
 
@@ -206,6 +374,8 @@ async def users_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
     if context.user_data is not None:
         context.user_data.pop("awaiting", None)
+        context.user_data["filter"] = "all"
+        context.user_data["page"] = 0
 
     try:
         users, defaults = await _load_users_into_state(context)
@@ -214,13 +384,29 @@ async def users_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             await update.message.reply_text(f"❌ Failed to load users: {exc.message}")
         return
 
-    if context.user_data is not None:
-        context.user_data["page"] = 0
     if update.message:
         await update.message.reply_text(
             _render_list_text(users, defaults, 0),
             parse_mode=ParseMode.HTML,
-            reply_markup=_users_keyboard(users, 0),
+            reply_markup=_users_keyboard(users, defaults, 0),
+        )
+
+
+async def search_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle /search command."""
+    user_id = update.effective_user.id if update.effective_user else None
+    if not is_authorized(user_id):
+        await _deny(update)
+        return
+    if context.user_data is not None:
+        context.user_data["awaiting"] = "search"
+    if update.message:
+        await update.message.reply_text(
+            "🔍 Send part of the user's <b>email</b> to search:",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("⬅️ Cancel", callback_data="menu")]]
+            ),
         )
 
 
@@ -234,11 +420,49 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await _deny(update)
         return
 
-    await query.answer()
     data = query.data or ""
     state = context.user_data if context.user_data is not None else {}
 
+    if data in ("menu", "menu_refresh"):
+        await query.answer("Refreshed" if data == "menu_refresh" else None)
+        state.pop("awaiting", None)
+        state["search"] = None
+        state["filter"] = "all"
+        users = state.get("users") or []
+        defaults = state.get("defaults") or {"app_fee_bps": 250, "app_fee_amount": 0.0}
+        if not users or data == "menu_refresh":
+            try:
+                users, defaults = await _load_users_into_state(context)
+            except AdminApiError as exc:
+                await query.edit_message_text(f"❌ Error: {exc.message}")
+                return
+        await query.edit_message_text(
+            format_dashboard(users, defaults),
+            parse_mode=ParseMode.HTML,
+            reply_markup=_menu_keyboard(users, defaults),
+        )
+        return
+
+    if data == "summary":
+        await query.answer()
+        users = state.get("users") or []
+        defaults = state.get("defaults") or {"app_fee_bps": 250, "app_fee_amount": 0.0}
+        if not users:
+            users, defaults = await _load_users_into_state(context)
+        await query.edit_message_text(
+            format_fee_summary(users, defaults),
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("👥 Browse Users", callback_data="filter:all")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="menu")],
+                ]
+            ),
+        )
+        return
+
     if data == "search":
+        await query.answer()
         state["awaiting"] = "search"
         await query.edit_message_text(
             "🔍 Send part of the user's <b>email</b> to search:",
@@ -249,21 +473,26 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         )
         return
 
-    if data in ("refresh", "clear_search") or data.startswith("list:"):
+    if data in ("refresh", "clear_search") or data.startswith("list:") or data.startswith("filter:"):
+        await query.answer("Refreshed" if data == "refresh" else None)
         state.pop("awaiting", None)
-        page = 0
+        page = int(state.get("page") or 0)
+        flt = str(state.get("filter") or "all")
         search_q = state.get("search")
+
         if data == "clear_search":
             search_q = None
             state["search"] = None
+            page = 0
         elif data.startswith("list:"):
             page = int(data.split(":", 1)[1])
+        elif data.startswith("filter:"):
+            flt = data.split(":", 1)[1]
+            state["filter"] = flt
+            page = 0
 
-        users: list[dict[str, Any]] = state.get("users") or []
-        defaults: dict[str, Any] = state.get("defaults") or {
-            "app_fee_bps": 250,
-            "app_fee_amount": 0.0,
-        }
+        users = state.get("users") or []
+        defaults = state.get("defaults") or {"app_fee_bps": 250, "app_fee_amount": 0.0}
         if not users or data in ("refresh", "clear_search"):
             try:
                 users, defaults = await _load_users_into_state(context, search=search_q)
@@ -273,24 +502,27 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
         state["page"] = page
         await query.edit_message_text(
-            _render_list_text(users, defaults, page, search=search_q),
+            _render_list_text(users, defaults, page, flt=flt, search=search_q),
             parse_mode=ParseMode.HTML,
-            reply_markup=_users_keyboard(users, page, search_query=search_q),
+            reply_markup=_users_keyboard(users, defaults, page, flt=flt, search_query=search_q),
         )
         return
 
     if data.startswith("user:"):
+        await query.answer()
         state.pop("awaiting", None)
         idx = int(data.split(":", 1)[1])
         users = state.get("users") or []
         defaults = state.get("defaults") or {"app_fee_bps": 250, "app_fee_amount": 0.0}
         if idx < 0 or idx >= len(users):
             users, defaults = await _load_users_into_state(context, search=state.get("search"))
-            page = 0
+            flt = str(state.get("filter") or "all")
             await query.edit_message_text(
-                _render_list_text(users, defaults, page, search=state.get("search")),
+                _render_list_text(users, defaults, 0, flt=flt, search=state.get("search")),
                 parse_mode=ParseMode.HTML,
-                reply_markup=_users_keyboard(users, page, search_query=state.get("search")),
+                reply_markup=_users_keyboard(
+                    users, defaults, 0, flt=flt, search_query=state.get("search")
+                ),
             )
             return
 
@@ -298,7 +530,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await query.edit_message_text(
             format_user_card(users[idx], defaults),
             parse_mode=ParseMode.HTML,
-            reply_markup=_user_card_keyboard(idx, page),
+            reply_markup=_user_card_keyboard(users[idx], defaults, idx, page),
         )
         return
 
@@ -308,6 +540,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         users = state.get("users") or []
         defaults = state.get("defaults") or {"app_fee_bps": 250, "app_fee_amount": 0.0}
         if idx < 0 or idx >= len(users):
+            await query.answer("Session expired", show_alert=True)
             await query.edit_message_text("Session expired. Tap /users to reload.")
             return
 
@@ -321,6 +554,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                     update_bps=True,
                     update_amount=True,
                 )
+                toast = "🔄 Reset to default"
             else:
                 bps = int(parts[2])
                 res = await _get_api().update_user_fees(
@@ -328,25 +562,29 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                     app_fee_bps=bps,
                     update_bps=True,
                 )
+                toast = f"✅ Updated to {format_bps_pct(bps)}"
         except AdminApiError as exc:
+            await query.answer("Update failed", show_alert=True)
             await query.edit_message_text(
                 f"❌ Update failed: {html.escape(exc.message)}",
                 parse_mode=ParseMode.HTML,
-                reply_markup=_user_card_keyboard(idx, int(state.get("page") or 0)),
+                reply_markup=_user_card_keyboard(target_user, defaults, idx, int(state.get("page") or 0)),
             )
             return
 
+        await query.answer(toast)
         updated_user = res["user"]
         users[idx] = updated_user
         page = int(state.get("page") or 0)
         await query.edit_message_text(
-            f"✅ <b>Fee updated</b>\n\n{format_user_card(updated_user, defaults)}",
+            f"{toast}\n\n{format_user_card(updated_user, defaults)}",
             parse_mode=ParseMode.HTML,
-            reply_markup=_user_card_keyboard(idx, page),
+            reply_markup=_user_card_keyboard(updated_user, defaults, idx, page),
         )
         return
 
     if data.startswith("askpct:") or data.startswith("askamt:"):
+        await query.answer()
         idx = int(data.split(":", 1)[1])
         users = state.get("users") or []
         if idx < 0 or idx >= len(users):
@@ -369,6 +607,9 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 [[InlineKeyboardButton("⬅️ Cancel", callback_data=f"user:{idx}")]]
             ),
         )
+        return
+
+    await query.answer()
 
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -386,16 +627,17 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     if awaiting == "search":
         state.pop("awaiting", None)
+        state["filter"] = "all"
+        state["page"] = 0
         try:
             users, defaults = await _load_users_into_state(context, search=text)
         except AdminApiError as exc:
             await update.message.reply_text(f"❌ Search failed: {exc.message}")
             return
-        state["page"] = 0
         await update.message.reply_text(
             _render_list_text(users, defaults, 0, search=text),
             parse_mode=ParseMode.HTML,
-            reply_markup=_users_keyboard(users, 0, search_query=text),
+            reply_markup=_users_keyboard(users, defaults, 0, search_query=text),
         )
         return
 
@@ -440,11 +682,10 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await update.message.reply_text(
             f"✅ <b>Fee updated</b>\n\n{format_user_card(updated_user, defaults)}",
             parse_mode=ParseMode.HTML,
-            reply_markup=_user_card_keyboard(idx, page),
+            reply_markup=_user_card_keyboard(updated_user, defaults, idx, page),
         )
         return
 
     await update.message.reply_text(
-        "Use /users to browse users or /start to open the menu.",
-        reply_markup=_menu_keyboard(),
+        "Use /start for the dashboard, /users to browse users, or /search to find by email.",
     )
