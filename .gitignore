@@ -5,6 +5,7 @@ dist/
 # env & secrets — never commit
 .env
 .env.*
+.db_env
 !.env.example
 *.pem
 
