@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     due_live_webhook_public_url: str = ""
 
     default_settlement_rail: str = ""
-    default_app_fee_bps: int = 0
+    default_app_fee_bps: int = 250
     default_app_fee_amount: float = 0.0
     max_transfer_usd: float = 0.0
     daily_transfer_limit_usd: float = 0.0

@@ -67,7 +67,7 @@ def test_admin_list_users_and_update_fees(env) -> None:
         res = client.get("/api/admin/users", headers=headers)
         assert res.status_code == 200
         body = res.json()
-        assert body["defaults"] == {"app_fee_bps": 0, "app_fee_amount": 0.0}
+        assert body["defaults"] == {"app_fee_bps": 250, "app_fee_amount": 0.0}
         assert len(body["users"]) == 2
 
         bob = next(u for u in body["users"] if u["id"] == "user-2")
@@ -77,7 +77,7 @@ def test_admin_list_users_and_update_fees(env) -> None:
 
         jane = next(u for u in body["users"] if u["id"] == "user-1")
         assert jane["app_fee_bps"] is None
-        assert jane["effective_app_fee_bps"] == 0
+        assert jane["effective_app_fee_bps"] == 250
 
         # Search filter
         filtered = client.get("/api/admin/users?search=bob", headers=headers).json()
@@ -102,7 +102,7 @@ def test_admin_list_users_and_update_fees(env) -> None:
         )
         assert reset.status_code == 200
         assert reset.json()["user"]["app_fee_bps"] is None
-        assert reset.json()["user"]["effective_app_fee_bps"] == 0
+        assert reset.json()["user"]["effective_app_fee_bps"] == 250
         assert reset.json()["user"]["app_fee_amount"] == 0.5
 
         # Empty body -> 400, unknown user -> 404
