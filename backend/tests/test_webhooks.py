@@ -330,3 +330,29 @@ def test_webhook_security_limits_and_all_events(env) -> None:
 
     assert _is_older_event("not-a-date", "2026-12-04T10:00:00Z") is False
     assert _is_older_event(None, "2026-12-04T10:00:00Z") is False
+
+
+def test_stale_kyc_webhook_does_not_overwrite_newer_profile(env) -> None:
+    env.seed_profile(
+        due_account_id="acct_wh2",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    env.store["profiles"][0]["updated_at"] = "2026-12-07T12:00:00Z"
+    with TestClient(app) as client:
+        raw_stale, sig_stale = sign_webhook(
+            env.wh_priv,
+            {
+                "id": "whe_kyc_stale",
+                "type": "bp.kyc.status_changed",
+                "occurredAt": "2026-12-06T10:00:00Z",
+                "data": {"id": "acct_wh2", "kyc": {"status": "under_review"}},
+            },
+        )
+        res = client.post(
+            "/api/webhooks/due",
+            content=raw_stale,
+            headers={"X-Webhook-Signature": sig_stale},
+        )
+        assert res.status_code == 200
+        assert env.store["profiles"][0]["kyc_status"] == "approved"

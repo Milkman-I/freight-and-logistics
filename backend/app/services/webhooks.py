@@ -40,10 +40,13 @@ def _is_older_event(occurred_at: str | None, last_event_at: str | None) -> bool:
 async def _handle_tos_accepted(
     supabase: SupabaseClient,
     data: dict[str, Any],
-    _occurred_at: str | None,
+    occurred_at: str | None,
 ) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
     if not user_id:
+        return
+    existing = await supabase.fetch_one("profiles", {"id": user_id}, columns="updated_at")
+    if _is_older_event(occurred_at, existing.get("updated_at") if existing else None):
         return
     tos_obj = data.get("tos") or {}
     updates: dict[str, Any] = {
@@ -60,10 +63,13 @@ async def _handle_tos_accepted(
 async def _handle_kyc_status_changed(
     supabase: SupabaseClient,
     data: dict[str, Any],
-    _occurred_at: str | None,
+    occurred_at: str | None,
 ) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
     if not user_id:
+        return
+    existing = await supabase.fetch_one("profiles", {"id": user_id}, columns="updated_at")
+    if _is_older_event(occurred_at, existing.get("updated_at") if existing else None):
         return
     updates: dict[str, Any] = {}
     kyc_status = (data.get("kyc") or {}).get("status")
