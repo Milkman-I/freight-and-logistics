@@ -285,6 +285,7 @@ export function FxQuotesSection({
   const qSrc = (quote?.source ?? {}) as QuoteSide
   const qDst = (quote?.destination ?? {}) as QuoteSide
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
+  const fxMarkup = quote?.fxMarkup !== undefined ? Number(quote.fxMarkup) : null
   const expiresAt = quote?.expiresAt ? String(quote.expiresAt) : null
   const srcCur = qSrc.currency ?? srcOption?.currency ?? ''
   const dstCur = qDst.currency ?? dstOption?.currency ?? ''
@@ -506,6 +507,12 @@ export function FxQuotesSection({
               </p>
             </div>
           </div>
+          {fxMarkup !== null && Number.isFinite(fxMarkup) && (
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-moss/20 pt-2.5">
+              <span className="text-muted">FX spread markup</span>
+              <span className="font-mono font-bold text-ink">{fxMarkup} bps</span>
+            </div>
+          )}
         </div>
       )}
     </SectionCard>
