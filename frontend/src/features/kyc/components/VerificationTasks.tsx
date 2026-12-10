@@ -31,26 +31,30 @@ export function VerificationTasks({
       title="Complete your verification steps"
       subtitle="Accept Terms of Service and complete Sumsub verification in a new tab — status refreshes automatically."
     >
-      <div className="mt-6 flex flex-wrap gap-3">
-        {!tosAccepted && (
-          <PillButton onClick={onOpenTos} disabled={busyAction !== null}>
-            {busyAction === 'tos' ? 'Opening…' : 'Accept Terms of Service →'}
-          </PillButton>
-        )}
-        {!kycApproved && (
-          <PillButton onClick={onOpenKyc} disabled={busyAction !== null}>
-            {busyAction === 'kyc' ? 'Opening…' : 'Continue identity check →'}
-          </PillButton>
-        )}
-        {!kycApproved && showSandboxApprove && (
-          <PillButton variant="secondary" onClick={onSandboxApprove} disabled={busyAction !== null}>
-            {busyAction === 'sandbox-approve' ? 'Approving…' : 'Sandbox: Approve KYC'}
-          </PillButton>
-        )}
-      </div>
+      {(!tosAccepted || !kycApproved) && (
+        <div className="mt-6 flex flex-wrap gap-3">
+          {!tosAccepted && (
+            <PillButton onClick={onOpenTos} disabled={busyAction !== null}>
+              {busyAction === 'tos' ? 'Opening…' : 'Accept Terms of Service →'}
+            </PillButton>
+          )}
+          {!kycApproved && (
+            <PillButton onClick={onOpenKyc} disabled={busyAction !== null}>
+              {busyAction === 'kyc' ? 'Opening…' : 'Continue identity check →'}
+            </PillButton>
+          )}
+          {!kycApproved && showSandboxApprove && (
+            <PillButton variant="secondary" onClick={onSandboxApprove} disabled={busyAction !== null}>
+              {busyAction === 'sandbox-approve' ? 'Approving…' : 'Sandbox: Approve KYC'}
+            </PillButton>
+          )}
+        </div>
+      )}
 
       {tasks.length > 0 && (
-        <div className="mt-6 space-y-2.5 border-t border-line pt-5">
+        <div
+          className={`space-y-2.5 ${!tosAccepted || !kycApproved ? 'mt-6 border-t border-line pt-5' : 'mt-5'}`}
+        >
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Open compliance tasks
           </p>

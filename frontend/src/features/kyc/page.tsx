@@ -548,7 +548,7 @@ export function KycPage({ session }: { session: Session }) {
                   />
                 )}
 
-                {hasDueAccount && !verified && kyc !== 'rejected' && (
+                {hasDueAccount && (!verified || tasks.length > 0) && kyc !== 'rejected' && (
                   <VerificationTasks
                     tosAccepted={tosAccepted}
                     kycApproved={kycApproved}
