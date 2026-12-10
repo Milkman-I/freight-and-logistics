@@ -241,10 +241,7 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     await due.aclose()
 
 
-async def test_supabase_client_locking_lifecycle_and_helpers(
-    monkeypatch: pytest.MonkeyPatch,
-    env,
-) -> None:
+async def test_supabase_client_locking_lifecycle_and_helpers(monkeypatch: pytest.MonkeyPatch, env) -> None:
     unconfigured = SupabaseClient(
         Settings(_env_file=None, supabase_url="", supabase_service_role_key="")
     )

@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react'
 import { EmptyState, SectionCard } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
-import { isSettled, macroOf, money, usdMajor } from '../../../utils/format'
+import { isSettled, money, usdMajor } from '../../../utils/format'
 
 const LIME = '#9FE870'
 
@@ -66,14 +66,14 @@ export function Cashflow({ transactions }: { transactions: TransferRow[] }) {
               style={{ bottom: '92%' }}
             >
               <span className="absolute -top-3 left-2 rounded-full border border-lime/50 bg-paper px-2.5 py-0.5 text-[10px] font-bold text-moss dark:text-lime">
-                Peak {money(Math.round(flow.max * macroOf('USD')), 'USD')}
+                Peak {money(flow.max, 'USD')}
               </span>
             </div>
             <div className="flex h-full items-end justify-between gap-1.5 sm:gap-2">
               {flow.slots.map((s) => (
                 <div key={s.key} className="group flex h-full flex-1 items-end">
                   <div
-                    title={`${s.label} ${s.year} · ${money(Math.round(Math.abs(s.major) * macroOf('USD')), 'USD')}`}
+                    title={`${s.label} ${s.year} · ${money(Math.abs(s.major), 'USD')}`}
                     className="w-full rounded-t-xl border-t-2 bg-gradient-to-b from-[#9FE870]/55 via-[#9FE870]/15 to-transparent transition-opacity group-hover:opacity-90"
                     style={{
                       height: `${Math.max(4, (Math.abs(s.major) / flow.max) * 90)}%`,

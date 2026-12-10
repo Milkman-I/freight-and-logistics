@@ -167,7 +167,9 @@ def test_channels_enriched_with_clean_names_and_sorted(env) -> None:
         res = client.get("/api/meta/channels?only_available=false")
         assert res.status_code == 200
         data = res.json()
-        assert [(c["currencyCode"], c["rail"], c["railDisplayName"], c["displayLabel"]) for c in data] == [
+        assert [
+            (c["currencyCode"], c["rail"], c["railDisplayName"], c["displayLabel"]) for c in data
+        ] == [
             ("USD", "ach", "US ACH", "USD · US ACH"),
             ("USD", "wire", "FedWire", "USD · FedWire"),
             ("AED", "mena_local", "Local Bank", "AED · Local Bank"),

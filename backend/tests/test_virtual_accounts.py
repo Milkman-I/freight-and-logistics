@@ -295,9 +295,7 @@ def test_fallback_to_full_channels_returns_missing_endorsement(env) -> None:
         )
         assert res.status_code == 400
         assert res.json()["detail"]["code"] == "endorsement_required"
-        assert res.json()["detail"]["fields"] == {
-            "missing_endorsements": ["usd_pr_bank_v1"]
-        }
+        assert res.json()["detail"]["fields"] == {"missing_endorsements": ["usd_pr_bank_v1"]}
 
 
 def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:

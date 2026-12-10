@@ -28,7 +28,7 @@ import { ApiError, listTransfers } from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import type { TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
-import { fmtDate, isSettled, money, toMajor, usdMajor } from '../../utils/format'
+import { fmtDate, isSettled, money, usdMajor } from '../../utils/format'
 import { statusTone } from '../../utils/status'
 
 type StatusGroup = 'all' | 'settled' | 'pending' | 'failed'
@@ -158,7 +158,7 @@ export function ActivityPage({ session }: { session: Session }) {
         t.due_transfer_id,
         t.created_at,
         t.direction,
-        toMajor(t.amount_minor, t.currency),
+        Number(t.amount) || 0,
         t.currency,
         t.rail ?? '',
         t.status,
@@ -353,7 +353,7 @@ export function ActivityPage({ session }: { session: Session }) {
                             }`}
                           >
                             {t.direction === 'in' ? '+' : '−'}
-                            {money(t.amount_minor, t.currency)}
+                            {money(t.amount, t.currency)}
                           </td>
                         </tr>
 
@@ -415,7 +415,7 @@ export function ActivityPage({ session }: { session: Session }) {
                                     Fee &amp; Category
                                   </span>
                                   <p className="mt-1 font-bold text-ink">
-                                    {t.fee_minor ? money(t.fee_minor, t.currency) : 'No fee'} ·{' '}
+                                    {Number(t.fee) ? money(t.fee, t.currency) : 'No fee'} ·{' '}
                                     {t.category || 'transfer'}
                                   </p>
                                 </div>

@@ -11,10 +11,7 @@ _MAX_WEBHOOK_BYTES = 1_048_576  # 1 MiB
 
 
 @router.post("/due")
-async def receive_due_webhook(
-    request: Request,
-    x_webhook_signature: str = Header(default="", alias="X-Webhook-Signature"),
-) -> dict[str, Any]:
+async def receive_due_webhook(request: Request, x_webhook_signature: str = Header(default="", alias="X-Webhook-Signature")) -> dict[str, Any]:
     """Receive and Ed25519-verify Due Network webhook events."""
     raw_body = await request.body()
     if len(raw_body) > _MAX_WEBHOOK_BYTES:

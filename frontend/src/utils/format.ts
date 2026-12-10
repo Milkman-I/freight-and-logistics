@@ -5,7 +5,6 @@
 
 import type { TransferRow } from '../types/money'
 
-const STABLECOIN_MACRO = 1_000_000
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'BIF',
   'CLP',
@@ -22,43 +21,22 @@ const ZERO_DECIMAL_CURRENCIES = new Set([
   'XPF',
 ])
 
-const CURRENCY_MACRO: Record<string, number> = {
-  USD: 100,
-  EUR: 100,
-  GBP: 100,
-  USDC: STABLECOIN_MACRO,
-  EURC: STABLECOIN_MACRO,
-  USDT: STABLECOIN_MACRO,
-  BRLA: STABLECOIN_MACRO,
-  ETH: 1e18,
-}
-
 const FIAT_ISO = new Set(['USD', 'EUR', 'GBP', 'MXN', 'BRL', 'AED', 'CAD', 'SGD', 'JPY', 'AUD'])
 
-export function macroOf(currency: string): number {
-  const code = currency.toUpperCase()
-  if (ZERO_DECIMAL_CURRENCIES.has(code)) return 1
-  return CURRENCY_MACRO[code] ?? 100
-}
-
-export function toMajor(minor: number, currency: string): number {
-  return minor / macroOf(currency)
-}
-
 export function usdMajor(t: TransferRow): number {
-  if (t.usd_equivalent_minor !== null && t.usd_equivalent_minor !== undefined) {
-    return t.usd_equivalent_minor / 100
+  if (t.usd_equivalent !== null && t.usd_equivalent !== undefined) {
+    return Number(t.usd_equivalent) || 0
   }
-  return toMajor(t.amount_minor, t.currency)
+  return Number(t.amount) || 0
 }
 
-export function money(minor: number, currency: string): string {
+export function money(amount: number | string, currency: string): string {
   const cur = (currency || 'USD').toUpperCase()
-  const v = toMajor(minor, cur)
+  const v = Number(amount) || 0
   const isZeroDec = ZERO_DECIMAL_CURRENCIES.has(cur)
   const digits = {
-    maximumFractionDigits: isZeroDec ? 0 : v < 1 && minor !== 0 ? 4 : 2,
-    minimumFractionDigits: isZeroDec ? 0 : minor === 0 ? 2 : 0,
+    maximumFractionDigits: isZeroDec ? 0 : v < 1 && v !== 0 ? 4 : 2,
+    minimumFractionDigits: isZeroDec ? 0 : v === 0 ? 2 : 0,
   }
   if (FIAT_ISO.has(cur)) {
     return new Intl.NumberFormat('en-US', {

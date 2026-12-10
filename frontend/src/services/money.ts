@@ -3,7 +3,6 @@
    Loads wallets, virtual accounts, transfers, recipients, and wallet balances.
    ============================================================ */
 
-import { macroOf } from '../utils/format'
 import {
   ApiError,
   getWalletBalance,
@@ -69,7 +68,7 @@ export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney>
       const cur = String(entry.token ?? entry.currency ?? '').toUpperCase()
       const num = Number(entry.balance ?? entry.amount ?? 0)
       if (!cur || Number.isNaN(num) || num === 0) continue
-      balanceMap[cur] = (balanceMap[cur] ?? 0) + Math.round(num * macroOf(cur))
+      balanceMap[cur] = (balanceMap[cur] ?? 0) + num
     }
   }
 

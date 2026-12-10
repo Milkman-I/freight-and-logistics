@@ -20,9 +20,6 @@ async def list_users(search: str | None = Query(default=None)) -> dict[str, Any]
 
 
 @router.patch("/users/{user_id}/fees")
-async def patch_user_fees(
-    user_id: str,
-    payload: UpdateUserFeesRequest,
-) -> dict[str, Any]:
+async def patch_user_fees(user_id: str, payload: UpdateUserFeesRequest) -> dict[str, Any]:
     """Set or clear per-user application fee overrides for a specific user."""
     return await svc.update_user_fees(user_id, payload)

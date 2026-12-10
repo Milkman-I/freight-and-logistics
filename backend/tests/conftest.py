@@ -31,12 +31,7 @@ class FakeResult:
 class FakeQuery:
     """In-memory async mimic of Supabase PostgREST query builder."""
 
-    def __init__(
-        self,
-        store: dict[str, list[dict[str, Any]]],
-        table: str,
-        on_execute: Callable[[str, str], None] | None = None,
-    ) -> None:
+    def __init__(self, store: dict[str, list[dict[str, Any]]], table: str, on_execute: Callable[[str, str], None] | None = None) -> None:
         self._store = store
         self._table = table
         self._on_execute = on_execute
@@ -239,11 +234,7 @@ def sign_webhook(wh_priv: Ed25519PrivateKey, event: dict[str, Any]) -> tuple[byt
     return raw, wh_priv.sign(raw).hex()
 
 
-def make_quote_jwt(
-    amount: str,
-    currency: str = "USDC",
-    rail: str = "base-sepolia",
-) -> str:
+def make_quote_jwt(amount: str, currency: str = "USDC", rail: str = "base-sepolia") -> str:
     """Build a synthetic unsigned quote JWT whose claims mirror Due's quote token."""
     hdr = base64.urlsafe_b64encode(b'{"alg":"EdDSA"}').rstrip(b"=").decode("utf-8")
     payload = json.dumps({"source": {"rail": rail, "currency": currency, "amount": amount}}).encode(
@@ -275,19 +266,7 @@ class TestEnv:
         """Remove get_current_user dependency override."""
         app.dependency_overrides.pop(get_current_user, None)
 
-    def seed_profile(
-        self,
-        *,
-        user_id: str = "user-1",
-        email: str = "jane@example.com",
-        due_account_id: str | None = "acct_due_1",
-        kyc_status: str = "approved",
-        tos_status: str = "accepted",
-        status: str = "active",
-        account_type: str = "individual",
-        country: str = "US",
-        category: str = "employed",
-    ) -> dict[str, Any]:
+    def seed_profile(self, *, user_id: str = "user-1", email: str = "jane@example.com", due_account_id: str | None = "acct_due_1", kyc_status: str = "approved", tos_status: str = "accepted", status: str = "active", account_type: str = "individual", country: str = "US", category: str = "employed") -> dict[str, Any]:
         """Insert or update a profile row in the in-memory store."""
         row = {
             "id": user_id,

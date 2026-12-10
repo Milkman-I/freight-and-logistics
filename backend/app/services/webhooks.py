@@ -1,6 +1,5 @@
 import json
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from typing import Any
 
 import httpx
@@ -11,37 +10,23 @@ from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 from app.core.security import verify_due_webhook_signature
 from app.services.compliance import upsert_rfi, upsert_submission
-from app.services.onboarding import map_due_kyc_status
-from app.services.transfers import amount_to_minor, resolve_inbound_sweep, upsert_transfer
+from app.services.transfers import resolve_inbound_sweep, upsert_transfer
 from app.services.virtual_accounts import upsert_virtual_account
+from app.utils.datetime import is_older_event as _is_older_event
+from app.utils.due_mappers import map_due_kyc_status
+from app.utils.money import format_decimal, parse_amount
 
 EventHandler = Callable[[SupabaseClient, dict[str, Any], str | None], Awaitable[None]]
 
 
-async def _resolve_user_id_by_account(
-    supabase: SupabaseClient,
-    due_account_id: str | None,
-) -> str | None:
+async def _resolve_user_id_by_account(supabase: SupabaseClient, due_account_id: str | None) -> str | None:
     if not due_account_id:
         return None
     row = await supabase.fetch_one("profiles", {"due_account_id": due_account_id}, columns="id")
     return str(row["id"]) if row else None
 
 
-def _is_older_event(occurred_at: str | None, last_event_at: str | None) -> bool:
-    if not occurred_at or not last_event_at:
-        return False
-    try:
-        return datetime.fromisoformat(occurred_at) < datetime.fromisoformat(last_event_at)
-    except (ValueError, TypeError):
-        return False
-
-
-async def _handle_tos_accepted(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    occurred_at: str | None,
-) -> None:
+async def _handle_tos_accepted(supabase: SupabaseClient, data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
     if not user_id:
         return
@@ -60,11 +45,7 @@ async def _handle_tos_accepted(
     await supabase.update("profiles", updates, {"id": user_id})
 
 
-async def _handle_kyc_status_changed(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    occurred_at: str | None,
-) -> None:
+async def _handle_kyc_status_changed(supabase: SupabaseClient, data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("id"))
     if not user_id:
         return
@@ -83,21 +64,13 @@ async def _handle_kyc_status_changed(
         await supabase.update("profiles", updates, {"id": user_id})
 
 
-async def _handle_submission_event(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    _occurred_at: str | None,
-) -> None:
+async def _handle_submission_event(supabase: SupabaseClient, data: dict[str, Any], _occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     if user_id:
         await upsert_submission(user_id, data)
 
 
-async def _handle_rfi_updated(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    occurred_at: str | None,
-) -> None:
+async def _handle_rfi_updated(supabase: SupabaseClient, data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     rfi_id = data.get("id")
     if not (user_id and rfi_id):
@@ -118,11 +91,7 @@ async def _handle_rfi_updated(
         )
 
 
-async def _handle_endorsement_changed(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    occurred_at: str | None,
-) -> None:
+async def _handle_endorsement_changed(supabase: SupabaseClient, data: dict[str, Any], occurred_at: str | None) -> None:
     endorsement = data.get("endorsement") or data
     code = endorsement.get("code")
     status = endorsement.get("status")
@@ -148,21 +117,13 @@ async def _handle_endorsement_changed(
     )
 
 
-async def _handle_va_updated(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    _occurred_at: str | None,
-) -> None:
+async def _handle_va_updated(supabase: SupabaseClient, data: dict[str, Any], _occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     if user_id and data.get("key"):
         await upsert_virtual_account(user_id, data)
 
 
-async def _handle_transfer_status_changed(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    occurred_at: str | None,
-) -> None:
+async def _handle_transfer_status_changed(supabase: SupabaseClient, data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     transfer_id = data.get("id")
     if not (user_id and transfer_id):
@@ -191,11 +152,7 @@ async def _handle_transfer_status_changed(
         await supabase.update("transfers", {"last_event_at": occurred_at}, {"id": row["id"]})
 
 
-async def _handle_transaction_confirmed(
-    supabase: SupabaseClient,
-    data: dict[str, Any],
-    _occurred_at: str | None,
-) -> None:
+async def _handle_transaction_confirmed(supabase: SupabaseClient, data: dict[str, Any], _occurred_at: str | None) -> None:
     user_id = await _resolve_user_id_by_account(supabase, data.get("ownerId"))
     tx_id = data.get("id")
     if not (user_id and tx_id) or data.get("transferId"):
@@ -207,7 +164,7 @@ async def _handle_transaction_confirmed(
             "user_id": user_id,
             "due_transfer_id": f"txn_{tx_id}",
             "direction": "in",
-            "amount_minor": amount_to_minor(data.get("amount"), currency),
+            "amount": format_decimal(parse_amount(data.get("amount"))),
             "currency": currency,
             "rail": data.get("rail"),
             "status": "settled",
@@ -231,12 +188,7 @@ _EVENT_HANDLERS: dict[str, EventHandler] = {
 }
 
 
-async def process_due_webhook(
-    raw_body: bytes,
-    signature_hex: str,
-    *,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+async def process_due_webhook(raw_body: bytes, signature_hex: str, *, settings: Settings | None = None) -> dict[str, Any]:
     """Verify Ed25519 signature, deduplicate envelope ID, and sync Due event to Supabase."""
     settings = settings or get_settings()
     pem = settings.due_webhook_public_key_pem

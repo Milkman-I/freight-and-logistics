@@ -8,13 +8,10 @@ from app.clients.vault import VaultClient
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
 from app.schemas.wallets import LinkExternalWalletRequest
+from app.utils.validation import normalize_wallet_address as _normalize_wallet_address
 
 
-async def _link_wallet_on_due(
-    due: DueClient,
-    due_account_id: str,
-    prefixed_address: str,
-) -> dict[str, Any]:
+async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_address: str) -> dict[str, Any]:
     """Link a wallet on Due, recovering an existing linked wallet on duplicate/409."""
     try:
         return await due.post(
@@ -37,11 +34,7 @@ async def _link_wallet_on_due(
         return recovered
 
 
-async def _promote_wallet_primary(
-    supabase: SupabaseClient,
-    user_id: str,
-    wallet_id: str,
-) -> dict[str, Any]:
+async def _promote_wallet_primary(supabase: SupabaseClient, user_id: str, wallet_id: str) -> dict[str, Any]:
     """Promote an existing wallet to primary for the user."""
     await supabase.update("wallets", {"is_primary": False}, {"user_id": user_id})
     updated = await supabase.update(
@@ -54,21 +47,7 @@ async def _promote_wallet_primary(
     return updated[0]
 
 
-def _normalize_wallet_address(raw_address: str) -> tuple[str, str]:
-    addr = raw_address.strip().lower()
-    if addr.startswith("starknet:"):
-        return "starknet", addr.split(":", 1)[1]
-    if addr.startswith("evm:"):
-        return "evm", addr.split(":", 1)[1]
-    return "evm", addr
-
-
-async def list_wallets(
-    user: CurrentUser,
-    *,
-    sync: bool = False,
-    due: DueClient | None = None,
-) -> list[dict[str, Any]]:
+async def list_wallets(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
     """List all wallets owned by the current user, optionally syncing from Due."""
     supabase = get_supabase_client()
     if sync:
@@ -126,12 +105,7 @@ async def get_owned_wallet(user_id: str, wallet_id: str) -> dict[str, Any]:
     return row
 
 
-async def provision_vault_wallet(
-    user: CurrentUser,
-    *,
-    due: DueClient | None = None,
-    vault_client: VaultClient | None = None,
-) -> dict[str, Any]:
+async def provision_vault_wallet(user: CurrentUser, *, due: DueClient | None = None, vault_client: VaultClient | None = None) -> dict[str, Any]:
     """Idempotently create a Due MPC Vault and link it to the user's Due account."""
     due = due or get_due_client()
     vault_client = vault_client or VaultClient(due=due)
@@ -180,12 +154,7 @@ async def provision_vault_wallet(
         raise
 
 
-async def link_external_wallet(
-    user: CurrentUser,
-    payload: LinkExternalWalletRequest,
-    *,
-    due: DueClient | None = None,
-) -> dict[str, Any]:
+async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletRequest, *, due: DueClient | None = None) -> dict[str, Any]:
     """Link a user-owned external Base/EVM or Starknet wallet to their Due account."""
     due = due or get_due_client()
     supabase = get_supabase_client()
@@ -235,12 +204,7 @@ async def link_external_wallet(
         raise
 
 
-async def get_wallet_balance(
-    user: CurrentUser,
-    wallet_id: str,
-    *,
-    due: DueClient | None = None,
-) -> dict[str, Any]:
+async def get_wallet_balance(user: CurrentUser, wallet_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
     """Fetch token balances for a linked Due wallet."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)

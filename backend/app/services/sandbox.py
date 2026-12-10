@@ -26,12 +26,7 @@ async def approve_kyc(user: CurrentUser, *, due: DueClient | None = None) -> dic
     return {"due_account_id": due_account_id, "result": result}
 
 
-async def reject_kyc(
-    user: CurrentUser,
-    payload: SandboxRejectRequest,
-    *,
-    due: DueClient | None = None,
-) -> dict[str, Any]:
+async def reject_kyc(user: CurrentUser, payload: SandboxRejectRequest, *, due: DueClient | None = None) -> dict[str, Any]:
     """Simulate Sumsub KYC rejection or resubmission request in sandbox."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -50,12 +45,7 @@ async def reject_kyc(
     return {"due_account_id": due_account_id, "result": result}
 
 
-async def simulate_payin(
-    user: CurrentUser,
-    payload: SandboxPayinRequest,
-    *,
-    due: DueClient | None = None,
-) -> Any:
+async def simulate_payin(user: CurrentUser, payload: SandboxPayinRequest, *, due: DueClient | None = None) -> Any:
     """Simulate an incoming fiat pay-in in sandbox."""
     due = due or get_due_client()
     await require_due_account(user)

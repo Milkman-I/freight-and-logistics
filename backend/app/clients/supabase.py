@@ -12,12 +12,7 @@ from app.core.errors import DueAPIError
 class SupabaseClient:
     """Async Supabase wrapper providing cached Auth/PostgREST access and query helpers."""
 
-    def __init__(
-        self,
-        settings: Settings | None = None,
-        *,
-        client: AsyncClient | None = None,
-    ) -> None:
+    def __init__(self, settings: Settings | None = None, *, client: AsyncClient | None = None) -> None:
         self._settings = settings or get_settings()
         self._client: AsyncClient | None = client
         self._owns_client = client is None
@@ -71,14 +66,7 @@ class SupabaseClient:
         client = await self._get_client()
         return await client.auth.get_user(token)
 
-    async def fetch_one(
-        self,
-        table: str,
-        filters: dict[str, Any],
-        *,
-        columns: str = "*",
-        neq: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
+    async def fetch_one(self, table: str, filters: dict[str, Any], *, columns: str = "*", neq: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Fetch a single optional row matching exact equality and inequality filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)
@@ -89,19 +77,7 @@ class SupabaseClient:
         res = await query.maybe_single().execute()
         return res.data if (res and res.data) else None
 
-    async def fetch_many(
-        self,
-        table: str,
-        filters: dict[str, Any] | None = None,
-        *,
-        columns: str = "*",
-        in_filters: dict[str, list[Any]] | None = None,
-        gte_filters: dict[str, Any] | None = None,
-        neq_filters: dict[str, Any] | None = None,
-        order_by: str | None = None,
-        desc: bool = False,
-        limit: int | None = None,
-    ) -> list[dict[str, Any]]:
+    async def fetch_many(self, table: str, filters: dict[str, Any] | None = None, *, columns: str = "*", in_filters: dict[str, list[Any]] | None = None, gte_filters: dict[str, Any] | None = None, neq_filters: dict[str, Any] | None = None, order_by: str | None = None, desc: bool = False, limit: int | None = None) -> list[dict[str, Any]]:
         """Fetch multiple rows matching equality, IN, GTE, and NEQ filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)
@@ -137,12 +113,7 @@ class SupabaseClient:
             raise DueAPIError(500, "db_write_failed", f"Insert into {table} returned no rows.")
         return res.data[0]
 
-    async def update(
-        self,
-        table: str,
-        values: dict[str, Any],
-        filters: dict[str, Any],
-    ) -> list[dict[str, Any]]:
+    async def update(self, table: str, values: dict[str, Any], filters: dict[str, Any]) -> list[dict[str, Any]]:
         """Update rows matching equality filters and return updated records."""
         client = await self._get_client()
         query = client.table(table).update(values)
@@ -151,13 +122,7 @@ class SupabaseClient:
         res = await query.execute()
         return list(res.data or [])
 
-    async def upsert_one(
-        self,
-        table: str,
-        row: dict[str, Any],
-        *,
-        on_conflict: str,
-    ) -> dict[str, Any]:
+    async def upsert_one(self, table: str, row: dict[str, Any], *, on_conflict: str) -> dict[str, Any]:
         """Upsert a row using on_conflict key(s) and return the persisted record."""
         client = await self._get_client()
         res = await client.table(table).upsert(row, on_conflict=on_conflict).execute()

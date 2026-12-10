@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.core.errors import DueAPIError
 from app.main import app
-from app.services.transfers import _decode_jwt_payload, amount_to_minor, upsert_transfer
+from app.services.transfers import _decode_jwt_payload, upsert_transfer
+from app.utils.money import format_decimal, parse_amount
 from tests.conftest import make_quote_jwt
 
 
@@ -138,7 +139,7 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
                     "due_transfer_id": "tf_failed",
                     "direction": "out",
                     "status": "failed",
-                    "usd_equivalent_minor": 140000,
+                    "usd_equivalent": "1400",
                     "created_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
                 },
                 {
@@ -147,7 +148,7 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
                     "due_transfer_id": "tf_ancient",
                     "direction": "out",
                     "status": "settled",
-                    "usd_equivalent_minor": 140000,
+                    "usd_equivalent": "1400",
                     "created_at": (datetime.now(UTC) - timedelta(hours=25)).isoformat(),
                 },
             ]
@@ -225,7 +226,7 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
         )
         assert r_vault.status_code == 201
         assert r_vault.json()["execution_mode"] == "vault_submitted"
-        assert r_vault.json()["transfer"]["app_fee_minor"] == 100
+        assert r_vault.json()["transfer"]["app_fee"] == "1"
 
         # Idempotent replay on already-submitted transfer returns consistent 4 keys
         replay = client.post(
@@ -435,16 +436,16 @@ def test_transfer_replay_resumes_vault_and_409_uses_external_id_param(env) -> No
         assert dict(list_tf_route.calls.last.request.url.params) == {"externalId": "ext-409"}
 
 
-async def test_amount_to_minor_decode_jwt_and_upsert_transfer_unit(env) -> None:
-    assert amount_to_minor("10.555", "USD") == 1056
-    assert amount_to_minor("1000", "JPY") == 1000
-    assert amount_to_minor("1.5", "USDC") == 1_500_000
-    assert amount_to_minor("0.000001", "ETH") == 10**12
-    assert amount_to_minor("0", "USD") == 0
-    assert amount_to_minor("-5", "USD") == 0
-    assert amount_to_minor(None, "USD") == 0
+async def test_parse_amount_decode_jwt_and_upsert_transfer_unit(env) -> None:
+    assert format_decimal(parse_amount("10.555")) == "10.555"
+    assert format_decimal(parse_amount("1000")) == "1000"
+    assert format_decimal(parse_amount("1.5")) == "1.5"
+    assert format_decimal(parse_amount("0.000001")) == "0.000001"
+    assert format_decimal(parse_amount("0")) == "0"
+    assert format_decimal(parse_amount("-5")) == "0"
+    assert format_decimal(parse_amount(None)) == "0"
     with pytest.raises(DueAPIError) as bad_amt:
-        amount_to_minor("NaN", "USD")
+        parse_amount("NaN")
     assert bad_amt.value.status_code == 400
 
     assert _decode_jwt_payload("not-a-jwt") == {}
@@ -474,4 +475,4 @@ async def test_amount_to_minor_decode_jwt_and_upsert_transfer_unit(env) -> None:
     )
     assert updated["category"] == "external_sweep"
     assert updated["currency"] == "JPY"
-    assert updated["amount_minor"] == 15000
+    assert updated["amount"] == "15000"

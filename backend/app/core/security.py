@@ -6,11 +6,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
-def verify_due_webhook_signature(
-    raw_body: bytes,
-    signature_hex: str,
-    public_key_pem: str,
-) -> bool:
+def verify_due_webhook_signature(raw_body: bytes, signature_hex: str, public_key_pem: str) -> bool:
     """Verify Due's Ed25519 X-Webhook-Signature header over exact raw request bytes."""
     if not signature_hex or not public_key_pem.strip():
         return False

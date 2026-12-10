@@ -13,24 +13,23 @@ from app.schemas.onboarding import (
     EndorsementSummary,
     HostedLinkResponse,
 )
+from app.utils.due_mappers import find_video_id_check_id as _find_video_id_check_id
 
 _SUBMISSION_STATUS_ORDER = {"open": 1, "processing": 2, "completed": 3}
 
 
-def _find_video_id_check_id(submission: dict[str, Any]) -> str | None:
-    """Return checkId if the submission contains a sumsub_video_id external check."""
-    for check in submission.get("externalChecks") or []:
-        if isinstance(check, dict) and check.get("type") == "sumsub_video_id" and check.get("id"):
-            return str(check["id"])
-    return None
+async def _sync_compliance_state(user: CurrentUser, due_account_id: str, due: DueClient) -> list[EndorsementSummary]:
+    synced_at = datetime.now(UTC).isoformat()
+    for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
+        await upsert_rfi(user.id, rfi, last_event_at=synced_at)
+
+    for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
+        await upsert_submission(user.id, submission)
+
+    return await list_endorsements(user, due=due)
 
 
-async def upsert_submission(
-    user_id: str,
-    submission: dict[str, Any],
-    *,
-    due_rfi_id: str | None = None,
-) -> None:
+async def upsert_submission(user_id: str, submission: dict[str, Any], *, due_rfi_id: str | None = None) -> None:
     """Upsert a Due KYC/KYB submission monotonically (open -> processing -> completed)."""
     submission_id = submission.get("id")
     if not submission_id:
@@ -65,12 +64,7 @@ async def upsert_submission(
     await supabase.upsert_one("compliance_submissions", row, on_conflict="due_submission_id")
 
 
-async def upsert_rfi(
-    user_id: str,
-    rfi: dict[str, Any],
-    *,
-    last_event_at: str | None = None,
-) -> None:
+async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | None = None) -> None:
     """Upsert an information request and any nested submission."""
     rfi_id = rfi.get("id")
     if not rfi_id:
@@ -103,11 +97,7 @@ async def upsert_rfi(
     await supabase.upsert_one("information_requests", row, on_conflict="due_rfi_id")
 
 
-def build_open_compliance_tasks(
-    profile: dict[str, Any],
-    submissions: list[dict[str, Any]],
-    rfis: list[dict[str, Any]],
-) -> list[ComplianceTask]:
+def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[str, Any]], rfis: list[dict[str, Any]]) -> list[ComplianceTask]:
     """Build actionable open compliance tasks from local profile, submissions, and RFIs."""
     if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
         return []
@@ -167,11 +157,7 @@ async def count_open_compliance_tasks(user_id: str, profile: dict[str, Any]) -> 
     return len(build_open_compliance_tasks(profile, submissions, rfis))
 
 
-async def list_endorsements(
-    user: CurrentUser,
-    *,
-    due: DueClient | None = None,
-) -> list[EndorsementSummary]:
+async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) -> list[EndorsementSummary]:
     """Fetch and persist all Due endorsements for the current user."""
     due = due or get_due_client()
     supabase = get_supabase_client()
@@ -198,12 +184,7 @@ async def list_endorsements(
     return results
 
 
-async def request_endorsement(
-    user: CurrentUser,
-    code: str,
-    *,
-    due: DueClient | None = None,
-) -> EndorsementRequestResponse:
+async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | None = None) -> EndorsementRequestResponse:
     """Request a Due channel endorsement and persist any returned RFIs/submissions."""
     due = due or get_due_client()
     supabase = get_supabase_client()
@@ -214,7 +195,9 @@ async def request_endorsement(
         )
 
     try:
-        res = await due.post(f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={})
+        res = await due.post(
+            f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={}
+        )
     except DueAPIError as exc:
         raise DueAPIError(
             exc.status_code,
@@ -255,27 +238,7 @@ async def request_endorsement(
     )
 
 
-async def _sync_compliance_state(
-    user: CurrentUser,
-    due_account_id: str,
-    due: DueClient,
-) -> list[EndorsementSummary]:
-    synced_at = datetime.now(UTC).isoformat()
-    for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
-        await upsert_rfi(user.id, rfi, last_event_at=synced_at)
-
-    for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
-        await upsert_submission(user.id, submission)
-
-    return await list_endorsements(user, due=due)
-
-
-async def get_compliance_tasks(
-    user: CurrentUser,
-    *,
-    sync: bool = False,
-    due: DueClient | None = None,
-) -> ComplianceTasksResponse:
+async def get_compliance_tasks(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> ComplianceTasksResponse:
     """Return open compliance tasks and endorsement statuses for the current user."""
     due = due or get_due_client()
     supabase = get_supabase_client()
@@ -305,13 +268,7 @@ async def get_compliance_tasks(
     return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
 
-async def get_submission_hosted_link(
-    user: CurrentUser,
-    submission_id: str,
-    *,
-    due: DueClient | None = None,
-    settings: Settings | None = None,
-) -> HostedLinkResponse:
+async def get_submission_hosted_link(user: CurrentUser, submission_id: str, *, due: DueClient | None = None, settings: Settings | None = None) -> HostedLinkResponse:
     """Generate a hosted submission or Sumsub video-ID link for an open compliance task."""
     due = due or get_due_client()
     settings = settings or get_settings()
@@ -357,13 +314,7 @@ async def get_submission_hosted_link(
     )
 
 
-async def get_rfi_hosted_link(
-    user: CurrentUser,
-    rfi_id: str,
-    *,
-    due: DueClient | None = None,
-    settings: Settings | None = None,
-) -> HostedLinkResponse:
+async def get_rfi_hosted_link(user: CurrentUser, rfi_id: str, *, due: DueClient | None = None, settings: Settings | None = None) -> HostedLinkResponse:
     """Generate a hosted RFI session link for an information request."""
     due = due or get_due_client()
     settings = settings or get_settings()

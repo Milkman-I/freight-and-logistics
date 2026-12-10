@@ -14,7 +14,8 @@ app/
 ├── clients/         # Stateful async clients (DueClient, VaultClient, SupabaseClient)
 ├── schemas/         # Pydantic request/response models
 ├── routers/         # Thin HTTP routes (validation + auth + service call)
-└── services/        # Stateless async domain logic (module-level functions)
+├── services/        # Stateless async domain logic (module-level functions)
+└── utils/           # Pure, stateless utility helpers (money, jwt, datetime, channels, validation, mappers)
 ```
 
 ### Why `app/services/` Uses Functions Instead of Classes
@@ -47,28 +48,18 @@ Services are **stateless** domain modules (`onboarding.py`, `transfers.py`, `wal
 
 ## 3. Function Signatures, Types & Line Length
 
-- **Line length**: **100 characters** (`[tool.ruff] line-length = 100` in [pyproject.toml](pyproject.toml)).
-- **Single-line vs multi-line arguments**:
-  - Keep function signatures on **one line** when they fit within 100 characters.
-  - Let `ruff format` wrap signatures onto multiple lines (with trailing comma) when they exceed 100 characters.
+- **Line length**: **100 characters** (`[tool.ruff] line-length = 100` in [pyproject.toml](pyproject.toml)) for function bodies and expressions.
+- **Single-line `def` signatures**:
+  - Always keep `def` / `async def` function signature lines on **one line only**, even when they exceed 100 characters.
 - **Modern Python 3.12+ types**:
   - Always annotate all function parameters and return types.
   - Use built-in generics and `|` unions (`dict[str, Any]`, `list[dict[str, Any]]`, `str | None`, `-> None`), never `Optional`, `List`, or `Dict` from `typing`.
   - Use `Annotated[CurrentUser, Depends(get_current_user)]` in router handlers, or router/route `dependencies=[Depends(...)]` when the handler does not use the `user` object.
 
 ```python
-# Fits <= 100 chars -> one line
 async def list_wallets(user: CurrentUser) -> list[dict[str, Any]]:
 
-# > 100 chars -> wrapped by Ruff with keyword-only injectable deps
-async def create_transfer(
-    user: CurrentUser,
-    payload: CreateTransferRequest,
-    *,
-    due: DueClient | None = None,
-    vault_client: VaultClient | None = None,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+async def create_transfer(user: CurrentUser, payload: CreateTransferRequest, *, due: DueClient | None = None, vault_client: VaultClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
 ```
 
 ---

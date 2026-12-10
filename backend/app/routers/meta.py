@@ -16,10 +16,7 @@ async def runtime_config() -> dict[str, Any]:
 
 
 @router.get("/api/meta/categories")
-async def list_categories(
-    account_type: str = Query(default="individual", pattern="^(individual|business)$"),
-    next_cursor: str | None = Query(default=None, alias="next"),
-) -> Any:
+async def list_categories(account_type: str = Query(default="individual", pattern="^(individual|business)$"), next_cursor: str | None = Query(default=None, alias="next")) -> Any:
     """List Due onboarding account categories."""
     return await svc.list_categories(account_type, next_cursor)
 
@@ -37,10 +34,7 @@ async def list_country_subdivisions(country: str) -> Any:
 
 
 @router.get("/api/meta/channels")
-async def list_channels(
-    only_available: bool = Query(default=True),
-    due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None,
-) -> Any:
+async def list_channels(only_available: bool = Query(default=True), due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None) -> Any:
     """List payment channels, filtered to the user's account when authenticated."""
     return await svc.list_channels(only_available=only_available, due_account_id=due_account_id)
 
@@ -52,11 +46,7 @@ async def list_schemas() -> Any:
 
 
 @router.get("/api/meta/institutions/{country}/{schema}")
-async def list_institutions(
-    country: str,
-    schema: str,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> Any:
+async def list_institutions(country: str, schema: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> Any:
     """List financial institutions for a country and schema."""
     return await svc.list_institutions(user, country, schema)
 

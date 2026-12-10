@@ -16,28 +16,19 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 
 @router.get("/status", response_model=OnboardingStatusResponse)
-async def get_status(
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    sync: bool = Query(default=False),
-) -> OnboardingStatusResponse:
+async def get_status(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, and ToS status."""
     return await svc.get_onboarding_status(user, sync=sync)
 
 
 @router.post("/account", response_model=OnboardingAccountResponse)
-async def create_account(
-    payload: CreateOnboardingAccountRequest,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> OnboardingAccountResponse:
+async def create_account(payload: CreateOnboardingAccountRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> OnboardingAccountResponse:
     """Create or resume the user's Due onboarding account."""
     return await svc.ensure_onboarding_account(user, payload)
 
 
 @router.post("/tos/link")
-async def get_tos_link(
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    payload: TosLinkRequest | None = None,
-) -> dict[str, Any]:
+async def get_tos_link(user: Annotated[CurrentUser, Depends(get_current_user)], payload: TosLinkRequest | None = None) -> dict[str, Any]:
     """Return the hosted Terms of Service acceptance URL."""
     return await svc.get_tos_link(
         user,
@@ -46,10 +37,7 @@ async def get_tos_link(
 
 
 @router.post("/kyc/link")
-async def get_kyc_link(
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    payload: KycLinkRequest | None = None,
-) -> dict[str, Any]:
+async def get_kyc_link(user: Annotated[CurrentUser, Depends(get_current_user)], payload: KycLinkRequest | None = None) -> dict[str, Any]:
     """Generate a hosted Sumsub KYC link."""
     return await svc.get_kyc_link(
         user,

@@ -34,11 +34,7 @@ def _format_user_fee_row(row: dict[str, Any], settings: Settings) -> dict[str, A
     }
 
 
-async def list_users_with_fees(
-    *,
-    search: str | None = None,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+async def list_users_with_fees(*, search: str | None = None, settings: Settings | None = None) -> dict[str, Any]:
     """List all users from profiles along with their current and effective application fees."""
     settings = settings or get_settings()
     rows = await get_supabase_client().fetch_many(
@@ -67,12 +63,7 @@ async def list_users_with_fees(
     }
 
 
-async def update_user_fees(
-    user_id: str,
-    payload: UpdateUserFeesRequest,
-    *,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, settings: Settings | None = None) -> dict[str, Any]:
     """Update per-user application fee overrides (pass null to reset to global default)."""
     settings = settings or get_settings()
     supabase = get_supabase_client()
@@ -83,9 +74,7 @@ async def update_user_fees(
     updates: dict[str, Any] = {}
     if "app_fee_bps" in payload.model_fields_set:
         updates["app_fee_bps"] = (
-            payload.app_fee_bps
-            if payload.app_fee_bps is not None
-            else settings.default_app_fee_bps
+            payload.app_fee_bps if payload.app_fee_bps is not None else settings.default_app_fee_bps
         )
     if "app_fee_amount" in payload.model_fields_set:
         updates["app_fee_amount"] = (

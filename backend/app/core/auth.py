@@ -21,9 +21,7 @@ class CurrentUser(BaseModel):
     email: str = ""
 
 
-async def get_current_user(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> CurrentUser:
+async def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> CurrentUser:
     """Validate the Bearer JWT against Supabase Auth and return the current user."""
     if credentials is None or not credentials.credentials:
         raise DueAPIError(
@@ -58,9 +56,7 @@ async def get_current_user(
     return CurrentUser(id=str(user.id), email=getattr(user, "email", None) or "")
 
 
-async def get_optional_due_account_id(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> str | None:
+async def get_optional_due_account_id(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> str | None:
     """Best-effort lookup of the authenticated user's Due account ID, or None."""
     if credentials is None or not credentials.credentials:
         return None
@@ -117,9 +113,7 @@ async def require_verified_user(user: CurrentUser) -> tuple[dict[str, Any], str]
     return profile, due_account_id
 
 
-async def require_admin(
-    x_admin_key: Annotated[str, Header(alias="X-Admin-Key")] = "",
-) -> str:
+async def require_admin(x_admin_key: Annotated[str, Header(alias="X-Admin-Key")] = "") -> str:
     """Authorize admin callers strictly via the X-Admin-Key header."""
     settings = get_settings()
     if not settings.admin_api_key.strip():

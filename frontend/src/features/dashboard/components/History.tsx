@@ -121,7 +121,7 @@ export function History({
                     }`}
                   >
                     {t.direction === 'in' ? '+' : '−'}
-                    {money(t.amount_minor, t.currency)}
+                    {money(t.amount, t.currency)}
                   </td>
                 </tr>
               ))}

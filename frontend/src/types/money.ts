@@ -133,16 +133,16 @@ export type TransferRow = {
   due_transfer_id: string
   external_id: string | null
   direction: 'in' | 'out'
-  amount_minor: number
+  amount: number | string
   currency: string
   source_currency: string | null
   destination_currency: string | null
   rail: string | null
   status: string
   fx_rate: string | number | null
-  fee_minor: number
-  app_fee_minor: number
-  usd_equivalent_minor: number | null
+  fee: number | string
+  app_fee: number | string
+  usd_equivalent: number | string | null
   description: string
   counterparty: string
   category: string
