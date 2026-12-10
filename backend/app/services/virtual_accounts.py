@@ -30,32 +30,11 @@ def _extract_va_fields(
     if not beneficiary and details.get("firstName"):
         beneficiary = f"{details.get('firstName', '')} {details.get('lastName', '')}".strip()
 
-    has_bank_details = bool(
-        details
-        and any(
-            details.get(k)
-            for k in (
-                "accountNumber",
-                "IBAN",
-                "iban",
-                "routingNumber",
-                "sortCode",
-                "bsb",
-                "clabe",
-                "CLABE",
-                "pixKey",
-                "key",
-                "bankName",
-                "accountName",
-            )
-        )
-    )
-
     if deactivated_at or due_status in {"deactivated", "inactive", "closed"} or (
         is_active is False and virtual_account.get("issuedAt")
     ):
         status = "deactivated"
-    elif is_active is False or not has_issued_at or not has_bank_details or due_status in {"pending", "in_review", "processing"}:
+    elif is_active is False or not has_issued_at or not details or due_status in {"pending", "in_review", "processing"}:
         status = "pending"
     else:
         status = "active"
