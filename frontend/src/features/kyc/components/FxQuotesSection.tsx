@@ -31,15 +31,6 @@ type RoutePair = {
   speedScore: number
 }
 
-const CORRIDOR_PRESETS = [
-  { label: 'AED → USDT', src: 'AED', dst: 'USDT' },
-  { label: 'USDC → EUR', src: 'USDC', dst: 'EUR' },
-  { label: 'USD → EUR', src: 'USD', dst: 'EUR' },
-  { label: 'EUR → USD', src: 'EUR', dst: 'USD' },
-  { label: 'USD → GBP', src: 'USD', dst: 'GBP' },
-  { label: 'USDC → AED', src: 'USDC', dst: 'AED' },
-] as const
-
 const AMOUNT_PRESETS = ['100', '500', '1000', '5000'] as const
 
 function rankRoutePairs(
@@ -147,16 +138,6 @@ export function FxQuotesSection({
 
   const srcOption = sources.find((c) => c.currency === srcCurrency) ?? sources[0] ?? null
   const dstOption = destinations.find((c) => c.currency === dstCurrency) ?? destinations[0] ?? null
-
-  const availableCorridors = useMemo(
-    () =>
-      CORRIDOR_PRESETS.filter(
-        (c) =>
-          sources.some((s) => s.currency === c.src) &&
-          destinations.some((d) => d.currency === c.dst),
-      ),
-    [sources, destinations],
-  )
 
   const canSwap =
     Boolean(srcOption && dstOption) &&
@@ -301,15 +282,6 @@ export function FxQuotesSection({
     }
   }
 
-  function handleSelectCorridor(src: string, dst: string) {
-    setSrcCurrency(src)
-    setDstCurrency(dst)
-    setMode('send')
-    setReceiveAmount('')
-    setQuote(null)
-    setNotice(null)
-  }
-
   const qSrc = (quote?.source ?? {}) as QuoteSide
   const qDst = (quote?.destination ?? {}) as QuoteSide
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
@@ -351,31 +323,6 @@ export function FxQuotesSection({
         </p>
       ) : (
         <div className="mt-5 space-y-3">
-          {availableCorridors.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-muted">
-                Popular:
-              </span>
-              {availableCorridors.map((c) => {
-                const active = srcCur === c.src && dstCur === c.dst
-                return (
-                  <button
-                    key={c.label}
-                    type="button"
-                    onClick={() => handleSelectCorridor(c.src, c.dst)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-                      active
-                        ? 'border-[#163300] bg-[#163300] text-[#9FE870]'
-                        : 'border-line bg-fog text-ink hover:border-moss'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
           {/* Box 1: You send (From) */}
           <div className="rounded-2xl border border-line bg-fog/65 p-4 transition-colors focus-within:border-moss focus-within:bg-paper">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

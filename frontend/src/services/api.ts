@@ -476,22 +476,6 @@ export async function getMetaSchemas(): Promise<{ value: string; label: string }
   }))
 }
 
-const QUOTE_CURRENCY_PRIORITY = [
-  'USD',
-  'USDC',
-  'EUR',
-  'EURC',
-  'GBP',
-  'AED',
-  'AUD',
-  'CAD',
-  'CHF',
-  'MXN',
-  'BRL',
-  'NGN',
-  'USDT',
-]
-
 function toNumber(value: unknown): number {
   const num = Number(value)
   return Number.isFinite(num) ? num : 0
@@ -570,14 +554,7 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
         currency,
         channels: Array.from(byRail.values()).sort(sortCandidates),
       }))
-      .sort((a, b) => {
-        const ia = QUOTE_CURRENCY_PRIORITY.indexOf(a.currency)
-        const ib = QUOTE_CURRENCY_PRIORITY.indexOf(b.currency)
-        if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib
-        if (ia !== -1 && ib === -1) return -1
-        if (ib !== -1 && ia === -1) return 1
-        return a.currency.localeCompare(b.currency)
-      })
+      .sort((a, b) => a.currency.localeCompare(b.currency))
 
   return {
     sources: toSortedCurrencies(srcMap),

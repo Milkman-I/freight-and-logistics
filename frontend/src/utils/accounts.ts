@@ -127,7 +127,7 @@ export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut =
   }
 }
 
-const LOCAL_FLAGS: Record<string, string> = {
+const CURRENCY_FLAGS: Record<string, string> = {
   USD: 'us',
   EUR: 'eu',
   GBP: 'gb',
@@ -144,9 +144,6 @@ const LOCAL_FLAGS: Record<string, string> = {
   INR: 'in',
   ZAR: 'za',
   TRY: 'tr',
-}
-
-const REMOTE_FLAGS: Record<string, string> = {
   BDT: 'bd',
   BOB: 'bo',
   CLP: 'cl',
@@ -182,12 +179,20 @@ const REMOTE_FLAGS: Record<string, string> = {
   ZMW: 'zm',
 }
 
+const CRYPTO_SVGS: Record<string, string> = {
+  USDC: '/tokens/usdc.svg',
+  USDT: '/tokens/usdt.svg',
+  ETH: '/tokens/eth.svg',
+  EURC: '/flags/eu.svg',
+  BRLA: '/flags/br.svg',
+  USDG: '/flags/us.svg',
+}
+
 export function currencyFlagUrl(currency: string): string | null {
   const cur = currency.toUpperCase()
-  const local = LOCAL_FLAGS[cur]
-  if (local) return `/flags/${local}.svg`
-  const remote = REMOTE_FLAGS[cur]
-  return remote ? `https://flagcdn.com/${remote}.svg` : null
+  if (CRYPTO_SVGS[cur]) return CRYPTO_SVGS[cur]
+  const code = CURRENCY_FLAGS[cur]
+  return code ? `/flags/${code}.svg` : null
 }
 
 export function accountName(a: VirtualAccountRow): string {
