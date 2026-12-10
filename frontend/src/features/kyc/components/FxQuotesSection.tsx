@@ -87,7 +87,6 @@ export function FxQuotesSection({
   const [sendAmount, setSendAmount] = useState('1000')
   const [receiveAmount, setReceiveAmount] = useState('')
   const [quote, setQuote] = useState<Record<string, unknown> | null>(null)
-  const [selectedRoute, setSelectedRoute] = useState<RoutePair | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const reqSeqRef = useRef(0)
@@ -205,7 +204,6 @@ export function FxQuotesSection({
             fxRate: fx.rate,
             fxMarkup: fx.markupBps,
           })
-          setSelectedRoute(candidates[0])
           if (quoteMode === 'send' && fx.amountOut !== undefined) {
             setReceiveAmount(String(fx.amountOut))
           } else if (quoteMode === 'receive' && fx.amountIn !== undefined) {
@@ -216,7 +214,6 @@ export function FxQuotesSection({
         } catch (err) {
           if (seq !== reqSeqRef.current) return
           setQuote(null)
-          setSelectedRoute(null)
           setNotice({
             kind: 'error',
             message: err instanceof Error ? err.message : 'Could not fetch public FX quote.',
@@ -247,7 +244,6 @@ export function FxQuotesSection({
           const res = await estimateTransfer(payload)
           if (seq !== reqSeqRef.current) return
           setQuote(res)
-          setSelectedRoute(route)
           const resSrc = (res.source ?? {}) as QuoteSide
           const resDst = (res.destination ?? {}) as QuoteSide
           if (quoteMode === 'send' && resDst.amount !== undefined) {
@@ -265,7 +261,6 @@ export function FxQuotesSection({
 
       if (seq !== reqSeqRef.current) return
       setQuote(null)
-      setSelectedRoute(null)
       setNotice({
         kind: 'error',
         message: lastErr instanceof Error ? lastErr.message : 'Could not fetch transfer quote.',
@@ -298,7 +293,6 @@ export function FxQuotesSection({
     setSrcCurrency(dstOption.currency)
     setDstCurrency(srcOption.currency)
     setQuote(null)
-    setSelectedRoute(null)
     setNotice(null)
     if (mode === 'send') {
       setReceiveAmount('')
@@ -313,14 +307,12 @@ export function FxQuotesSection({
     setMode('send')
     setReceiveAmount('')
     setQuote(null)
-    setSelectedRoute(null)
     setNotice(null)
   }
 
   const qSrc = (quote?.source ?? {}) as QuoteSide
   const qDst = (quote?.destination ?? {}) as QuoteSide
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
-  const fxMarkup = quote?.fxMarkup !== undefined ? Number(quote.fxMarkup) : null
   const expiresAt = quote?.expiresAt ? String(quote.expiresAt) : null
   const srcCur = qSrc.currency ?? srcOption?.currency ?? ''
   const dstCur = qDst.currency ?? dstOption?.currency ?? ''
@@ -439,7 +431,6 @@ export function FxQuotesSection({
                     onChange={(v) => {
                       setSrcCurrency(v)
                       setQuote(null)
-                      setSelectedRoute(null)
                     }}
                     options={sourceOptions}
                   />
@@ -500,7 +491,6 @@ export function FxQuotesSection({
                     onChange={(v) => {
                       setDstCurrency(v)
                       setQuote(null)
-                      setSelectedRoute(null)
                     }}
                     options={destOptions}
                   />
@@ -512,7 +502,7 @@ export function FxQuotesSection({
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <PillButton
               type="button"
-              disabled={busy || !verified || !srcOption || !dstOption}
+              disabled={busy || !srcOption || !dstOption}
               onClick={() => {
                 if (srcOption && dstOption) {
                   void fetchLiveQuote(srcOption, dstOption, mode, activeAmount)
@@ -568,59 +558,6 @@ export function FxQuotesSection({
                 {qDst.amount ?? '—'} {dstCur}
               </p>
             </div>
-          </div>
-
-          <div className="mt-3 space-y-1.5 border-t border-moss/20 pt-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-                Fee &amp; Rate Details
-              </p>
-              {selectedRoute && (
-                <span className="rounded-full bg-paper/80 px-2.5 py-0.5 text-[10px] font-bold text-[#163300]">
-                  Cheapest &amp; fastest · {selectedRoute.dst.speed}
-                </span>
-              )}
-            </div>
-            {qSrc.fee !== undefined && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Source transfer fee</span>
-                <span className="font-mono font-bold text-ink">
-                  {qSrc.fee} {srcCur}
-                </span>
-              </div>
-            )}
-            {qDst.fee !== undefined && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Destination payout fee</span>
-                <span className="font-mono font-bold text-ink">
-                  {qDst.fee} {dstCur}
-                </span>
-              </div>
-            )}
-            {(qSrc.applicationFee !== undefined || qDst.applicationFee !== undefined) && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">F&amp;L platform fee</span>
-                <span className="font-mono font-bold text-ink">
-                  {qSrc.applicationFee ? `${qSrc.applicationFee} ${srcCur}` : ''}
-                  {qSrc.applicationFee && qDst.applicationFee ? ' + ' : ''}
-                  {qDst.applicationFee ? `${qDst.applicationFee} ${dstCur}` : ''}
-                </span>
-              </div>
-            )}
-            {fxRate !== null && Number.isFinite(fxRate) && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Quoted FX rate</span>
-                <span className="font-mono font-bold text-ink">
-                  1 {dstCur} = {fxRate.toFixed(6)} {srcCur}
-                </span>
-              </div>
-            )}
-            {fxMarkup !== null && Number.isFinite(fxMarkup) && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">FX spread markup</span>
-                <span className="font-mono font-bold text-ink">{fxMarkup} bps</span>
-              </div>
-            )}
           </div>
         </div>
       )}

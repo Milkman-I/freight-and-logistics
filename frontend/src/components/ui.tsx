@@ -284,6 +284,15 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
   )
 }
 
+const CRYPTO_ICONS: Record<string, { bg: string; fg: string; symbol: string }> = {
+  USDC: { bg: '#2775CA', fg: '#FFFFFF', symbol: '$' },
+  EURC: { bg: '#2775CA', fg: '#FFFFFF', symbol: '€' },
+  USDT: { bg: '#26A17B', fg: '#FFFFFF', symbol: '₮' },
+  BRLA: { bg: '#16A34A', fg: '#FFFFFF', symbol: 'R$' },
+  USDG: { bg: '#0EA5E9', fg: '#FFFFFF', symbol: 'G' },
+  ETH: { bg: '#627EEA', fg: '#FFFFFF', symbol: 'Ξ' },
+}
+
 export function CurrencyIcon({
   currency,
   fallback,
@@ -293,13 +302,41 @@ export function CurrencyIcon({
   fallback: string
   tone?: 'spring' | 'dark'
 }) {
-  const src = currencyFlagUrl(currency)
-  if (src) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const cur = currency.toUpperCase()
+  const crypto = CRYPTO_ICONS[cur]
+  if (crypto) {
+    return (
+      <svg
+        viewBox="0 0 40 40"
+        aria-hidden
+        className="h-10 w-10 shrink-0 rounded-full ring-1 ring-line/70"
+      >
+        <circle cx="20" cy="20" r="20" fill={crypto.bg} />
+        <text
+          x="20"
+          y="21"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={crypto.fg}
+          fontSize={crypto.symbol.length > 1 ? '13' : '18'}
+          fontWeight="800"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+        >
+          {crypto.symbol}
+        </text>
+      </svg>
+    )
+  }
+
+  const src = currencyFlagUrl(cur)
+  if (src && !imgFailed) {
     return (
       <img
         src={src}
         alt=""
         aria-hidden
+        onError={() => setImgFailed(true)}
         className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-line/70"
       />
     )

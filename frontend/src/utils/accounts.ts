@@ -127,7 +127,7 @@ export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut =
   }
 }
 
-const CURRENCY_FLAGS: Record<string, string> = {
+const LOCAL_FLAGS: Record<string, string> = {
   USD: 'us',
   EUR: 'eu',
   GBP: 'gb',
@@ -146,9 +146,48 @@ const CURRENCY_FLAGS: Record<string, string> = {
   TRY: 'tr',
 }
 
+const REMOTE_FLAGS: Record<string, string> = {
+  BDT: 'bd',
+  BOB: 'bo',
+  CLP: 'cl',
+  CNY: 'cn',
+  CRC: 'cr',
+  DKK: 'dk',
+  DOP: 'do',
+  EGP: 'eg',
+  GHS: 'gh',
+  GTQ: 'gt',
+  HKD: 'hk',
+  HNL: 'hn',
+  IDR: 'id',
+  ILS: 'il',
+  JMD: 'jm',
+  KES: 'ke',
+  KRW: 'kr',
+  MYR: 'my',
+  NOK: 'no',
+  NZD: 'nz',
+  PHP: 'ph',
+  PKR: 'pk',
+  PLN: 'pl',
+  SAR: 'sa',
+  SEK: 'se',
+  SLE: 'sl',
+  THB: 'th',
+  TZS: 'tz',
+  UGX: 'ug',
+  VND: 'vn',
+  XAF: 'cm',
+  XOF: 'sn',
+  ZMW: 'zm',
+}
+
 export function currencyFlagUrl(currency: string): string | null {
-  const code = CURRENCY_FLAGS[currency.toUpperCase()]
-  return code ? `/flags/${code}.svg` : null
+  const cur = currency.toUpperCase()
+  const local = LOCAL_FLAGS[cur]
+  if (local) return `/flags/${local}.svg`
+  const remote = REMOTE_FLAGS[cur]
+  return remote ? `https://flagcdn.com/${remote}.svg` : null
 }
 
 export function accountName(a: VirtualAccountRow): string {
