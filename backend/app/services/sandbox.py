@@ -4,7 +4,7 @@ from app.clients.due import DueClient, get_due_client
 from app.core.auth import CurrentUser, require_due_account
 from app.core.errors import DueAPIError
 from app.db.virtual_accounts import get_user_virtual_account
-from app.schemas.transfers import SandboxPayinRequest, SandboxRejectRequest
+from app.schemas.sandbox import SandboxPayinRequest, SandboxRejectRequest
 
 _SCHEMA_TO_DEFAULT_RAIL: dict[str, str] = {
     "bank_sepa": "sepa",

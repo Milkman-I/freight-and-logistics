@@ -338,7 +338,7 @@ def test_stale_kyc_webhook_does_not_overwrite_newer_profile(env) -> None:
         kyc_status="approved",
         tos_status="accepted",
     )
-    env.store["profiles"][0]["updated_at"] = "2026-12-07T12:00:00Z"
+    env.store["profiles"][0]["last_kyc_event_at"] = "2026-12-07T12:00:00Z"
     with TestClient(app) as client:
         raw_stale, sig_stale = sign_webhook(
             env.wh_priv,

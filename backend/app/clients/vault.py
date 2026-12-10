@@ -111,7 +111,7 @@ class VaultClient:
         """Sign an intent signable hash using a Due MPC Vault key."""
         resp = await self._challenge_response(
             "/v1/vaults/sign",
-            {"payload": {"keyId": vault_key_id, "hash": hash_hex}},
+            {"keyId": vault_key_id, "hash": hash_hex},
             delegated_user_id=delegated_user_id,
         )
         return str(require_field(resp, "signature", context="vault sign"))

@@ -52,6 +52,9 @@ async def set_wallet_primary(user_id: str, wallet_id: str, *, is_primary: bool =
 
 async def promote_wallet_primary(user_id: str, wallet_id: str) -> dict[str, Any]:
     """Promote an existing wallet to primary for the user."""
+    existing = await get_user_wallet(user_id, wallet_id)
+    if not existing:
+        raise DueAPIError(404, "wallet_not_found", "Wallet not found.")
     await clear_primary_wallets(user_id)
     updated = await set_wallet_primary(user_id, wallet_id, is_primary=True)
     if not updated:

@@ -6,7 +6,7 @@ from fastapi import Depends, Header, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from supabase_auth.errors import AuthError
 
-from app.clients.due import get_due_client
+from app.clients.due import DueClient, get_due_client
 from app.clients.supabase import get_supabase_client
 from app.config import get_settings
 from app.core.errors import DueAPIError
@@ -91,15 +91,22 @@ async def require_due_account(user: CurrentUser) -> tuple[dict[str, Any], str]:
     return profile, str(due_account_id)
 
 
+async def sync_profile_from_due(user_id: str, due_account_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+    """Fetch latest account state from Due and persist KYC/ToS/status updates into profiles."""
+    account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
+    updates = extract_account_updates(account)
+    if updates:
+        updated = await update_profile(user_id, updates)
+        if updated:
+            return updated[0]
+    return await get_user_profile(user_id)
+
+
 async def require_verified_user(user: CurrentUser) -> tuple[dict[str, Any], str]:
     """Ensure the user has approved KYC/KYB and accepted ToS, syncing from Due if blocked."""
     profile, due_account_id = await require_due_account(user)
     if profile.get("kyc_status") != "approved" or profile.get("tos_status") != "accepted":
-        account = await get_due_client().get(f"/v1/accounts/{due_account_id}")
-        updates = extract_account_updates(account)
-        if updates:
-            await update_profile(user.id, updates)
-            profile = await get_user_profile(user.id)
+        profile = await sync_profile_from_due(user.id, due_account_id)
 
     if profile.get("kyc_status") != "approved":
         raise DueAPIError(

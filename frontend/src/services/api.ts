@@ -512,7 +512,9 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
   sources: QuoteCurrencyOption[]
   destinations: QuoteCurrencyOption[]
 }> {
-  const res = await apiRequest<unknown>(`/api/meta/channels?only_available=${onlyAvailable}`)
+  const res = await apiRequest<unknown>(`/api/meta/channels?only_available=${onlyAvailable}`, {
+    auth: onlyAvailable,
+  })
   const rawList = extractList(res, 'channels', 'items')
   const srcMap = new Map<string, Map<string, QuoteRailCandidate>>()
   const dstMap = new Map<string, Map<string, QuoteRailCandidate>>()

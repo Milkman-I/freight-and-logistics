@@ -3,7 +3,7 @@ from typing import Any
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
 from app.config import Settings, get_settings
-from app.core.auth import CurrentUser, require_due_account
+from app.core.auth import CurrentUser, require_due_account, sync_profile_from_due
 from app.core.errors import DueAPIError
 from app.db.compliance import (
     get_rfi,
@@ -185,6 +185,8 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
     if profile.get("kyc_status") != "approved":
+        profile = await sync_profile_from_due(user.id, due_account_id)
+    if profile.get("kyc_status") != "approved":
         raise DueAPIError(
             403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
         )
@@ -313,5 +315,5 @@ async def get_rfi_hosted_link(user: CurrentUser, rfi_id: str, *, due: DueClient 
         sub_id = rfi_row["active_submission_id"]
         url = f"{settings.due_app_url.rstrip('/')}/kyc_submissions/{sub_id}?token={res['token']}"
     if not url:
-        raise DueAPIError(502, "missing_rfi_link", "Due did not return a hosted RFI link.")
+        raise DueAPIError(502, "due_malformed_response", "Due did not return a hosted RFI link.")
     return HostedLinkResponse(url=str(url), kind="rfi_session")

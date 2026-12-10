@@ -23,7 +23,7 @@ from app.services.fees import get_user_fee
 from app.services.wallets import get_owned_wallet
 from app.utils.jwt import decode_jwt_payload
 from app.utils.money import format_decimal, get_transfer_fee, parse_amount
-from app.utils.price import build_quote_body, compute_usd_amount
+from app.utils.quotes import build_quote_body, compute_usd_amount
 
 # --- Validation & Limit Helpers ---
 
@@ -60,7 +60,7 @@ async def _check_quote_limits(user_id: str, quote_token: str, due: DueClient, se
     claims = decode_jwt_payload(quote_token)
     for leg_key in ("source", "destination"):
         leg = claims.get(leg_key)
-        if isinstance(leg, dict) and leg.get("amount") and leg.get("currency"):
+        if isinstance(leg, dict) and leg.get("currency") and parse_amount(leg.get("amount")) > 0:
             usd_amount = await compute_usd_amount(leg["amount"], leg["currency"], due)
             await _check_transfer_limits(user_id, usd_amount, settings)
             return usd_amount
@@ -185,6 +185,24 @@ async def _replay_existing_transfer(
         }
 
     due_transfer = await due.get(f"/v1/transfers/{existing_tx['due_transfer_id']}", account_id=due_account_id)
+    if due_transfer.get("status") != "awaiting_funds":
+        tx_row = await upsert_transfer(
+            user_id,
+            due_transfer,
+            direction=existing_tx.get("direction") or "out",
+            wallet_id=existing_tx.get("wallet_id"),
+            recipient_id=existing_tx.get("recipient_id") or fallback_recipient_id,
+            external_id=external_id,
+        )
+        return {
+            "transfer": tx_row,
+            "execution_mode": "idempotent_replay",
+            "funding_address": None,
+            "transfer_instructions": None,
+        }
+
+    stored_wallet_id = existing_tx.get("wallet_id")
+    funding_wallet = await get_owned_wallet(user_id, str(stored_wallet_id)) if stored_wallet_id else wallet
     raw_usd = existing_tx.get("usd_equivalent")
     tx_row, execution_mode, funding_address = await _fund_transfer(
         user_id=user_id,
@@ -193,7 +211,7 @@ async def _replay_existing_transfer(
         due_account_id=due_account_id,
         transfer=due_transfer,
         tx_row=existing_tx,
-        wallet=wallet,
+        wallet=funding_wallet,
         recipient_id=existing_tx.get("recipient_id") or fallback_recipient_id,
         external_id=external_id,
         usd_amount=parse_amount(raw_usd) if raw_usd is not None else None,
@@ -342,13 +360,13 @@ async def create_transfer(user: CurrentUser, payload: CreateTransferRequest, *, 
     transfer = await _create_due_transfer(due, due_account_id, body, payload.external_id)
     require_field(transfer, "id", context="create transfer")
 
-    if usd_amount is None:
+    was_prechecked = usd_amount is not None
+    if not was_prechecked:
         src = transfer.get("source") or {}
         if src.get("amount") and src.get("currency"):
             usd_amount = await compute_usd_amount(src["amount"], src["currency"], due)
-            await _check_transfer_limits(user.id, usd_amount, settings)
 
-    # Persist immediately so a failure in vault signing or funding_address never orphans the transfer.
+    # Persist immediately so a failure in limits, vault signing, or funding_address never orphans the transfer.
     tx_row = await upsert_transfer(
         user.id,
         transfer,
@@ -358,6 +376,9 @@ async def create_transfer(user: CurrentUser, payload: CreateTransferRequest, *, 
         external_id=payload.external_id,
         usd_equivalent=usd_amount,
     )
+
+    if not was_prechecked and usd_amount is not None:
+        await _check_transfer_limits(user.id, usd_amount, settings)
 
     tx_row, execution_mode, funding_address = await _fund_transfer(
         user_id=user.id,
@@ -412,8 +433,9 @@ async def get_transfer(user: CurrentUser, transfer_id: str, *, sync: bool = Fals
     row = await get_user_transfer(user.id, transfer_id)
     if not row:
         raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
-    if sync and row.get("due_transfer_id"):
-        transfer = await due.get(f"/v1/transfers/{row['due_transfer_id']}", account_id=due_account_id)
+    due_tf_id = row.get("due_transfer_id")
+    if sync and due_tf_id and not str(due_tf_id).startswith("txn_"):
+        transfer = await due.get(f"/v1/transfers/{due_tf_id}", account_id=due_account_id)
         row = await upsert_transfer(
             user.id,
             transfer,

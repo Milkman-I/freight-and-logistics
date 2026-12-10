@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from app.config import get_settings
 from app.core.auth import CurrentUser, get_current_user
 from app.core.errors import DueAPIError
-from app.schemas.transfers import SandboxPayinRequest, SandboxRejectRequest
+from app.schemas.sandbox import SandboxPayinRequest, SandboxRejectRequest
 from app.services import sandbox as svc
 
 

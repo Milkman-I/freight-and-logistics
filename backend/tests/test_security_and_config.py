@@ -18,10 +18,10 @@ from app.core.security import (
     verify_due_webhook_signature,
 )
 from app.schemas.onboarding import CreateOnboardingAccountRequest
+from app.schemas.sandbox import SandboxRejectRequest
 from app.schemas.transfers import (
     CreateTransferRequest,
     FxQuoteRequest,
-    SandboxRejectRequest,
     TransferQuoteRequest,
 )
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest

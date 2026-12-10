@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -5,6 +6,7 @@ from typing import Any
 import httpx
 from postgrest.exceptions import APIError
 
+from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 from app.core.security import verify_due_webhook_signature
@@ -20,6 +22,7 @@ from app.utils.due_mappers import map_due_kyc_status
 from app.utils.money import format_decimal, parse_amount
 
 EventHandler = Callable[[dict[str, Any], str | None], Awaitable[None]]
+_EVENT_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 async def _get_user_id_by_due_account(due_account_id: str | None) -> str | None:
@@ -33,14 +36,16 @@ async def _handle_tos_accepted(data: dict[str, Any], occurred_at: str | None) ->
     user_id = await _get_user_id_by_due_account(data.get("id"))
     if not user_id:
         return
-    existing = await get_profile(user_id, columns="updated_at")
-    if is_older_event(occurred_at, existing.get("updated_at") if existing else None):
+    existing = await get_profile(user_id, columns="last_tos_event_at")
+    if is_older_event(occurred_at, existing.get("last_tos_event_at") if existing else None):
         return
     tos_obj = data.get("tos") or {}
     updates: dict[str, Any] = {
         "tos_status": tos_obj.get("status") or "accepted",
         "tos_accepted_at": tos_obj.get("acceptedAt"),
     }
+    if occurred_at:
+        updates["last_tos_event_at"] = occurred_at
     if data.get("status") == "deactivated":
         updates["status"] = "deactivated"
     elif data.get("status") in ("active", "onboarding"):
@@ -52,13 +57,15 @@ async def _handle_kyc_status_changed(data: dict[str, Any], occurred_at: str | No
     user_id = await _get_user_id_by_due_account(data.get("id"))
     if not user_id:
         return
-    existing = await get_profile(user_id, columns="updated_at")
-    if is_older_event(occurred_at, existing.get("updated_at") if existing else None):
+    existing = await get_profile(user_id, columns="last_kyc_event_at")
+    if is_older_event(occurred_at, existing.get("last_kyc_event_at") if existing else None):
         return
     updates: dict[str, Any] = {}
     kyc_status = (data.get("kyc") or {}).get("status")
     if kyc_status:
         updates["kyc_status"] = map_due_kyc_status(kyc_status)
+    if occurred_at:
+        updates["last_kyc_event_at"] = occurred_at
     if data.get("status") == "deactivated":
         updates["status"] = "deactivated"
     elif data.get("status") in ("active", "onboarding"):
@@ -106,10 +113,15 @@ async def _handle_endorsement_changed(data: dict[str, Any], occurred_at: str | N
     )
 
 
-async def _handle_virtual_account_updated(data: dict[str, Any], _occurred_at: str | None) -> None:
+async def _handle_virtual_account_updated(data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _get_user_id_by_due_account(data.get("ownerId"))
-    if user_id and data.get("key"):
-        await upsert_virtual_account(user_id, data)
+    va_key = data.get("key")
+    if not (user_id and va_key):
+        return
+    existing = await get_supabase_client().fetch_one("virtual_accounts", {"due_va_key": va_key}, columns="updated_at")
+    if is_older_event(occurred_at, existing.get("updated_at") if existing else None):
+        return
+    await upsert_virtual_account(user_id, data)
 
 
 async def _handle_transfer_status_changed(data: dict[str, Any], occurred_at: str | None) -> None:
@@ -137,24 +149,29 @@ async def _handle_transfer_status_changed(data: dict[str, Any], occurred_at: str
         await update_transfer_event_time(row["id"], occurred_at)
 
 
-async def _handle_transaction_confirmed(data: dict[str, Any], _occurred_at: str | None) -> None:
+async def _handle_transaction_confirmed(data: dict[str, Any], occurred_at: str | None) -> None:
     user_id = await _get_user_id_by_due_account(data.get("ownerId"))
     tx_id = data.get("id")
     if not (user_id and tx_id) or data.get("transferId"):
         return
+    due_tf_id = f"txn_{tx_id}"
+    existing = await get_transfer_by_due_id(due_tf_id, columns="last_event_at")
+    if is_older_event(occurred_at, existing.get("last_event_at") if existing else None):
+        return
     currency = str(data.get("currency") or "USD").upper()
-    await save_transfer(
-        {
-            "user_id": user_id,
-            "due_transfer_id": f"txn_{tx_id}",
-            "direction": "in",
-            "amount": format_decimal(parse_amount(data.get("amount"))),
-            "currency": currency,
-            "rail": data.get("rail"),
-            "status": "settled",
-            "description": data.get("reference") or str(data.get("rail") or "deposit"),
-        }
-    )
+    row: dict[str, Any] = {
+        "user_id": user_id,
+        "due_transfer_id": due_tf_id,
+        "direction": "in",
+        "amount": format_decimal(parse_amount(data.get("amount"))),
+        "currency": currency,
+        "rail": data.get("rail"),
+        "status": "settled",
+        "description": data.get("reference") or str(data.get("rail") or "deposit"),
+    }
+    if occurred_at:
+        row["last_event_at"] = occurred_at
+    await save_transfer(row)
 
 
 _EVENT_HANDLERS: dict[str, EventHandler] = {
@@ -199,6 +216,36 @@ async def process_due_webhook(raw_body: bytes, signature_hex: str, *, settings: 
     occurred_at = event.get("occurredAt")
     attempted_at = event.get("attemptedAt")
 
+    lock = _EVENT_LOCKS.setdefault(str(event_id), asyncio.Lock()) if event_id else None
+    if lock is not None:
+        async with lock:
+            return await _process_due_event_locked(
+                event=event,
+                event_id=str(event_id),
+                event_type=event_type,
+                data=data,
+                occurred_at=occurred_at,
+                attempted_at=attempted_at,
+            )
+    return await _process_due_event_locked(
+        event=event,
+        event_id=None,
+        event_type=event_type,
+        data=data,
+        occurred_at=occurred_at,
+        attempted_at=attempted_at,
+    )
+
+
+async def _process_due_event_locked(
+    *,
+    event: dict[str, Any],
+    event_id: str | None,
+    event_type: str,
+    data: dict[str, Any],
+    occurred_at: str | None,
+    attempted_at: str | None,
+) -> dict[str, Any]:
     if event_id:
         seen = await get_webhook_event(event_id)
         if seen and seen.get("processed"):

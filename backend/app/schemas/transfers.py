@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -16,7 +16,11 @@ class FxQuoteRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_amounts(self) -> Self:
-        """Ensure provided FX amounts are finite positive decimals."""
+        """Require exactly one of amount_in or amount_out as a finite positive decimal."""
+        has_in = self.amount_in is not None
+        has_out = self.amount_out is not None
+        if has_in == has_out:
+            raise ValueError("Provide exactly one of 'amount_in' or 'amount_out'.")
         if self.amount_in is not None:
             parse_decimal(self.amount_in, allow_zero=False)
         if self.amount_out is not None:
@@ -38,7 +42,7 @@ class QuoteSideInput(BaseModel):
     rail: str = Field(min_length=1)
     currency: str = Field(min_length=3, max_length=10)
     amount: str | None = None
-    channel_type: str | None = None
+    channel_type: Literal["deposit", "static_deposit", "withdrawal"] | None = None
 
     @model_validator(mode="after")
     def validate_amount(self) -> Self:
@@ -55,8 +59,8 @@ class TransferQuoteRequest(BaseModel):
     destination: QuoteSideInput
 
     @model_validator(mode="after")
-    def validate_at_least_one_positive_amount(self) -> Self:
-        """Require at least one leg to specify a positive amount."""
+    def validate_exactly_one_positive_leg(self) -> Self:
+        """Require exactly one leg to specify a positive amount."""
         src_val = (
             parse_decimal(self.source.amount, allow_zero=True)
             if self.source.amount is not None
@@ -67,8 +71,8 @@ class TransferQuoteRequest(BaseModel):
             if self.destination.amount is not None
             else Decimal(0)
         )
-        if src_val <= 0 and dst_val <= 0:
-            raise ValueError("Either source.amount or destination.amount must be greater than 0.")
+        if (src_val > 0) == (dst_val > 0):
+            raise ValueError("Specify a positive amount on either source or destination, not both.")
         return self
 
 
@@ -81,22 +85,3 @@ class CreateTransferRequest(BaseModel):
     memo: str | None = Field(default=None, max_length=140)
     purpose_code: str | None = None
     external_id: str = Field(min_length=1, max_length=120)
-
-
-class SandboxRejectRequest(BaseModel):
-    """Payload to simulate a Sumsub KYC rejection in sandbox."""
-
-    reject_type: str = Field(default="FINAL", pattern="^(FINAL|RETRY)$")
-
-
-class SandboxPayinRequest(BaseModel):
-    """Payload to simulate an incoming fiat pay-in in sandbox."""
-
-    virtual_account_id: str | None = None
-    currency: str = "EUR"
-    rail: str = "sepa"
-    amount: str = "100.00"
-    reference: str | None = None
-    sender: dict[str, Any] | None = None
-    recipient: dict[str, Any] | None = None
-    external_link: str | None = None

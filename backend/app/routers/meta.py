@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.auth import CurrentUser, get_current_user, get_optional_due_account_id
 from app.schemas.transfers import FxQuoteRequest
@@ -10,7 +10,7 @@ router = APIRouter(tags=["meta", "fx"])
 
 
 @router.get("/api/meta/config")
-async def runtime_config() -> dict[str, Any]:
+async def get_runtime_config() -> dict[str, Any]:
     """Return public runtime configuration (default settlement rail and sandbox flags)."""
     return svc.get_runtime_config()
 
@@ -28,7 +28,7 @@ async def list_countries() -> Any:
 
 
 @router.get("/api/meta/countries/{country}/subdivisions")
-async def list_country_subdivisions(country: str) -> Any:
+async def list_country_subdivisions(country: str = Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")) -> Any:
     """List subdivisions for a given 2-letter ISO country code."""
     return await svc.list_country_subdivisions(country)
 
@@ -52,12 +52,12 @@ async def list_institutions(country: str, schema: str, user: Annotated[CurrentUs
 
 
 @router.get("/api/fx/markets")
-async def fx_markets() -> Any:
+async def list_fx_markets() -> Any:
     """List public FX markets and ask rates."""
     return await svc.get_fx_markets()
 
 
 @router.post("/api/fx/quote")
-async def fx_quote(payload: FxQuoteRequest) -> Any:
+async def create_fx_quote(payload: FxQuoteRequest) -> Any:
     """Create a 30-second executable FX quote."""
     return await svc.create_fx_quote(payload)

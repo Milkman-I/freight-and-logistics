@@ -135,7 +135,7 @@ def test_business_kyb_onboarding_resume_status_sync_and_links(env) -> None:
 
 @respx.mock
 def test_onboarding_409_paginated_recovery_and_unit_helpers(env) -> None:
-    from app.services.onboarding import build_tos_url, map_due_kyc_status
+    from app.utils.due_mappers import build_tos_url, map_due_kyc_status
 
     assert map_due_kyc_status(None) == "not_started"
     assert map_due_kyc_status("something_new") == "under_review"
@@ -158,7 +158,7 @@ def test_onboarding_409_paginated_recovery_and_unit_helpers(env) -> None:
             json={"code": "err_account_external_id_conflict", "message": "already exists"},
         )
     )
-    respx.get("https://api.sandbox.due.network/v1/accounts").mock(
+    respx.get("https://api.sandbox.due.network/v1/accounts/paginate").mock(
         side_effect=[
             httpx.Response(
                 200, json={"items": [{"id": "acct_other", "externalId": "u2"}], "next": "c2"}

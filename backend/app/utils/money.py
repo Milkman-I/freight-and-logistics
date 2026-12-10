@@ -47,5 +47,7 @@ def format_decimal(value: Decimal) -> str:
 
 def get_transfer_fee(src: dict[str, Any], dst: dict[str, Any], field: str) -> str:
     """Return a fee ('fee' or 'applicationFee') from source or destination as a decimal string."""
-    raw = src.get(field) or dst.get(field)
-    return format_decimal(parse_amount(raw))
+    src_amt = parse_amount(src.get(field))
+    if src_amt > 0:
+        return format_decimal(src_amt)
+    return format_decimal(parse_amount(dst.get(field)))

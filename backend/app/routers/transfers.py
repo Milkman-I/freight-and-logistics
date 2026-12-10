@@ -10,13 +10,13 @@ router = APIRouter(prefix="/api/transfers", tags=["transfers"])
 
 
 @router.post("/estimate")
-async def estimate(payload: TransferQuoteRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+async def estimate_transfer(payload: TransferQuoteRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
     """Estimate fees and conversion rates for a transfer."""
     return await svc.estimate_transfer(user, payload)
 
 
 @router.post("/quote")
-async def quote(payload: TransferQuoteRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+async def quote_transfer(payload: TransferQuoteRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
     """Create a short-lived executable quote token for a transfer."""
     return await svc.quote_transfer(user, payload)
 
@@ -40,6 +40,6 @@ async def get_transfer(transfer_id: str, user: Annotated[CurrentUser, Depends(ge
 
 
 @router.post("/{transfer_id}/funding-address")
-async def funding_address(transfer_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+async def create_funding_address(transfer_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
     """Fetch a one-time funding address for an external-wallet transfer."""
     return await svc.get_funding_address(user, transfer_id)

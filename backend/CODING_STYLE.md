@@ -16,7 +16,7 @@ app/
 ├── schemas/         # Pydantic request/response models
 ├── routers/         # Thin HTTP routes (validation + auth + service call)
 ├── services/        # Stateless async domain logic (module-level functions)
-└── utils/           # Pure, stateless utility helpers (money, price, jwt, datetime, validation, due_mappers)
+└── utils/           # Pure, stateless utility helpers (money, quotes, jwt, datetime, validation, due_mappers)
 ```
 
 ### Why `app/services/` Uses Functions Instead of Classes

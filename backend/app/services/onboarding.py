@@ -2,7 +2,7 @@ from typing import Any
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
-from app.core.auth import CurrentUser, get_user_profile, require_due_account
+from app.core.auth import CurrentUser, get_user_profile, require_due_account, sync_profile_from_due
 from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueAPIError
 from app.db.profiles import update_profile
@@ -15,7 +15,6 @@ from app.services.compliance import count_open_compliance_tasks
 from app.utils.due_mappers import (
     build_tos_url,
     extract_account_updates,
-    map_due_kyc_status,
 )
 
 
@@ -26,16 +25,8 @@ def _check_onboarding_eligible(profile: dict[str, Any]) -> None:
         raise DueAPIError(403, "kyc_rejected", "Identity verification was rejected.")
 
 
-async def _sync_account_fields(user_id: str, account: dict[str, Any]) -> dict[str, Any]:
-    """Persist latest Due account KYC, ToS, and status into profiles."""
-    updates = extract_account_updates(account)
-    if updates:
-        await update_profile(user_id, updates)
-    return updates
-
-
 async def _find_due_account_by_external_id(due: DueClient, user_id: str) -> dict[str, Any] | None:
-    for account in await due.paginate_items("/v1/accounts"):
+    for account in await due.paginate_items("/v1/accounts/paginate"):
         if account.get("externalId") == user_id:
             return account
     return None
@@ -49,9 +40,7 @@ async def get_onboarding_status(user: CurrentUser, *, sync: bool = False, due: D
     due_account_id = profile.get("due_account_id")
 
     if sync and due_account_id:
-        account = await due.get(f"/v1/accounts/{due_account_id}")
-        await _sync_account_fields(user.id, account)
-        profile = await get_user_profile(user.id)
+        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
 
     open_count = await count_open_compliance_tasks(user.id, profile)
     return OnboardingStatusResponse(
@@ -97,11 +86,7 @@ async def create_onboarding_account(user: CurrentUser, payload: CreateOnboarding
             account = recovered
 
         due_account_id = str(require_field(account, "id", context="create account"))
-        tos_obj = account.get("tos") or {}
-        kyc_obj = account.get("kyc") or {}
-        raw_tos_status = tos_obj.get("status")
-        tos_status = raw_tos_status if raw_tos_status in ("pending", "accepted") else "pending"
-
+        account_updates = extract_account_updates(account)
         await update_profile(
             user.id,
             {
@@ -110,12 +95,8 @@ async def create_onboarding_account(user: CurrentUser, payload: CreateOnboarding
                 "country": payload.country.upper(),
                 "category": payload.category,
                 "full_name": profile.get("full_name") or payload.name.strip(),
-                "kyc_status": map_due_kyc_status(kyc_obj.get("status")),
-                "tos_status": tos_status,
-                "tos_token": tos_obj.get("token"),
-                "tos_link": tos_obj.get("link"),
-                "tos_accepted_at": tos_obj.get("acceptedAt"),
-                "status": "deactivated" if account.get("status") == "deactivated" else "active",
+                "tos_status": account_updates.get("tos_status", "pending"),
+                **account_updates,
             },
         )
         profile = await get_user_profile(user.id)
@@ -140,9 +121,7 @@ async def get_tos_link(user: CurrentUser, *, redirect_url: str | None = None, du
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
     if not profile.get("tos_link"):
-        account = await due.get(f"/v1/accounts/{due_account_id}")
-        await _sync_account_fields(user.id, account)
-        profile = await get_user_profile(user.id)
+        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
 
     return {
         "tos_status": profile.get("tos_status", "pending"),

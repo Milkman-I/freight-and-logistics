@@ -9,6 +9,9 @@ from app.main import app
 def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
     env.set_user("user-1", "jane@example.com")
     env.seed_profile(due_account_id="acct_c1", kyc_status="under_review", tos_status="pending")
+    respx.get("https://api.sandbox.due.network/v1/accounts/acct_c1").mock(
+        return_value=httpx.Response(200, json={"status": "onboarding", "kyc": {"status": "manual_review"}, "tos": {"status": "pending"}})
+    )
 
     with TestClient(app) as client:
         # Endorsement blocked 403 before base KYC approved
@@ -163,7 +166,7 @@ def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
         }
         rfi_missing = client.post("/api/compliance/rfi/ir_eur_1/link")
         assert rfi_missing.status_code == 502
-        assert rfi_missing.json()["detail"]["code"] == "missing_rfi_link"
+        assert rfi_missing.json()["detail"]["code"] == "due_malformed_response"
 
         # Rejected account returns empty tasks list
         env.seed_profile(due_account_id="acct_c1", kyc_status="rejected", tos_status="accepted")

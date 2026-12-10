@@ -92,7 +92,7 @@ def _build_va_payload(
     fee_bps: int | None = None,
     fee_amount: float | None = None,
 ) -> dict[str, Any]:
-    reference = payload.reference or f"fl-{user_id[:8]}-{currency_in.lower()}-{rail_out}"
+    reference = payload.reference or f"fl-{user_id[:8]}-{due_wallet_id[-6:]}-{payload.schema_in}-{currency_in.lower()}-{rail_out}"
     eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
     eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
     body: dict[str, Any] = {

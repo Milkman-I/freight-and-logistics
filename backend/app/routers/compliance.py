@@ -33,12 +33,12 @@ async def request_endorsement(code: str, user: Annotated[CurrentUser, Depends(ge
 
 
 @router.post("/submissions/{submission_id}/link", response_model=HostedLinkResponse)
-async def submission_link(submission_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> HostedLinkResponse:
+async def create_submission_link(submission_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> HostedLinkResponse:
     """Generate a hosted link for an open compliance submission."""
     return await svc.get_submission_hosted_link(user, submission_id)
 
 
 @router.post("/rfi/{rfi_id}/link", response_model=HostedLinkResponse)
-async def rfi_link(rfi_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> HostedLinkResponse:
+async def create_rfi_link(rfi_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> HostedLinkResponse:
     """Generate a hosted link for an information request (RFI)."""
     return await svc.get_rfi_hosted_link(user, rfi_id)

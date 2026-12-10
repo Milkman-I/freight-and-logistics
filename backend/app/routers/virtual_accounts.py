@@ -34,6 +34,6 @@ async def delete_virtual_account(account_id: str, user: Annotated[CurrentUser, D
 
 
 @router.get("/{account_id}/micro-deposits")
-async def micro_deposits(account_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+async def list_micro_deposits(account_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
     """List micro-deposit verification transactions for a virtual account."""
     return await svc.get_micro_deposits(user, account_id)

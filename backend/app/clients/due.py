@@ -1,9 +1,13 @@
+import asyncio
+import logging
 from typing import Any, Self
 
 import httpx
 
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
+
+logger = logging.getLogger(__name__)
 
 # --- Response Helpers ---
 
@@ -125,18 +129,28 @@ class DueClient:
         )
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
         url = f"{root}/{path.lstrip('/')}"
-        try:
-            res = await self._get_client().request(
-                method,
-                url,
-                headers=headers,
-                params=clean_params or None,
-                json=json_body,
-            )
-        except httpx.TimeoutException as exc:
-            raise DueAPIError(504, "due_timeout", "Due API request timed out.") from exc
-        except httpx.HTTPError as exc:
-            raise DueAPIError(502, "due_network_error", "Failed to reach Due API.") from exc
+        res: httpx.Response | None = None
+        for attempt in range(4):
+            try:
+                res = await self._get_client().request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=clean_params or None,
+                    json=json_body,
+                )
+            except httpx.TimeoutException as exc:
+                raise DueAPIError(504, "due_timeout", "Due API request timed out.") from exc
+            except httpx.HTTPError as exc:
+                raise DueAPIError(502, "due_network_error", "Failed to reach Due API.") from exc
+
+            if res.status_code != 429 or attempt == 3:
+                break
+            retry_after = res.headers.get("Retry-After", "")
+            delay = float(retry_after) if retry_after.isdigit() else 0.25 * (2**attempt)
+            await asyncio.sleep(min(delay, 5.0))
+
+        assert res is not None
 
         self._raise_for_response(res)
         if not res.content:
@@ -200,6 +214,9 @@ class DueClient:
             cursor = raw.get("next") if isinstance(raw, dict) else None
             if not cursor:
                 break
+        else:
+            if cursor:
+                logger.warning("Due pagination truncated after %s pages on %s", max_pages, path)
         return results
 
     async def fx_get(self, path: str, *, params: dict[str, Any] | None = None) -> Any:

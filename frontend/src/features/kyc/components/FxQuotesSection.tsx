@@ -12,7 +12,7 @@ import {
   SectionCard,
   Select,
 } from '../../../components/ui'
-import { estimateTransfer, getQuoteCurrencyOptions } from '../../../services/api'
+import { estimateTransfer, getFxQuote, getQuoteCurrencyOptions } from '../../../services/api'
 import type { QuoteCurrencyOption, QuoteRailCandidate } from '../../../types/money'
 
 type QuoteSide = {
@@ -71,7 +71,13 @@ function rankRoutePairs(
   return pairs
 }
 
-export function FxQuotesSection({ verified }: { verified: boolean }) {
+export function FxQuotesSection({
+  verified,
+  canEstimate = verified,
+}: {
+  verified: boolean
+  canEstimate?: boolean
+}) {
   const [sources, setSources] = useState<QuoteCurrencyOption[]>([])
   const [destinations, setDestinations] = useState<QuoteCurrencyOption[]>([])
   const [railsLoaded, setRailsLoaded] = useState(false)
@@ -185,6 +191,41 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
       setBusy(true)
       setNotice(null)
 
+      if (!canEstimate) {
+        try {
+          const fx = await getFxQuote({
+            currency_in: src.currency,
+            currency_out: dst.currency,
+            ...(quoteMode === 'send' ? { amount_in: trimmed } : { amount_out: trimmed }),
+          })
+          if (seq !== reqSeqRef.current) return
+          setQuote({
+            source: { currency: fx.currencyIn, amount: fx.amountIn },
+            destination: { currency: fx.currencyOut, amount: fx.amountOut },
+            fxRate: fx.rate,
+            fxMarkup: fx.markupBps,
+          })
+          setSelectedRoute(candidates[0])
+          if (quoteMode === 'send' && fx.amountOut !== undefined) {
+            setReceiveAmount(String(fx.amountOut))
+          } else if (quoteMode === 'receive' && fx.amountIn !== undefined) {
+            setSendAmount(String(fx.amountIn))
+          }
+          setBusy(false)
+          return
+        } catch (err) {
+          if (seq !== reqSeqRef.current) return
+          setQuote(null)
+          setSelectedRoute(null)
+          setNotice({
+            kind: 'error',
+            message: err instanceof Error ? err.message : 'Could not fetch public FX quote.',
+          })
+          setBusy(false)
+          return
+        }
+      }
+
       let lastErr: unknown = null
       for (const route of candidates.slice(0, 4)) {
         try {
@@ -231,11 +272,11 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
       })
       setBusy(false)
     },
-    [],
+    [canEstimate],
   )
 
   useEffect(() => {
-    if (!verified || !railsLoaded || !srcOption || !dstOption) return
+    if (!railsLoaded || !srcOption || !dstOption) return
     const trimmed = activeAmount.trim()
     const parsed = Number(trimmed)
     if (
@@ -250,7 +291,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
       void fetchLiveQuote(srcOption, dstOption, mode, trimmed)
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [verified, railsLoaded, srcOption, dstOption, mode, activeAmount, fetchLiveQuote])
+  }, [railsLoaded, srcOption, dstOption, mode, activeAmount, fetchLiveQuote])
 
   function handleSwap() {
     if (!canSwap || !srcOption || !dstOption) return
@@ -300,9 +341,9 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
         ) : null
       }
     >
-      {!verified && (
+      {!canEstimate && (
         <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-3.5 text-xs text-muted">
-          Complete KYC &amp; Terms of Service above to request live transfer quotes.
+          Showing live public FX rates. Complete onboarding above to see exact rail &amp; platform fees.
         </p>
       )}
 

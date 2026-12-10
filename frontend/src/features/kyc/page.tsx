@@ -571,7 +571,7 @@ export function KycPage({ session }: { session: Session }) {
                   />
                 )}
 
-                <FxQuotesSection verified={verified} />
+                <FxQuotesSection verified={verified} canEstimate={Boolean(status?.due_account_id)} />
 
                 {verified && (
                   <BankAccountsSection
