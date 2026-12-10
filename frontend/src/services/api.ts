@@ -471,14 +471,15 @@ const RAIL_DISPLAY_NAMES: Record<string, string> = {
   fednow: 'FedNow',
   sepa: 'SEPA',
   fp: 'Faster Payments',
-  mena_local: 'UAE Local',
-  aud_local: 'AUD Local',
+  mena_local: 'Local Bank',
+  aud_local: 'Local Bank',
+  bob_local: 'Local Bank',
+  ngn_local: 'Local Bank',
   brl_pix: 'PIX',
   spei: 'SPEI',
   chf_sic_ach: 'Swiss SIC',
   chf_sic_rtgs: 'Swiss RTGS',
   cop_breb: 'Bre-B',
-  ngn_local: 'NGN Local',
   swift: 'SWIFT',
   base: 'Base',
   ethereum: 'Ethereum',
@@ -488,6 +489,15 @@ const RAIL_DISPLAY_NAMES: Record<string, string> = {
   solana: 'Solana',
   tron: 'Tron',
   starknet: 'Starknet',
+}
+
+function formatRailDisplayName(rail: string): string {
+  const key = rail.toLowerCase()
+  if (RAIL_DISPLAY_NAMES[key]) return RAIL_DISPLAY_NAMES[key]
+  if (key.endsWith('_local')) return 'Local Bank'
+  return rail
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
 }
 
 const QUOTE_CURRENCY_PRIORITY = [
@@ -525,7 +535,7 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
       .toUpperCase()
     if (!rail || !currency) continue
     const id = `${rail}:${currency}`
-    const railName = RAIL_DISPLAY_NAMES[rail.toLowerCase()] ?? rail
+    const railName = formatRailDisplayName(rail)
     const item = { id, rail, currency, label: `${currency} · ${railName}` }
     if (type === 'deposit' && !srcById.has(id)) srcById.set(id, item)
     if (type === 'withdrawal' && !dstById.has(id)) dstById.set(id, item)
