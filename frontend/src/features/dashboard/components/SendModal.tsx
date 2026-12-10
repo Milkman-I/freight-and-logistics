@@ -79,12 +79,8 @@ export function SendModal({
     async function loadMeta() {
       const [schemas, railData, banks] = await Promise.all([
         getMetaSchemas().catch(() => []),
-        getQuoteRailOptions(true)
-          .then((r) =>
-            r.sources.length > 0 || r.destinations.length > 0 ? r : getQuoteRailOptions(false),
-          )
-          .catch(() => ({ sources: [], destinations: [] })),
-        getAvailableBankChannels().catch(() => []),
+        getQuoteRailOptions(true).catch(() => ({ sources: [], destinations: [] })),
+        getAvailableBankChannels(undefined, true).catch(() => []),
       ])
       if (cancelled) return
       setSchemaOptions(schemas)

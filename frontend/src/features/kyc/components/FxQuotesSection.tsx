@@ -86,7 +86,7 @@ export function FxQuotesSection({
     let cancelled = false
     async function loadCurrencies() {
       try {
-        const data = await getQuoteCurrencyOptions(false)
+        const data = await getQuoteCurrencyOptions(canEstimate)
         if (cancelled) return
         setSources(data.sources)
         setDestinations(data.destinations)
@@ -125,7 +125,7 @@ export function FxQuotesSection({
     return () => {
       cancelled = true
     }
-  }, [verified])
+  }, [verified, canEstimate])
 
   const sourceOptions = useMemo(
     () => sources.map((c) => ({ value: c.currency, label: c.currency })),

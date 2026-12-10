@@ -287,8 +287,11 @@ export async function getWalletBalance(walletId: string): Promise<unknown> {
 
 export async function getAvailableBankChannels(
   accountType?: string | null,
+  onlyAvailable = false,
 ): Promise<AvailableBankChannel[]> {
-  const res = await apiRequest<unknown>('/api/meta/channels?only_available=false')
+  const res = await apiRequest<unknown>(`/api/meta/channels?only_available=${onlyAvailable}`, {
+    auth: onlyAvailable,
+  })
   const rawList = extractList(res, 'channels', 'items')
 
   const availableCryptoCurrencies = new Set<string>()
