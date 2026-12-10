@@ -20,6 +20,7 @@ type QuoteSide = {
   currency?: string
   amount?: string
   fee?: string
+  applicationFee?: string
   totalFee?: string
 }
 
@@ -208,7 +209,10 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
   const qSrc = (quote?.source ?? {}) as QuoteSide
   const qDst = (quote?.destination ?? {}) as QuoteSide
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
+  const fxMarkup = quote?.fxMarkup !== undefined ? Number(quote.fxMarkup) : null
   const expiresAt = quote?.expiresAt ? String(quote.expiresAt) : null
+  const srcCur = qSrc.currency ?? srcPreset?.currency ?? ''
+  const dstCur = qDst.currency ?? dstPreset?.currency ?? ''
 
   return (
     <SectionCard
@@ -430,17 +434,17 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 You send
               </p>
               <p className="mt-0.5 font-mono text-sm font-extrabold text-ink">
-                {qSrc.amount ?? '—'} {qSrc.currency ?? srcPreset?.currency}
+                {qSrc.amount ?? '—'} {srcCur}
               </p>
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Fees (rail + platform)
+                Total fees
               </p>
               <p className="mt-0.5 font-mono text-sm font-extrabold text-ink">
-                {qSrc.totalFee ? `${qSrc.totalFee} ${qSrc.currency}` : ''}
+                {qSrc.totalFee ? `${qSrc.totalFee} ${srcCur}` : ''}
                 {qSrc.totalFee && qDst.totalFee ? ' + ' : ''}
-                {qDst.totalFee ? `${qDst.totalFee} ${qDst.currency}` : ''}
+                {qDst.totalFee ? `${qDst.totalFee} ${dstCur}` : ''}
                 {!qSrc.totalFee && !qDst.totalFee ? '0.00' : ''}
               </p>
             </div>
@@ -449,9 +453,57 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 Recipient gets
               </p>
               <p className="mt-0.5 font-mono text-sm font-extrabold text-[#163300]">
-                {qDst.amount ?? '—'} {qDst.currency ?? dstPreset?.currency}
+                {qDst.amount ?? '—'} {dstCur}
               </p>
             </div>
+          </div>
+
+          <div className="mt-3 space-y-1.5 border-t border-moss/20 pt-3 text-xs">
+            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
+              Fee &amp; Rate Details
+            </p>
+            {qSrc.fee !== undefined && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">Source rail fee ({qSrc.rail ?? srcPreset?.rail})</span>
+                <span className="font-mono font-bold text-ink">
+                  {qSrc.fee} {srcCur}
+                </span>
+              </div>
+            )}
+            {qDst.fee !== undefined && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">
+                  Destination rail fee ({qDst.rail ?? dstPreset?.rail})
+                </span>
+                <span className="font-mono font-bold text-ink">
+                  {qDst.fee} {dstCur}
+                </span>
+              </div>
+            )}
+            {(qSrc.applicationFee !== undefined || qDst.applicationFee !== undefined) && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">F&amp;L platform fee</span>
+                <span className="font-mono font-bold text-ink">
+                  {qSrc.applicationFee ? `${qSrc.applicationFee} ${srcCur}` : ''}
+                  {qSrc.applicationFee && qDst.applicationFee ? ' + ' : ''}
+                  {qDst.applicationFee ? `${qDst.applicationFee} ${dstCur}` : ''}
+                </span>
+              </div>
+            )}
+            {fxRate !== null && Number.isFinite(fxRate) && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">Quoted FX rate</span>
+                <span className="font-mono font-bold text-ink">
+                  1 {dstCur} = {fxRate.toFixed(6)} {srcCur}
+                </span>
+              </div>
+            )}
+            {fxMarkup !== null && Number.isFinite(fxMarkup) && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">FX spread markup</span>
+                <span className="font-mono font-bold text-ink">{fxMarkup} bps</span>
+              </div>
+            )}
           </div>
         </div>
       )}
