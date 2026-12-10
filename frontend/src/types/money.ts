@@ -202,6 +202,7 @@ export type QuoteRailCandidate = {
   feeFixed: number
   speed: string
   speedRank: number
+  schemas?: string[]
 }
 
 export type QuoteCurrencyOption = {
@@ -214,4 +215,5 @@ export type QuoteRailOption = {
   rail: string
   currency: string
   label: string
+  schemas?: string[]
 }

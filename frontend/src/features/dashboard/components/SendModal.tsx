@@ -102,9 +102,18 @@ export function SendModal({
   const selectedRecipient = recipients.find((r) => r.id === recipientId) ?? null
   const recSchemaValue = selectedRecipient?.schema || ''
   const isCryptoRecipient = Boolean(recSchemaValue) && !recSchemaValue.startsWith('bank_')
+  const matchedWithdrawal = quoteRails.find((r) => r.schemas?.includes(recSchemaValue)) ?? null
   const matchedBank = bankChannels.find((c) => c.schema_in === recSchemaValue) ?? null
 
-  const bankRailSet = useMemo(() => new Set(bankChannels.map((b) => b.rail)), [bankChannels])
+  const bankRailSet = useMemo(() => {
+    const rails = new Set(bankChannels.map((b) => b.rail))
+    for (const r of [...sourceRails, ...quoteRails]) {
+      if (r.schemas?.some((s) => s.startsWith('bank_'))) {
+        rails.add(r.rail)
+      }
+    }
+    return rails
+  }, [bankChannels, sourceRails, quoteRails])
 
   const cryptoTokenOptions = useMemo(() => {
     const railTokens = quoteRails
@@ -143,16 +152,18 @@ export function SendModal({
   const [, fiatSrcRail = '', fiatSrcCurrency = ''] = isFiatSource
     ? effectiveSourceValue.split(':')
     : []
+  const selectedWallet = wallets.find((w) => w.id === effectiveSourceValue) ?? null
+  const walletRail = selectedWallet?.network_family === 'starknet' ? 'starknet' : settlementRail
 
   const dstRail = isCryptoRecipient
     ? recSchemaValue === 'solana'
       ? 'solana'
       : settlementRail
-    : (matchedBank?.rail ?? '')
+    : (matchedWithdrawal?.rail ?? matchedBank?.rail ?? '')
   const dstCurrency = isCryptoRecipient
     ? effectiveCryptoToken
-    : (matchedBank?.currency_in ?? '')
-  const srcRail = isFiatSource ? fiatSrcRail : settlementRail
+    : (matchedWithdrawal?.currency ?? matchedBank?.currency_in ?? '')
+  const srcRail = isFiatSource ? fiatSrcRail : walletRail
   const srcCurrency = isFiatSource
     ? fiatSrcCurrency
     : isCryptoRecipient

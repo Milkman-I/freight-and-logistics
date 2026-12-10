@@ -396,12 +396,6 @@ export async function getVirtualAccount(
   )
 }
 
-export async function deleteVirtualAccount(accountId: string): Promise<VirtualAccountRow> {
-  return apiRequest<VirtualAccountRow>(`/api/virtual-accounts/${encodeURIComponent(accountId)}`, {
-    method: 'DELETE',
-  })
-}
-
 // ---------- Recipients & Transfers ----------
 
 export async function listRecipients(sync = false): Promise<RecipientRow[]> {
@@ -528,6 +522,9 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
         ? (ch.railSettings as Record<string, unknown>)
         : {}
     const speed = typeof rs.speed === 'string' && rs.speed.trim() ? rs.speed.trim() : 'Standard'
+    const schemas = Array.isArray(rs.schemas)
+      ? rs.schemas.map((s) => String(s)).filter(Boolean)
+      : []
     const speedRank =
       typeof ch.speedRank === 'number' && Number.isFinite(ch.speedRank) ? ch.speedRank : 9
     const railDisplayName =
@@ -543,6 +540,7 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
       feeFixed: toNumber(ch.feeFixed),
       speed,
       speedRank,
+      schemas,
     }
 
     const targetMap = type === 'withdrawal' ? dstMap : srcMap
@@ -583,6 +581,7 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
         rail: c.rail,
         currency: cur.currency,
         label: `${cur.currency} · ${c.railDisplayName}`,
+        schemas: c.schemas,
       })),
     )
   return { sources: flatten(sources), destinations: flatten(destinations) }

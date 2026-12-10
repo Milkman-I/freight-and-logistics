@@ -217,6 +217,7 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     )
     assert await vault.sign_hash(vault_key_id="key_direct", hash_hex="0xdeadbeef") == "0xsig99"
     retry_body = json.loads(sign_route.calls[1].request.content.decode("utf-8"))
+    assert retry_body["payload"] == {"keyId": "key_direct", "hash": "0xdeadbeef"}
     assert retry_body["signature"]["challengeIdentifier"] == "chid_s1"
 
     # Non-challenge 403 re-raised as-is

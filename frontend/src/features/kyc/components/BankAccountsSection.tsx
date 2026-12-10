@@ -33,7 +33,6 @@ export function BankAccountsSection({
   notice,
   onDismissNotice,
   onOpenBankAccount,
-  onDeleteBankAccount,
   onResumeTask,
 }: {
   wallets: WalletRow[]
@@ -47,11 +46,9 @@ export function BankAccountsSection({
   notice?: Notice | null
   onDismissNotice?: () => void
   onOpenBankAccount: (rail: AvailableBankChannel) => void
-  onDeleteBankAccount?: (acc: VirtualAccountRow) => void
   onResumeTask: (task: ComplianceTask) => void
 }) {
   const [search, setSearch] = useState('')
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
   const opened = accounts.filter((a) => a.status !== 'failed' && a.status !== 'deactivated')
   const openable = availableRails.filter(
@@ -106,8 +103,6 @@ export function BankAccountsSection({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {opened.map((acc) => {
               const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
-              const isDeleting = busyAction === `delete-va-${acc.id}`
-              const isConfirming = confirmDeleteId === acc.id
               return (
                 <div
                   key={acc.id}
@@ -122,42 +117,7 @@ export function BankAccountsSection({
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
-                    {onDeleteBankAccount &&
-                      (isConfirming ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() => {
-                              setConfirmDeleteId(null)
-                              onDeleteBankAccount(acc)
-                            }}
-                            className="rounded-full border border-red-300 bg-red-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                          >
-                            {isDeleting ? 'Deleting…' : 'Confirm'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-full border border-line bg-paper px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted hover:text-ink disabled:opacity-50"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={() => setConfirmDeleteId(acc.id)}
-                          className="rounded-full border border-line bg-paper px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted transition-colors hover:border-red-300 hover:text-red-600 disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          {isDeleting ? 'Deleting…' : 'Delete'}
-                        </button>
-                      ))}
-                  </div>
+                  <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
                 </div>
               )
             })}
