@@ -303,11 +303,74 @@ export function SendModal({
 
         {result ? (
           <div className="mt-6 space-y-4">
-            <div className="rounded-2xl border border-line bg-fog p-5">
-              <StatusPill tone="ok">{result.execution_mode.replace(/_/g, ' ')}</StatusPill>
-              <p className="mt-3 text-sm font-bold text-ink">
-                Transfer status: {result.transfer.status}
-              </p>
+            <div className="rounded-2xl border border-moss/25 bg-spring/45 p-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#163300] text-[#9FE870]">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-5 w-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="m5 13 4 4L19 7" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-black tracking-tight text-ink">
+                    {result.execution_mode === 'vault_submitted'
+                      ? 'Payment sent successfully'
+                      : result.execution_mode === 'funding_address'
+                        ? 'Send crypto to complete transfer'
+                        : result.execution_mode === 'fiat_instructions'
+                          ? 'Bank transfer instructions ready'
+                          : 'Transfer recorded'}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {result.execution_mode === 'vault_submitted'
+                      ? 'Signed by your MPC Vault and submitted for settlement.'
+                      : result.execution_mode === 'funding_address'
+                        ? 'Transfer the exact amount to the deposit address below.'
+                        : result.execution_mode === 'fiat_instructions'
+                          ? 'Send the transfer from your bank using the details below.'
+                          : `Status: ${result.transfer.status.replace(/_/g, ' ')}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-2 rounded-2xl border border-line bg-paper p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">You sent</span>
+                  <span className="font-mono font-bold text-ink">
+                    {String(quoteSrc?.amount ?? amount)} {srcCurrency}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Recipient gets</span>
+                  <span className="font-mono font-bold text-[#163300]">
+                    {String(quoteDst?.amount ?? '—')} {dstCurrency}
+                  </span>
+                </div>
+                {selectedRecipient?.label && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">Recipient</span>
+                    <span className="font-semibold text-ink">{selectedRecipient.label}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
+                  <span className="text-muted">Status</span>
+                  <StatusPill tone="ok">
+                    {result.execution_mode === 'vault_submitted' &&
+                    result.transfer.status === 'awaiting_funds'
+                      ? 'Submitted'
+                      : result.transfer.status.replace(/_/g, ' ')}
+                  </StatusPill>
+                </div>
+              </div>
+
               {typeof fundingAddress === 'string' && fundingAddress && (
                 <div className="mt-3 rounded-2xl border border-line bg-paper p-3.5">
                   <div className="flex items-center justify-between">
@@ -327,11 +390,24 @@ export function SendModal({
                   </p>
                 </div>
               )}
-              {result.transfer_instructions && (
-                <pre className="mt-3 overflow-x-auto rounded-2xl border border-line bg-paper p-3 text-xs text-ink">
-                  {JSON.stringify(result.transfer_instructions, null, 2)}
-                </pre>
-              )}
+
+              {result.execution_mode === 'fiat_instructions' &&
+                result.transfer_instructions &&
+                typeof result.transfer_instructions === 'object' && (
+                  <div className="mt-3 space-y-1.5 rounded-2xl border border-line bg-paper p-3.5 text-xs">
+                    {Object.entries(result.transfer_instructions as Record<string, unknown>).map(
+                      ([k, v]) =>
+                        v !== null && v !== undefined && v !== '' ? (
+                          <div key={k} className="flex items-center justify-between gap-2">
+                            <span className="capitalize text-muted">
+                              {k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}
+                            </span>
+                            <span className="font-mono font-bold text-ink">{String(v)}</span>
+                          </div>
+                        ) : null,
+                    )}
+                  </div>
+                )}
             </div>
             <PillButton onClick={onClose} className="w-full">
               Done
