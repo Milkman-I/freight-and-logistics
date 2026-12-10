@@ -12,7 +12,7 @@ import {
   SectionCard,
   Select,
 } from '../../../components/ui'
-import { getQuoteCurrencyOptions, quoteTransfer } from '../../../services/api'
+import { estimateTransfer, getQuoteCurrencyOptions, quoteTransfer } from '../../../services/api'
 import type { QuoteCurrencyOption, QuoteRailCandidate } from '../../../types/money'
 
 type QuoteSide = {
@@ -188,7 +188,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
       let lastErr: unknown = null
       for (const route of candidates.slice(0, 4)) {
         try {
-          const res = await quoteTransfer({
+          const payload = {
             source: {
               rail: route.src.rail,
               currency: src.currency,
@@ -202,7 +202,11 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
               currency: dst.currency,
               amount: quoteMode === 'receive' ? trimmed : '0',
             },
-          })
+          }
+          const res =
+            route.src.channelType === 'static_deposit'
+              ? await estimateTransfer(payload)
+              : await quoteTransfer(payload)
           if (seq !== reqSeqRef.current) return
           setQuote(res)
           setSelectedRoute(route)

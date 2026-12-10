@@ -408,6 +408,15 @@ export async function createRecipient(payload: {
   return apiRequest<RecipientRow>('/api/recipients', { method: 'POST', body: payload })
 }
 
+export async function estimateTransfer(
+  payload: TransferQuoteRequest,
+): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/api/transfers/estimate', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
 export async function quoteTransfer(
   payload: TransferQuoteRequest,
 ): Promise<Record<string, unknown>> {
