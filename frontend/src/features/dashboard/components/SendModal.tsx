@@ -237,16 +237,16 @@ export function SendModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1A04]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0B1A04]/70 p-4 py-8 backdrop-blur-sm sm:items-center"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="dialog-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[32px] border border-line bg-paper p-7 shadow-[0_28px_72px_rgba(0,0,0,0.45)]"
+        className="dialog-in relative my-auto w-full max-w-lg rounded-[32px] border border-line bg-paper p-6 shadow-[0_28px_72px_rgba(0,0,0,0.45)] sm:p-7"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
           <div>
             <h2 className="flex items-center gap-2.5 text-xl font-black tracking-tight text-ink">
               <span className="h-2.5 w-2.5 rounded-full bg-ink" aria-hidden />
@@ -259,7 +259,7 @@ export function SendModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-fog text-xs font-bold text-muted transition-colors hover:bg-spring hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-fog text-xs font-bold text-muted transition-colors hover:bg-spring hover:text-ink"
             aria-label="Close"
           >
             ✕
@@ -267,7 +267,7 @@ export function SendModal({
         </div>
 
         {/* 3-Step Pill Track */}
-        <div className="mt-5 grid grid-cols-3 gap-1 rounded-full bg-[#163300] p-1 text-center text-[10px] font-bold uppercase tracking-[0.06em] sm:gap-1.5 sm:text-[11px]">
+        <div className="mt-4 grid grid-cols-3 gap-1 rounded-full bg-[#163300] p-1 text-center text-[10px] font-bold uppercase tracking-[0.06em] sm:gap-1.5 sm:text-[11px]">
           {[
             { n: 1, label: '1. Details' },
             { n: 2, label: '2. Quote' },
@@ -430,16 +430,23 @@ export function SendModal({
             </div>
 
             {quoteRes && (
-              <div className="rounded-2xl border border-lime/60 bg-spring p-4 text-xs">
-                <p className="font-bold text-ink">
-                  Quoted: {String(quoteSrc?.amount ?? amount)} {srcCurrency} →{' '}
-                  {String(quoteDst?.amount ?? '—')} {dstCurrency}
+              <div className="rounded-2xl border border-moss/25 bg-spring/60 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                    Quoted payout
+                  </span>
+                  {quoteSrc?.fee !== undefined && (
+                    <span className="font-mono text-[11px] font-semibold text-muted">
+                      Fee: {String(quoteSrc.fee)} {srcCurrency}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 font-mono text-sm font-extrabold text-ink">
+                  {String(quoteSrc?.amount ?? amount)} {srcCurrency} →{' '}
+                  <span className="text-[#163300]">
+                    {String(quoteDst?.amount ?? '—')} {dstCurrency}
+                  </span>
                 </p>
-                {quoteSrc?.fee !== undefined && (
-                  <p className="mt-1 text-muted">
-                    Fee: {String(quoteSrc.fee)} {srcCurrency}
-                  </p>
-                )}
               </div>
             )}
 

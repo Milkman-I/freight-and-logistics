@@ -177,7 +177,7 @@ export function Select({
           id={listboxId}
           role="listbox"
           aria-activedescendant={`${listboxId}-${active}`}
-          className="absolute left-0 right-0 top-full z-40 mt-2 max-h-64 overflow-auto rounded-2xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_rgba(22,51,0,0.16)]"
+          className="absolute left-0 right-0 top-full z-40 mt-2 max-h-56 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_rgba(22,51,0,0.16)]"
         >
           {options.map((o, i) => {
             const sel = o.value === value
