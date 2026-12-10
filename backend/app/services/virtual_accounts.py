@@ -20,6 +20,9 @@ def _extract_va_fields(
     raw_details = virtual_account.get("details")
     details = raw_details if isinstance(raw_details, dict) else {}
     is_active = virtual_account.get("isActive", True)
+    due_status = str(virtual_account.get("status") or "").strip().lower()
+    deactivated_at = virtual_account.get("deactivatedAt")
+    has_issued_at = "issuedAt" not in virtual_account or bool(virtual_account.get("issuedAt"))
 
     beneficiary = (
         details.get("accountName") or details.get("companyName") or details.get("beneficiaryName")
@@ -27,9 +30,32 @@ def _extract_va_fields(
     if not beneficiary and details.get("firstName"):
         beneficiary = f"{details.get('firstName', '')} {details.get('lastName', '')}".strip()
 
-    if is_active is False:
+    has_bank_details = bool(
+        details
+        and any(
+            details.get(k)
+            for k in (
+                "accountNumber",
+                "IBAN",
+                "iban",
+                "routingNumber",
+                "sortCode",
+                "bsb",
+                "clabe",
+                "CLABE",
+                "pixKey",
+                "key",
+                "bankName",
+                "accountName",
+            )
+        )
+    )
+
+    if deactivated_at or due_status in {"deactivated", "inactive", "closed"} or (
+        is_active is False and virtual_account.get("issuedAt")
+    ):
         status = "deactivated"
-    elif raw_details is None:
+    elif is_active is False or not has_issued_at or not has_bank_details or due_status in {"pending", "in_review", "processing"}:
         status = "pending"
     else:
         status = "active"
@@ -325,7 +351,7 @@ async def get_virtual_account(
     if not row:
         raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
 
-    if (refresh or row.get("details") is None) and row.get("due_va_key"):
+    if (refresh or row.get("status") == "pending" or not row.get("details")) and row.get("due_va_key"):
         virtual_account = await due.get(
             f"/v1/virtual_accounts/{row['due_va_key']}",
             account_id=due_account_id,

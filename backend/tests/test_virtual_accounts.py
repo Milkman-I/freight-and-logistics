@@ -298,3 +298,71 @@ def test_fallback_to_full_channels_returns_missing_endorsement(env) -> None:
         assert res.json()["detail"]["fields"] == {
             "missing_endorsements": ["usd_pr_bank_v1"]
         }
+
+
+def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
+    from app.services.virtual_accounts import _extract_va_fields
+
+    # Empty details dict must stay pending, not active
+    assert (
+        _extract_va_fields(
+            {
+                "id": "va_1",
+                "key": "k_1",
+                "schemaIn": "bank_mena",
+                "currencyIn": "AED",
+                "isActive": True,
+                "issuedAt": "2026-12-10T00:00:00Z",
+                "details": {},
+            }
+        )["status"]
+        == "pending"
+    )
+
+    # Missing issuedAt must stay pending even if details has keys
+    assert (
+        _extract_va_fields(
+            {
+                "id": "va_2",
+                "key": "k_2",
+                "schemaIn": "bank_mena",
+                "currencyIn": "AED",
+                "isActive": True,
+                "issuedAt": None,
+                "details": {"IBAN": "AE123"},
+            }
+        )["status"]
+        == "pending"
+    )
+
+    # isActive=False without deactivatedAt/issuedAt stays pending (in review)
+    assert (
+        _extract_va_fields(
+            {
+                "id": "va_3",
+                "key": "k_3",
+                "schemaIn": "bank_mena",
+                "currencyIn": "AED",
+                "isActive": False,
+                "issuedAt": None,
+                "details": None,
+            }
+        )["status"]
+        == "pending"
+    )
+
+    # Fully issued with real bank details -> active
+    assert (
+        _extract_va_fields(
+            {
+                "id": "va_4",
+                "key": "k_4",
+                "schemaIn": "bank_mena",
+                "currencyIn": "AED",
+                "isActive": True,
+                "issuedAt": "2026-12-10T00:00:00Z",
+                "details": {"IBAN": "AE1234567890", "bankName": "Zand Bank"},
+            }
+        )["status"]
+        == "active"
+    )
