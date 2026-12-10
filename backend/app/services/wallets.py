@@ -3,12 +3,22 @@ from typing import Any
 from postgrest.exceptions import APIError
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
-from app.clients.supabase import SupabaseClient, get_supabase_client
 from app.clients.vault import VaultClient
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
+from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueAPIError
+from app.db.wallets import (
+    clear_primary_wallets,
+    get_user_vault_wallet,
+    get_user_wallet,
+    get_user_wallet_by_address,
+    list_user_wallets,
+    promote_wallet_primary,
+    save_wallet,
+    set_wallet_primary,
+)
 from app.schemas.wallets import LinkExternalWalletRequest
-from app.utils.validation import normalize_wallet_address as _normalize_wallet_address
+from app.utils.validation import normalize_wallet_address
 
 
 async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_address: str) -> dict[str, Any]:
@@ -20,7 +30,7 @@ async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_addr
             json_body={"address": prefixed_address},
         )
     except DueAPIError as exc:
-        if exc.status_code != 409 and "already" not in exc.message.lower():
+        if not is_due_conflict(exc, DueErrorCode.WALLET_ALREADY_EXISTS):
             raise
         target = prefixed_address.lower()
         bare = target.split(":", 1)[-1]
@@ -34,30 +44,12 @@ async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_addr
         return recovered
 
 
-async def _promote_wallet_primary(supabase: SupabaseClient, user_id: str, wallet_id: str) -> dict[str, Any]:
-    """Promote an existing wallet to primary for the user."""
-    await supabase.update("wallets", {"is_primary": False}, {"user_id": user_id})
-    updated = await supabase.update(
-        "wallets",
-        {"is_primary": True},
-        {"id": wallet_id, "user_id": user_id},
-    )
-    if not updated:
-        raise DueAPIError(404, "wallet_not_found", "Wallet not found.")
-    return updated[0]
-
-
 async def list_wallets(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
     """List all wallets owned by the current user, optionally syncing from Due."""
-    supabase = get_supabase_client()
     if sync:
         due = due or get_due_client()
         _, due_account_id = await require_due_account(user)
-        existing_rows = await supabase.fetch_many(
-            "wallets",
-            {"user_id": user.id},
-            columns="id,due_wallet_id,address,kind",
-        )
+        existing_rows = await list_user_wallets(user.id, columns="id,due_wallet_id,address,kind")
         known_due_ids = {r["due_wallet_id"] for r in existing_rows if r.get("due_wallet_id")}
         known_addrs = {str(r["address"]).lower() for r in existing_rows if r.get("address")}
         has_any = len(existing_rows) > 0
@@ -67,11 +59,10 @@ async def list_wallets(user: CurrentUser, *, sync: bool = False, due: DueClient 
             raw_addr = item.get("address")
             if not due_wallet_id or not raw_addr:
                 continue
-            network_family, bare_addr = _normalize_wallet_address(str(raw_addr))
+            network_family, bare_addr = normalize_wallet_address(str(raw_addr))
             if due_wallet_id in known_due_ids or bare_addr in known_addrs:
                 continue
-            await supabase.upsert_one(
-                "wallets",
+            await save_wallet(
                 {
                     "user_id": user.id,
                     "kind": "external",
@@ -80,42 +71,30 @@ async def list_wallets(user: CurrentUser, *, sync: bool = False, due: DueClient 
                     "address": bare_addr,
                     "network_family": network_family,
                     "is_primary": not has_any,
-                },
-                on_conflict="due_wallet_id",
+                }
             )
             has_any = True
             known_due_ids.add(str(due_wallet_id))
             known_addrs.add(bare_addr)
 
-    return await supabase.fetch_many(
-        "wallets",
-        {"user_id": user.id},
-        order_by="created_at",
-    )
+    return await list_user_wallets(user.id)
 
 
 async def get_owned_wallet(user_id: str, wallet_id: str) -> dict[str, Any]:
     """Fetch a wallet row owned by user_id or raise 404."""
-    row = await get_supabase_client().fetch_one(
-        "wallets",
-        {"id": wallet_id, "user_id": user_id},
-    )
+    row = await get_user_wallet(user_id, wallet_id)
     if not row:
         raise DueAPIError(404, "wallet_not_found", "Wallet not found.")
     return row
 
 
-async def provision_vault_wallet(user: CurrentUser, *, due: DueClient | None = None, vault_client: VaultClient | None = None) -> dict[str, Any]:
+async def create_vault_wallet(user: CurrentUser, *, due: DueClient | None = None, vault_client: VaultClient | None = None) -> dict[str, Any]:
     """Idempotently create a Due MPC Vault and link it to the user's Due account."""
     due = due or get_due_client()
     vault_client = vault_client or VaultClient(due=due)
-    supabase = get_supabase_client()
     _, due_account_id = await require_verified_user(user)
 
-    existing = await supabase.fetch_one(
-        "wallets",
-        {"user_id": user.id, "kind": "due_vault"},
-    )
+    existing = await get_user_vault_wallet(user.id)
     if existing:
         return existing
 
@@ -130,8 +109,7 @@ async def provision_vault_wallet(user: CurrentUser, *, due: DueClient | None = N
     is_primary = len(all_wallets) == 0
 
     try:
-        return await supabase.upsert_one(
-            "wallets",
+        return await save_wallet(
             {
                 "user_id": user.id,
                 "kind": "due_vault",
@@ -140,15 +118,11 @@ async def provision_vault_wallet(user: CurrentUser, *, due: DueClient | None = N
                 "address": address,
                 "network_family": "evm",
                 "is_primary": is_primary,
-            },
-            on_conflict="due_wallet_id",
+            }
         )
     except APIError as exc:
         if exc.code == "23505":
-            race_winner = await supabase.fetch_one(
-                "wallets",
-                {"user_id": user.id, "kind": "due_vault"},
-            )
+            race_winner = await get_user_vault_wallet(user.id)
             if race_winner:
                 return race_winner
         raise
@@ -157,16 +131,12 @@ async def provision_vault_wallet(user: CurrentUser, *, due: DueClient | None = N
 async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletRequest, *, due: DueClient | None = None) -> dict[str, Any]:
     """Link a user-owned external Base/EVM or Starknet wallet to their Due account."""
     due = due or get_due_client()
-    supabase = get_supabase_client()
     _, due_account_id = await require_verified_user(user)
 
-    existing = await supabase.fetch_one(
-        "wallets",
-        {"user_id": user.id, "address": payload.address},
-    )
+    existing = await get_user_wallet_by_address(user.id, payload.address)
     if existing:
         if payload.set_primary and not existing.get("is_primary"):
-            return await _promote_wallet_primary(supabase, user.id, existing["id"])
+            return await promote_wallet_primary(user.id, existing["id"])
         return existing
 
     prefixed = f"{payload.network_family}:{payload.address}"
@@ -178,11 +148,10 @@ async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletReq
     previous_primary = next((w for w in all_wallets if w.get("is_primary")), None)
 
     if make_primary and previous_primary is not None:
-        await supabase.update("wallets", {"is_primary": False}, {"user_id": user.id})
+        await clear_primary_wallets(user.id)
 
     try:
-        return await supabase.upsert_one(
-            "wallets",
+        return await save_wallet(
             {
                 "user_id": user.id,
                 "kind": "external",
@@ -191,16 +160,11 @@ async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletReq
                 "address": payload.address,
                 "network_family": payload.network_family,
                 "is_primary": make_primary,
-            },
-            on_conflict="due_wallet_id",
+            }
         )
     except Exception:
         if make_primary and previous_primary is not None:
-            await supabase.update(
-                "wallets",
-                {"is_primary": True},
-                {"id": previous_primary["id"], "user_id": user.id},
-            )
+            await set_wallet_primary(user.id, previous_primary["id"], is_primary=True)
         raise
 
 

@@ -3,6 +3,7 @@ from typing import Any
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
+from app.core.due_errors import DueErrorCode
 from app.core.errors import DueAPIError
 from app.core.security import (
     load_ec_private_key,
@@ -62,7 +63,7 @@ class VaultClient:
                 delegated_user_id=delegated_user_id,
             )
         except DueAPIError as exc:
-            if exc.status_code != 403 or exc.code != "ACTION_SIGNATURE_REQUIRED":
+            if exc.status_code != 403 or exc.code != DueErrorCode.ACTION_SIGNATURE_REQUIRED:
                 raise
             data = exc.raw.get("data")
             data_dict = data if isinstance(data, dict) else {}

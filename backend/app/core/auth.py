@@ -4,21 +4,17 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Depends, Header, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
 from supabase_auth.errors import AuthError
 
+from app.clients.due import get_due_client
 from app.clients.supabase import get_supabase_client
 from app.config import get_settings
 from app.core.errors import DueAPIError
+from app.db.profiles import get_profile, update_profile
+from app.schemas.auth import CurrentUser
+from app.utils.due_mappers import extract_account_updates
 
 _bearer = HTTPBearer(auto_error=False)
-
-
-class CurrentUser(BaseModel):
-    """Authenticated Supabase user extracted from a verified Bearer JWT."""
-
-    id: str
-    email: str = ""
 
 
 async def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> CurrentUser:
@@ -72,7 +68,7 @@ async def get_optional_due_account_id(credentials: Annotated[HTTPAuthorizationCr
 
 async def get_user_profile(user_id: str) -> dict[str, Any]:
     """Fetch the user's row from public.profiles."""
-    profile = await get_supabase_client().fetch_one("profiles", {"id": user_id})
+    profile = await get_profile(user_id)
     if not profile:
         raise DueAPIError(
             status.HTTP_404_NOT_FOUND,
@@ -96,8 +92,15 @@ async def require_due_account(user: CurrentUser) -> tuple[dict[str, Any], str]:
 
 
 async def require_verified_user(user: CurrentUser) -> tuple[dict[str, Any], str]:
-    """Ensure the user has both approved KYC/KYB and accepted Terms of Service."""
+    """Ensure the user has approved KYC/KYB and accepted ToS, syncing from Due if blocked."""
     profile, due_account_id = await require_due_account(user)
+    if profile.get("kyc_status") != "approved" or profile.get("tos_status") != "accepted":
+        account = await get_due_client().get(f"/v1/accounts/{due_account_id}")
+        updates = extract_account_updates(account)
+        if updates:
+            await update_profile(user.id, updates)
+            profile = await get_user_profile(user.id)
+
     if profile.get("kyc_status") != "approved":
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,

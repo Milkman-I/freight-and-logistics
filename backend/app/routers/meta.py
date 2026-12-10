@@ -34,8 +34,8 @@ async def list_country_subdivisions(country: str) -> Any:
 
 
 @router.get("/api/meta/channels")
-async def list_channels(only_available: bool = Query(default=True), due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None) -> Any:
-    """List payment channels, filtered to the user's account when authenticated."""
+async def list_channels(only_available: bool = Query(default=False), due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None) -> Any:
+    """List all payment channels from Due, scoped to the user's account when authenticated."""
     return await svc.list_channels(only_available=only_available, due_account_id=due_account_id)
 
 

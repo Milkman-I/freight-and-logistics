@@ -199,8 +199,8 @@ def test_per_user_fee_injected_in_quote_estimate_and_va(env) -> None:
         assert client.post("/api/transfers/quote", json=q_payload).status_code == 200
         assert len(captured_quote_bodies) == 2
         for body in captured_quote_bodies:
-            assert body["destination"]["applicationFeeBps"] == 50
-            assert body["destination"]["applicationFeeAmount"] == "1.5"
+            assert body["source"]["applicationFeeBps"] == 50
+            assert body["source"]["applicationFeeAmount"] == "1.5"
 
         va_res = client.post(
             "/api/virtual-accounts",

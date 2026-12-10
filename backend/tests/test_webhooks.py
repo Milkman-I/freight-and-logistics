@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import app
-from app.services.webhooks import _is_older_event
+from app.utils.datetime import is_older_event as _is_older_event
 from tests.conftest import sign_webhook
 
 

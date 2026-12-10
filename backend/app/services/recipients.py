@@ -1,9 +1,14 @@
 from typing import Any
 
 from app.clients.due import DueClient, get_due_client, require_field
-from app.clients.supabase import get_supabase_client
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
+from app.db.recipients import (
+    deactivate_recipient,
+    get_user_recipient,
+    list_active_recipients,
+    save_recipient,
+)
 from app.schemas.transfers import CreateRecipientRequest
 
 
@@ -19,11 +24,7 @@ async def upsert_recipient(user_id: str, recipient: dict[str, Any]) -> dict[str,
         "is_active": bool(recipient.get("isActive", True)),
         "details": details,
     }
-    return await get_supabase_client().upsert_one(
-        "recipients",
-        row,
-        on_conflict="due_recipient_id",
-    )
+    return await save_recipient(row)
 
 
 async def list_recipients(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
@@ -40,12 +41,7 @@ async def list_recipients(user: CurrentUser, *, sync: bool = False, due: DueClie
             if recipient.get("id"):
                 await upsert_recipient(user.id, recipient)
 
-    return await get_supabase_client().fetch_many(
-        "recipients",
-        {"user_id": user.id, "is_active": True},
-        order_by="created_at",
-        desc=True,
-    )
+    return await list_active_recipients(user.id)
 
 
 async def create_recipient(user: CurrentUser, payload: CreateRecipientRequest, *, due: DueClient | None = None) -> dict[str, Any]:
@@ -68,10 +64,7 @@ async def get_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient 
     """Fetch and refresh a recipient by local ID."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
-    row = await get_supabase_client().fetch_one(
-        "recipients",
-        {"id": recipient_id, "user_id": user.id},
-    )
+    row = await get_user_recipient(user.id, recipient_id)
     if not row:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
     due_recipient = await due.get(
@@ -84,18 +77,13 @@ async def get_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient 
 async def delete_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
     """Delete a recipient on Due and soft-deactivate it locally."""
     due = due or get_due_client()
-    supabase = get_supabase_client()
     _, due_account_id = await require_due_account(user)
-    row = await supabase.fetch_one("recipients", {"id": recipient_id, "user_id": user.id})
+    row = await get_user_recipient(user.id, recipient_id)
     if not row:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
 
     await due.delete(f"/v1/recipients/{row['due_recipient_id']}", account_id=due_account_id)
-    updated = await supabase.update(
-        "recipients",
-        {"is_active": False},
-        {"id": recipient_id, "user_id": user.id},
-    )
+    updated = await deactivate_recipient(user.id, recipient_id)
     if not updated:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
     return updated[0]

@@ -18,7 +18,7 @@ async def list_wallets(user: Annotated[CurrentUser, Depends(get_current_user)], 
 @router.post("/vault")
 async def create_vault_wallet(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
     """Provision or return the user's Due MPC Vault wallet."""
-    return await svc.provision_vault_wallet(user)
+    return await svc.create_vault_wallet(user)
 
 
 @router.post("/external")

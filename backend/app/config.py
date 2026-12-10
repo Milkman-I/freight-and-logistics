@@ -63,7 +63,6 @@ class Settings(BaseSettings):
     daily_transfer_limit_usd: float = 0.0
     enable_sandbox_tools: bool = False
     admin_api_key: str = ""
-    admin_emails: str = ""
 
     @property
     def is_live(self) -> bool:
@@ -124,11 +123,6 @@ class Settings(BaseSettings):
     def is_sandbox(self) -> bool:
         """Return True when running in non-live mode against a sandbox Due URL."""
         return (not self.is_live) and ("sandbox" in self.due_api_url.lower())
-
-    @property
-    def admin_email_set(self) -> set[str]:
-        """Return lowercase set of configured admin email addresses."""
-        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
 
 @lru_cache

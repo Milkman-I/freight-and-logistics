@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.core.errors import DueAPIError
 from app.main import app
-from app.services.transfers import _decode_jwt_payload, upsert_transfer
+from app.services.transfers import upsert_transfer
+from app.utils.jwt import decode_jwt_payload
 from app.utils.money import format_decimal, parse_amount
 from tests.conftest import make_quote_jwt
 
@@ -89,8 +90,8 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
         }
         assert client.post("/api/transfers/estimate", json=quote_payload).status_code == 200
         est_body = json.loads(est_route.calls.last.request.content.decode("utf-8"))
-        assert est_body["destination"]["applicationFeeBps"] == 25
-        assert est_body["destination"]["applicationFeeAmount"] == "1.5"
+        assert est_body["source"]["applicationFeeBps"] == 25
+        assert est_body["source"]["applicationFeeAmount"] == "1.5"
         assert client.post("/api/transfers/quote", json=quote_payload).status_code == 200
 
         # Inactive recipient & missing vault key
@@ -448,9 +449,9 @@ async def test_parse_amount_decode_jwt_and_upsert_transfer_unit(env) -> None:
         parse_amount("NaN")
     assert bad_amt.value.status_code == 400
 
-    assert _decode_jwt_payload("not-a-jwt") == {}
-    assert _decode_jwt_payload("a.!!!.c") == {}
-    assert _decode_jwt_payload("a.bm90LWpzb24.c") == {}
+    assert decode_jwt_payload("not-a-jwt") == {}
+    assert decode_jwt_payload("a.!!!.c") == {}
+    assert decode_jwt_payload("a.bm90LWpzb24.c") == {}
 
     await upsert_transfer(
         "user-1",

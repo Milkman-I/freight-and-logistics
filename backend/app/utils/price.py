@@ -4,7 +4,7 @@ from typing import Any
 from app.clients.due import DueClient, require_field
 from app.config import Settings
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
-from app.utils.money import STABLECOIN_CURRENCIES, parse_amount
+from app.utils.money import parse_amount
 
 
 def build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
@@ -28,14 +28,11 @@ def build_quote_body(payload: TransferQuoteRequest, settings: Settings, *, fee_b
     eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
     eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
 
-    # Inject configurable platform fees on the destination leg when receiving exact or payout
-    if eff_bps != 0 or eff_amt != 0:
-        dst_amt = Decimal(payload.destination.amount or "0")
-        target = dst if dst_amt > 0 or src["currency"] in STABLECOIN_CURRENCIES else src
-        if eff_bps != 0:
-            target["applicationFeeBps"] = eff_bps
-        if eff_amt != 0:
-            target["applicationFeeAmount"] = str(eff_amt)
+    # Inject configurable platform fees on the source (sender) leg
+    if eff_bps != 0:
+        src["applicationFeeBps"] = eff_bps
+    if eff_amt != 0:
+        src["applicationFeeAmount"] = str(eff_amt)
 
     return {"source": src, "destination": dst}
 

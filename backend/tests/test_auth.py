@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import respx
 from fastapi.testclient import TestClient
 
 from app.core.errors import DueAPIError
@@ -103,25 +104,48 @@ async def test_optional_due_account_id_propagates_503(env) -> None:
     assert exc_info.value.status_code == 503
 
 
+@respx.mock
 def test_account_and_verification_guards(env) -> None:
     env.set_user("user-1", "jane@example.com")
+    account_route = respx.get("https://api.sandbox.due.network/v1/accounts/acct_due_1").mock(
+        side_effect=[
+            httpx.Response(200, json={"status": "onboarding", "kyc": {"status": "manual_review"}, "tos": {"status": "pending"}}),
+            httpx.Response(200, json={"status": "active", "kyc": {"status": "passed"}, "tos": {"status": "pending"}}),
+            httpx.Response(200, json={"status": "active", "kyc": {"status": "passed"}, "tos": {"status": "accepted"}}),
+        ]
+    )
+    respx.post("https://api.sandbox.due.network/v1/vaults").mock(
+        return_value=httpx.Response(200, json={"id": "key_1", "address": "0x1111111111111111111111111111111111111111"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/wallets").mock(
+        return_value=httpx.Response(200, json={"id": "wlt_1", "address": "evm:0x1111111111111111111111111111111111111111"})
+    )
+
     with TestClient(app) as client:
         # No due_account_id yet -> 409 onboarding_not_started
         r_va = client.get("/api/virtual-accounts")
         assert r_va.status_code == 409
         assert r_va.json()["detail"]["code"] == "onboarding_not_started"
 
-        # Has due_account_id, KYC under_review -> 403 kyc_not_approved
+        # Has due_account_id, KYC under_review -> syncs Due (still manual_review) -> 403 kyc_not_approved
         env.seed_profile(kyc_status="under_review", tos_status="pending")
         r_kyc = client.post("/api/wallets/vault")
         assert r_kyc.status_code == 403
         assert r_kyc.json()["detail"]["code"] == "kyc_not_approved"
 
-        # KYC approved, ToS pending -> 403 tos_not_accepted
+        # KYC approved, ToS pending -> syncs Due (still pending) -> 403 tos_not_accepted
         env.seed_profile(kyc_status="approved", tos_status="pending")
         r_tos = client.post("/api/wallets/vault")
         assert r_tos.status_code == 403
         assert r_tos.json()["detail"]["code"] == "tos_not_accepted"
+
+        # Stale local profile (under_review/pending) auto-syncs from Due (passed/accepted) and succeeds
+        env.seed_profile(kyc_status="under_review", tos_status="pending")
+        r_ok = client.post("/api/wallets/vault")
+        assert r_ok.status_code == 200
+        assert account_route.call_count == 3
+        assert env.store["profiles"][0]["kyc_status"] == "approved"
+        assert env.store["profiles"][0]["tos_status"] == "accepted"
 
 
 def test_cross_user_idor_protection_across_resources(env) -> None:

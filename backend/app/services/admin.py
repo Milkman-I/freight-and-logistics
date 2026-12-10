@@ -1,8 +1,8 @@
 from typing import Any
 
-from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
+from app.db.profiles import get_profile, list_profiles, update_profile
 from app.schemas.admin import UpdateUserFeesRequest
 
 _PROFILE_COLUMNS = (
@@ -37,13 +37,7 @@ def _format_user_fee_row(row: dict[str, Any], settings: Settings) -> dict[str, A
 async def list_users_with_fees(*, search: str | None = None, settings: Settings | None = None) -> dict[str, Any]:
     """List all users from profiles along with their current and effective application fees."""
     settings = settings or get_settings()
-    rows = await get_supabase_client().fetch_many(
-        "profiles",
-        {},
-        columns=_PROFILE_COLUMNS,
-        order_by="created_at",
-        desc=True,
-    )
+    rows = await list_profiles(columns=_PROFILE_COLUMNS)
     q = (search or "").strip().lower()
     if q:
         rows = [
@@ -66,8 +60,7 @@ async def list_users_with_fees(*, search: str | None = None, settings: Settings 
 async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, settings: Settings | None = None) -> dict[str, Any]:
     """Update per-user application fee overrides (pass null to reset to global default)."""
     settings = settings or get_settings()
-    supabase = get_supabase_client()
-    existing = await supabase.fetch_one("profiles", {"id": user_id}, columns=_PROFILE_COLUMNS)
+    existing = await get_profile(user_id, columns=_PROFILE_COLUMNS)
     if not existing:
         raise DueAPIError(404, "user_not_found", f"User '{user_id}' does not exist.")
 
@@ -90,6 +83,6 @@ async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, sett
             "Provide at least one of 'app_fee_bps' or 'app_fee_amount'.",
         )
 
-    updated = await supabase.update("profiles", updates, {"id": user_id})
+    updated = await update_profile(user_id, updates)
     row = updated[0] if updated else {**existing, **updates}
     return {"user": _format_user_fee_row(row, settings)}

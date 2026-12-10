@@ -12,10 +12,11 @@ app/
 ├── config.py        # Pydantic Settings (dev / live mode resolution)
 ├── core/            # Auth guards, DueAPIError, cryptographic helpers
 ├── clients/         # Stateful async clients (DueClient, VaultClient, SupabaseClient)
+├── db/              # Supabase table CRUD helpers (profiles, wallets, compliance, virtual_accounts, recipients, transfers, webhooks)
 ├── schemas/         # Pydantic request/response models
 ├── routers/         # Thin HTTP routes (validation + auth + service call)
 ├── services/        # Stateless async domain logic (module-level functions)
-└── utils/           # Pure, stateless utility helpers (money, jwt, datetime, channels, validation, mappers)
+└── utils/           # Pure, stateless utility helpers (money, price, jwt, datetime, validation, due_mappers)
 ```
 
 ### Why `app/services/` Uses Functions Instead of Classes
@@ -49,8 +50,9 @@ Services are **stateless** domain modules (`onboarding.py`, `transfers.py`, `wal
 ## 3. Function Signatures, Types & Line Length
 
 - **Line length**: **100 characters** (`[tool.ruff] line-length = 100` in [pyproject.toml](pyproject.toml)) for function bodies and expressions.
-- **Single-line `def` signatures**:
-  - Always keep `def` / `async def` function signature lines on **one line only**, even when they exceed 100 characters.
+- **Function signatures & `Field(...)` declarations**:
+  - Keep `def` / `async def` signatures with **5 or fewer arguments** and Pydantic `Field(...)` declarations on **one line only**.
+  - Format `def` / `async def` signatures with **more than 5 arguments** as **multi-line** (one parameter per line with trailing comma).
 - **Modern Python 3.12+ types**:
   - Always annotate all function parameters and return types.
   - Use built-in generics and `|` unions (`dict[str, Any]`, `list[dict[str, Any]]`, `str | None`, `-> None`), never `Optional`, `List`, or `Dict` from `typing`.

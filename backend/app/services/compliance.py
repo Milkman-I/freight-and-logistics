@@ -2,10 +2,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
-from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account
 from app.core.errors import DueAPIError
+from app.db.compliance import (
+    get_rfi,
+    get_submission,
+    list_open_submissions,
+    list_user_endorsements,
+    list_user_rfis,
+    save_endorsement,
+    save_rfi,
+    save_submission,
+)
 from app.schemas.onboarding import (
     ComplianceTask,
     ComplianceTasksResponse,
@@ -13,7 +22,7 @@ from app.schemas.onboarding import (
     EndorsementSummary,
     HostedLinkResponse,
 )
-from app.utils.due_mappers import find_video_id_check_id as _find_video_id_check_id
+from app.utils.due_mappers import find_video_id_check_id
 
 _SUBMISSION_STATUS_ORDER = {"open": 1, "processing": 2, "completed": 3}
 
@@ -35,13 +44,8 @@ async def upsert_submission(user_id: str, submission: dict[str, Any], *, due_rfi
     if not submission_id:
         return
 
-    supabase = get_supabase_client()
     new_status = str(submission.get("status") or "open")
-    existing = await supabase.fetch_one(
-        "compliance_submissions",
-        {"due_submission_id": submission_id},
-        columns="status",
-    )
+    existing = await get_submission(submission_id, columns="status")
     if existing:
         current_status = str(existing.get("status") or "open")
         if _SUBMISSION_STATUS_ORDER.get(new_status, 0) < _SUBMISSION_STATUS_ORDER.get(
@@ -56,12 +60,12 @@ async def upsert_submission(user_id: str, submission: dict[str, Any], *, due_rfi
         "due_submission_id": submission_id,
         "preset_code": submission.get("presetCode"),
         "subject_kind": subject_dict.get("kind"),
-        "is_video_id": _find_video_id_check_id(submission) is not None,
+        "is_video_id": find_video_id_check_id(submission) is not None,
         "status": new_status,
     }
     if due_rfi_id is not None:
         row["due_rfi_id"] = due_rfi_id
-    await supabase.upsert_one("compliance_submissions", row, on_conflict="due_submission_id")
+    await save_submission(row)
 
 
 async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | None = None) -> None:
@@ -70,7 +74,6 @@ async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | 
     if not rfi_id:
         return
 
-    supabase = get_supabase_client()
     submissions = rfi.get("submissions") or []
     attempt_count = len(submissions) if isinstance(submissions, list) and submissions else 1
     active_submission_id = rfi.get("submissionId")
@@ -94,7 +97,7 @@ async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | 
     }
     if last_event_at is not None:
         row["last_event_at"] = last_event_at
-    await supabase.upsert_one("information_requests", row, on_conflict="due_rfi_id")
+    await save_rfi(row)
 
 
 def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[str, Any]], rfis: list[dict[str, Any]]) -> list[ComplianceTask]:
@@ -148,19 +151,14 @@ async def count_open_compliance_tasks(user_id: str, profile: dict[str, Any]) -> 
     """Count actionable open compliance tasks for a user."""
     if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
         return 0
-    supabase = get_supabase_client()
-    submissions = await supabase.fetch_many(
-        "compliance_submissions",
-        {"user_id": user_id, "status": "open"},
-    )
-    rfis = await supabase.fetch_many("information_requests", {"user_id": user_id})
+    submissions = await list_open_submissions(user_id)
+    rfis = await list_user_rfis(user_id)
     return len(build_open_compliance_tasks(profile, submissions, rfis))
 
 
 async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) -> list[EndorsementSummary]:
     """Fetch and persist all Due endorsements for the current user."""
     due = due or get_due_client()
-    supabase = get_supabase_client()
     _, due_account_id = await require_due_account(user)
     raw = await due.get("/v1/kyc/endorsements", account_id=due_account_id)
     synced_at = datetime.now(UTC).isoformat()
@@ -170,15 +168,13 @@ async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) 
         endorsement_status = str(item.get("status") or "requested")
         if not code:
             continue
-        await supabase.upsert_one(
-            "endorsements",
+        await save_endorsement(
             {
                 "user_id": user.id,
                 "code": code,
                 "status": endorsement_status,
                 "last_event_at": synced_at,
-            },
-            on_conflict="user_id,code",
+            }
         )
         results.append(EndorsementSummary(code=code, status=endorsement_status))
     return results
@@ -187,7 +183,6 @@ async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) 
 async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | None = None) -> EndorsementRequestResponse:
     """Request a Due channel endorsement and persist any returned RFIs/submissions."""
     due = due or get_due_client()
-    supabase = get_supabase_client()
     profile, due_account_id = await require_due_account(user)
     if profile.get("kyc_status") != "approved":
         raise DueAPIError(
@@ -206,11 +201,7 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
             fields={**(exc.fields or {}), "due_account_id": due_account_id, "endorsement": code},
         ) from exc
     endorsement_status = str(res.get("status") or "requested")
-    await supabase.upsert_one(
-        "endorsements",
-        {"user_id": user.id, "code": code, "status": endorsement_status},
-        on_conflict="user_id,code",
-    )
+    await save_endorsement({"user_id": user.id, "code": code, "status": endorsement_status})
 
     # Persist initial RFIs & submissions directly from response (Due emits no creation webhook)
     open_sub_id: str | None = None
@@ -241,7 +232,6 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
 async def get_compliance_tasks(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> ComplianceTasksResponse:
     """Return open compliance tasks and endorsement statuses for the current user."""
     due = due or get_due_client()
-    supabase = get_supabase_client()
     profile, due_account_id = await require_due_account(user)
 
     endorsements: list[EndorsementSummary] | None = None
@@ -249,21 +239,14 @@ async def get_compliance_tasks(user: CurrentUser, *, sync: bool = False, due: Du
         endorsements = await _sync_compliance_state(user, due_account_id, due)
 
     if endorsements is None:
-        endorsement_rows = await supabase.fetch_many(
-            "endorsements",
-            {"user_id": user.id},
-            columns="code,status",
-        )
+        endorsement_rows = await list_user_endorsements(user.id)
         endorsements = [EndorsementSummary(**row) for row in endorsement_rows]
 
     if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
         return ComplianceTasksResponse(tasks=[], endorsements=endorsements)
 
-    submissions = await supabase.fetch_many(
-        "compliance_submissions",
-        {"user_id": user.id, "status": "open"},
-    )
-    rfis = await supabase.fetch_many("information_requests", {"user_id": user.id})
+    submissions = await list_open_submissions(user.id)
+    rfis = await list_user_rfis(user.id)
     tasks = build_open_compliance_tasks(profile, submissions, rfis)
     return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
@@ -272,20 +255,16 @@ async def get_submission_hosted_link(user: CurrentUser, submission_id: str, *, d
     """Generate a hosted submission or Sumsub video-ID link for an open compliance task."""
     due = due or get_due_client()
     settings = settings or get_settings()
-    supabase = get_supabase_client()
     _, due_account_id = await require_due_account(user)
 
-    sub_row = await supabase.fetch_one(
-        "compliance_submissions",
-        {"user_id": user.id, "due_submission_id": submission_id},
-    )
+    sub_row = await get_submission(submission_id, user_id=user.id)
     if not sub_row:
         raise DueAPIError(404, "submission_not_found", "Compliance submission not found.")
 
     live_sub = await due.get(f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id)
     await upsert_submission(user.id, live_sub)
 
-    check_id = _find_video_id_check_id(live_sub)
+    check_id = find_video_id_check_id(live_sub)
     if check_id:
         ext = await due.post(
             f"/v1/kyc/submissions/{submission_id}/external_checks/{check_id}/link",
@@ -318,13 +297,9 @@ async def get_rfi_hosted_link(user: CurrentUser, rfi_id: str, *, due: DueClient 
     """Generate a hosted RFI session link for an information request."""
     due = due or get_due_client()
     settings = settings or get_settings()
-    supabase = get_supabase_client()
     _, due_account_id = await require_due_account(user)
 
-    rfi_row = await supabase.fetch_one(
-        "information_requests",
-        {"user_id": user.id, "due_rfi_id": rfi_id},
-    )
+    rfi_row = await get_rfi(rfi_id, user_id=user.id)
     if not rfi_row:
         raise DueAPIError(404, "rfi_not_found", "Information request not found.")
 

@@ -266,7 +266,19 @@ class TestEnv:
         """Remove get_current_user dependency override."""
         app.dependency_overrides.pop(get_current_user, None)
 
-    def seed_profile(self, *, user_id: str = "user-1", email: str = "jane@example.com", due_account_id: str | None = "acct_due_1", kyc_status: str = "approved", tos_status: str = "accepted", status: str = "active", account_type: str = "individual", country: str = "US", category: str = "employed") -> dict[str, Any]:
+    def seed_profile(
+        self,
+        *,
+        user_id: str = "user-1",
+        email: str = "jane@example.com",
+        due_account_id: str | None = "acct_due_1",
+        kyc_status: str = "approved",
+        tos_status: str = "accepted",
+        status: str = "active",
+        account_type: str = "individual",
+        country: str = "US",
+        category: str = "employed",
+    ) -> dict[str, Any]:
         """Insert or update a profile row in the in-memory store."""
         row = {
             "id": user_id,
@@ -324,6 +336,13 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.clients.supabase",
         "app.core.auth",
         "app.clients.vault",
+        "app.db.compliance",
+        "app.db.profiles",
+        "app.db.recipients",
+        "app.db.transfers",
+        "app.db.virtual_accounts",
+        "app.db.wallets",
+        "app.db.webhooks",
         "app.routers.meta",
         "app.routers.sandbox",
         "app.services.meta",

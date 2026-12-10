@@ -1,10 +1,11 @@
 from typing import Any
 
 from app.clients.due import DueClient, get_due_client, require_field
-from app.clients.supabase import get_supabase_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, get_user_profile, require_due_account
+from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueAPIError
+from app.db.profiles import update_profile
 from app.schemas.onboarding import (
     CreateOnboardingAccountRequest,
     OnboardingAccountResponse,
@@ -13,11 +14,12 @@ from app.schemas.onboarding import (
 from app.services.compliance import count_open_compliance_tasks
 from app.utils.due_mappers import (
     build_tos_url,
+    extract_account_updates,
     map_due_kyc_status,
 )
 
 
-def _assert_onboarding_eligible(profile: dict[str, Any]) -> None:
+def _check_onboarding_eligible(profile: dict[str, Any]) -> None:
     if profile.get("status") == "deactivated":
         raise DueAPIError(403, "account_deactivated", "This account has been deactivated.")
     if profile.get("kyc_status") == "rejected":
@@ -26,29 +28,13 @@ def _assert_onboarding_eligible(profile: dict[str, Any]) -> None:
 
 async def _sync_account_fields(user_id: str, account: dict[str, Any]) -> dict[str, Any]:
     """Persist latest Due account KYC, ToS, and status into profiles."""
-    kyc_obj = account.get("kyc") or {}
-    tos_obj = account.get("tos") or {}
-    updates: dict[str, Any] = {}
-    if kyc_obj.get("status"):
-        updates["kyc_status"] = map_due_kyc_status(kyc_obj.get("status"))
-    if tos_obj.get("status") in ("pending", "accepted"):
-        updates["tos_status"] = tos_obj["status"]
-    if tos_obj.get("token"):
-        updates["tos_token"] = tos_obj["token"]
-    if tos_obj.get("link"):
-        updates["tos_link"] = tos_obj["link"]
-    if tos_obj.get("acceptedAt"):
-        updates["tos_accepted_at"] = tos_obj["acceptedAt"]
-    if account.get("status") == "deactivated":
-        updates["status"] = "deactivated"
-    elif account.get("status") in ("active", "onboarding"):
-        updates["status"] = "active"
+    updates = extract_account_updates(account)
     if updates:
-        await get_supabase_client().update("profiles", updates, {"id": user_id})
+        await update_profile(user_id, updates)
     return updates
 
 
-async def _recover_due_account_by_external_id(due: DueClient, user_id: str) -> dict[str, Any] | None:
+async def _find_due_account_by_external_id(due: DueClient, user_id: str) -> dict[str, Any] | None:
     for account in await due.paginate_items("/v1/accounts"):
         if account.get("externalId") == user_id:
             return account
@@ -80,13 +66,12 @@ async def get_onboarding_status(user: CurrentUser, *, sync: bool = False, due: D
     )
 
 
-async def ensure_onboarding_account(user: CurrentUser, payload: CreateOnboardingAccountRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> OnboardingAccountResponse:
+async def create_onboarding_account(user: CurrentUser, payload: CreateOnboardingAccountRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> OnboardingAccountResponse:
     """Create or resume a user's Due onboarding account and return ToS/KYC links."""
     settings = settings or get_settings()
     due = due or get_due_client()
-    supabase = get_supabase_client()
     profile = await get_user_profile(user.id)
-    _assert_onboarding_eligible(profile)
+    _check_onboarding_eligible(profile)
     due_account_id = profile.get("due_account_id")
 
     if not due_account_id:
@@ -104,14 +89,9 @@ async def ensure_onboarding_account(user: CurrentUser, payload: CreateOnboarding
         try:
             account = await due.post("/v1/accounts", json_body=body)
         except DueAPIError as exc:
-            is_conflict = (
-                exc.status_code == 409
-                or exc.code == "err_account_external_id_conflict"
-                or "external id already exists" in exc.message.lower()
-            )
-            if not is_conflict:
+            if not is_due_conflict(exc, DueErrorCode.ACCOUNT_EXTERNAL_ID_CONFLICT):
                 raise
-            recovered = await _recover_due_account_by_external_id(due, user.id)
+            recovered = await _find_due_account_by_external_id(due, user.id)
             if not recovered:
                 raise
             account = recovered
@@ -122,8 +102,8 @@ async def ensure_onboarding_account(user: CurrentUser, payload: CreateOnboarding
         raw_tos_status = tos_obj.get("status")
         tos_status = raw_tos_status if raw_tos_status in ("pending", "accepted") else "pending"
 
-        await supabase.update(
-            "profiles",
+        await update_profile(
+            user.id,
             {
                 "due_account_id": due_account_id,
                 "account_type": payload.type,
@@ -137,7 +117,6 @@ async def ensure_onboarding_account(user: CurrentUser, payload: CreateOnboarding
                 "tos_accepted_at": tos_obj.get("acceptedAt"),
                 "status": "deactivated" if account.get("status") == "deactivated" else "active",
             },
-            {"id": user.id},
         )
         profile = await get_user_profile(user.id)
 
@@ -175,7 +154,7 @@ async def get_kyc_link(user: CurrentUser, *, force: bool = False, due: DueClient
     """Generate a hosted Sumsub KYC link for an unapproved onboarding account."""
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
-    _assert_onboarding_eligible(profile)
+    _check_onboarding_eligible(profile)
     if profile.get("kyc_status") == "approved":
         raise DueAPIError(409, "kyc_already_approved", "Identity verification is already approved.")
     body = {"force": True} if force else {}

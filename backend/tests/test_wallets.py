@@ -114,7 +114,7 @@ def test_wallets_vault_external_promotion_balance_and_recovery(env) -> None:
 async def test_vault_23505_race_and_primary_rollback(env) -> None:
     from app.core.auth import CurrentUser
     from app.schemas.wallets import LinkExternalWalletRequest
-    from app.services.wallets import link_external_wallet, provision_vault_wallet
+    from app.services.wallets import create_vault_wallet, link_external_wallet
 
     env.seed_profile(due_account_id="acct_race", kyc_status="approved", tos_status="accepted")
     user = CurrentUser(id="user-1", email="jane@example.com")
@@ -139,7 +139,7 @@ async def test_vault_23505_race_and_primary_rollback(env) -> None:
         return await orig_upsert(table, row, on_conflict=on_conflict)
 
     env._monkeypatch.setattr(env.sb_client, "upsert_one", race_upsert)
-    won = await provision_vault_wallet(user)
+    won = await create_vault_wallet(user)
     assert won["id"] == "w_winner"
 
     # Simulate upsert failure during set_primary=True -> previous primary restored

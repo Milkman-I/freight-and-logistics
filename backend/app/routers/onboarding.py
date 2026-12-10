@@ -24,7 +24,7 @@ async def get_status(user: Annotated[CurrentUser, Depends(get_current_user)], sy
 @router.post("/account", response_model=OnboardingAccountResponse)
 async def create_account(payload: CreateOnboardingAccountRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> OnboardingAccountResponse:
     """Create or resume the user's Due onboarding account."""
-    return await svc.ensure_onboarding_account(user, payload)
+    return await svc.create_onboarding_account(user, payload)
 
 
 @router.post("/tos/link")

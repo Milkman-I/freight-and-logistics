@@ -77,7 +77,19 @@ class SupabaseClient:
         res = await query.maybe_single().execute()
         return res.data if (res and res.data) else None
 
-    async def fetch_many(self, table: str, filters: dict[str, Any] | None = None, *, columns: str = "*", in_filters: dict[str, list[Any]] | None = None, gte_filters: dict[str, Any] | None = None, neq_filters: dict[str, Any] | None = None, order_by: str | None = None, desc: bool = False, limit: int | None = None) -> list[dict[str, Any]]:
+    async def fetch_many(
+        self,
+        table: str,
+        filters: dict[str, Any] | None = None,
+        *,
+        columns: str = "*",
+        in_filters: dict[str, list[Any]] | None = None,
+        gte_filters: dict[str, Any] | None = None,
+        neq_filters: dict[str, Any] | None = None,
+        order_by: str | None = None,
+        desc: bool = False,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Fetch multiple rows matching equality, IN, GTE, and NEQ filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)

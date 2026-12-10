@@ -46,6 +46,9 @@ def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
     respx.get("https://api.sandbox.due.network/v1/channels").mock(
         return_value=httpx.Response(200, json=channels_payload)
     )
+    respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
+        return_value=httpx.Response(200, json=[{"code": "usd_pr_bank_v1", "status": "requested"}])
+    )
 
     with TestClient(app) as client:
         # Unlinked wallet -> 409
@@ -287,6 +290,9 @@ def test_fallback_to_full_channels_returns_missing_endorsement(env) -> None:
         )
 
     respx.get("https://api.sandbox.due.network/v1/channels").mock(side_effect=channels_side_effect)
+    respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
+        return_value=httpx.Response(200, json=[{"code": "usd_pr_bank_v1", "status": "requested"}])
+    )
 
     with TestClient(app) as client:
         res = client.post(
@@ -296,6 +302,64 @@ def test_fallback_to_full_channels_returns_missing_endorsement(env) -> None:
         assert res.status_code == 400
         assert res.json()["detail"]["code"] == "endorsement_required"
         assert res.json()["detail"]["fields"] == {"missing_endorsements": ["usd_pr_bank_v1"]}
+
+
+@respx.mock
+def test_create_virtual_account_syncs_approved_endorsement_from_due(env) -> None:
+    env.seed_profile(due_account_id="acct_sync_va", account_type="individual")
+    env.set_user("user-1", "jane@example.com")
+    env.store["wallets"].append(
+        {
+            "id": "w_sync_1",
+            "user_id": "user-1",
+            "kind": "due_vault",
+            "due_wallet_id": "wlt_sync_1",
+            "address": "0xabc",
+            "network_family": "evm",
+            "is_primary": True,
+        }
+    )
+
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "type": "static_deposit",
+                    "accountType": "individual",
+                    "currencyCode": "USD",
+                    "railSettings": {"schemas": ["bank_us"]},
+                    "endorsementsRequired": ["usd_pr_bank_v1"],
+                }
+            ],
+        )
+    )
+    respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
+        return_value=httpx.Response(200, json=[{"code": "usd_pr_bank_v1", "status": "approved"}])
+    )
+    respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "va_sync_1",
+                "key": "k_sync_1",
+                "schemaIn": "bank_us",
+                "currencyIn": "USD",
+                "railOut": "base-sepolia",
+                "currencyOut": "USDC",
+                "details": {"routingNumber": "123456789", "accountNumber": "987654321", "bankName": "Zenus"},
+            },
+        )
+    )
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/virtual-accounts",
+            json={"wallet_id": "w_sync_1", "schema_in": "bank_us", "currency_in": "USD"},
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "active"
+        assert env.store["endorsements"][0]["status"] == "approved"
 
 
 def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:

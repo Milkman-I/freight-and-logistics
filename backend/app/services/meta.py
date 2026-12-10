@@ -4,7 +4,6 @@ from app.clients.due import DueClient, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account
 from app.schemas.transfers import FxQuoteRequest
-from app.utils.channels import enrich_and_sort_channels
 from app.utils.validation import validate_country_code, validate_schema_name
 
 
@@ -39,12 +38,11 @@ async def list_country_subdivisions(country: str, *, due: DueClient | None = Non
     return await due.get(f"/v1/countries/subdivisions/{validate_country_code(country)}")
 
 
-async def list_channels(*, only_available: bool = True, due_account_id: str | None = None, due: DueClient | None = None) -> Any:
-    """List payment channels, enriched with clean names and sorted by currency, cost, and speed."""
+async def list_channels(*, only_available: bool = False, due_account_id: str | None = None, due: DueClient | None = None) -> Any:
+    """List all payment channels directly from Due."""
     due = due or get_due_client()
     params = {"onlyAvailable": "true"} if (only_available and due_account_id) else None
-    raw = await due.get("/v1/channels", params=params, account_id=due_account_id)
-    return enrich_and_sort_channels(raw)
+    return await due.get("/v1/channels", params=params, account_id=due_account_id)
 
 
 async def list_schemas(*, due: DueClient | None = None) -> Any:

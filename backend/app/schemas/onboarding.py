@@ -8,12 +8,7 @@ class CreateOnboardingAccountRequest(BaseModel):
 
     type: Literal["individual", "business"]
     name: str = Field(min_length=1, max_length=200)
-    country: str = Field(
-        min_length=2,
-        max_length=2,
-        pattern=r"^[A-Za-z]{2}$",
-        description="ISO 3166-1 alpha-2 country code",
-    )
+    country: str = Field(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$", description="ISO 3166-1 alpha-2 country code")
     category: str = Field(min_length=1, max_length=100)
     kyc_return_url: str | None = None
 

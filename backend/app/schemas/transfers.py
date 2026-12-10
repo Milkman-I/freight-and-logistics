@@ -1,22 +1,9 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-
-def _parse_decimal(raw: str, *, allow_zero: bool) -> Decimal:
-    try:
-        val = Decimal(raw.strip())
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError("Amount must be a valid decimal number.") from exc
-    if not val.is_finite():
-        raise ValueError("Amount must be a finite number.")
-    if allow_zero:
-        if val < 0:
-            raise ValueError("Amount cannot be negative.")
-    elif val <= 0:
-        raise ValueError("Amount must be greater than zero.")
-    return val
+from app.utils.money import parse_decimal
 
 
 class FxQuoteRequest(BaseModel):
@@ -31,9 +18,9 @@ class FxQuoteRequest(BaseModel):
     def validate_amounts(self) -> Self:
         """Ensure provided FX amounts are finite positive decimals."""
         if self.amount_in is not None:
-            _parse_decimal(self.amount_in, allow_zero=False)
+            parse_decimal(self.amount_in, allow_zero=False)
         if self.amount_out is not None:
-            _parse_decimal(self.amount_out, allow_zero=False)
+            parse_decimal(self.amount_out, allow_zero=False)
         return self
 
 
@@ -57,7 +44,7 @@ class QuoteSideInput(BaseModel):
     def validate_amount(self) -> Self:
         """Ensure leg amount (when provided) is a finite non-negative decimal."""
         if self.amount is not None:
-            _parse_decimal(self.amount, allow_zero=True)
+            parse_decimal(self.amount, allow_zero=True)
         return self
 
 
@@ -71,12 +58,12 @@ class TransferQuoteRequest(BaseModel):
     def validate_at_least_one_positive_amount(self) -> Self:
         """Require at least one leg to specify a positive amount."""
         src_val = (
-            _parse_decimal(self.source.amount, allow_zero=True)
+            parse_decimal(self.source.amount, allow_zero=True)
             if self.source.amount is not None
             else Decimal(0)
         )
         dst_val = (
-            _parse_decimal(self.destination.amount, allow_zero=True)
+            parse_decimal(self.destination.amount, allow_zero=True)
             if self.destination.amount is not None
             else Decimal(0)
         )

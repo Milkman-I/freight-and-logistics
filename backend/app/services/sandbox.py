@@ -1,9 +1,9 @@
 from typing import Any
 
 from app.clients.due import DueClient, get_due_client
-from app.clients.supabase import get_supabase_client
 from app.core.auth import CurrentUser, require_due_account
 from app.core.errors import DueAPIError
+from app.db.virtual_accounts import get_user_virtual_account
 from app.schemas.transfers import SandboxPayinRequest, SandboxRejectRequest
 
 _SCHEMA_TO_DEFAULT_RAIL: dict[str, str] = {
@@ -54,10 +54,7 @@ async def simulate_payin(user: CurrentUser, payload: SandboxPayinRequest, *, due
     rail = payload.rail
 
     if payload.virtual_account_id and not recipient:
-        row = await get_supabase_client().fetch_one(
-            "virtual_accounts",
-            {"id": payload.virtual_account_id, "user_id": user.id},
-        )
+        row = await get_user_virtual_account(user.id, payload.virtual_account_id)
         if not row:
             raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
         if row.get("details") is None:
