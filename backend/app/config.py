@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     - ``dev`` (or ``development`` / ``sandbox`` / ``test``): uses Due sandbox URLs,
       ``base-sepolia`` rail, and ``DUE_DEV_*`` credentials when provided.
     - ``live`` (or ``production`` / ``prod``): uses Due live URLs,
-      ``base`` rail, and ``DUE_LIVE_*`` credentials when provided.
+      ``bnb`` rail, and ``DUE_LIVE_*`` credentials when provided.
     """
 
     model_config = SettingsConfigDict(
@@ -90,7 +90,7 @@ class Settings(BaseSettings):
                 "https://app.due.network" if live else "https://app.sandbox.due.network"
             )
         if not self.default_settlement_rail.strip():
-            self.default_settlement_rail = "base" if live else "base-sepolia"
+            self.default_settlement_rail = "bnb" if live else "base-sepolia"
 
         for field in (
             "due_api_key",

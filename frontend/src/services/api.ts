@@ -305,7 +305,7 @@ export async function getAvailableBankChannels(
     }
   }
   const defaultStable =
-    ['USDC', 'USDT', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDC'
+    ['USDT', 'USDC', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDT'
 
   const priority = ['USD', 'EUR', 'GBP', 'AED', 'AUD', 'MXN', 'BRL', 'COP', 'NGN']
   const byKey = new Map<string, AvailableBankChannel>()
@@ -332,8 +332,7 @@ export async function getAvailableBankChannels(
       ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
       : []
 
-    const currencyOut =
-      currencyIn === 'EUR' && availableCryptoCurrencies.has('EURC') ? 'EURC' : defaultStable
+    const currencyOut = defaultStable
 
     for (const bankSchema of bankSchemas) {
       const key = `${bankSchema}:${currencyIn}`

@@ -168,7 +168,7 @@ export function SendModal({
     ? fiatSrcCurrency
     : isCryptoRecipient
       ? effectiveCryptoToken
-      : (matchedBank?.currency_out ?? 'USDC')
+      : (matchedBank?.currency_out ?? 'USDT')
 
   const activeStep = result ? 3 : quoteRes ? 2 : 1
 

@@ -109,7 +109,7 @@ RAIL_META.bank_ae = RAIL_META.bank_mena
 RAIL_META.bank_brazil = RAIL_META.bank_br_pix
 RAIL_META.bank_ng = RAIL_META.bank_africa
 
-export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut = 'USDC'): RailMeta {
+export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut = 'USDT'): RailMeta {
   const cur = currencyIn.toUpperCase()
   const known = RAIL_META[schemaIn]
   if (known) return known
@@ -122,7 +122,7 @@ export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut =
     shortTitle: `${cur} Account`,
     title: `${cur} Bank Account`,
     railLabel: rail,
-    subtitle: `${rail} · settles to Base ${currencyOut}`,
+    subtitle: `${rail} · settles to ${currencyOut}`,
     rails: [rail],
   }
 }
