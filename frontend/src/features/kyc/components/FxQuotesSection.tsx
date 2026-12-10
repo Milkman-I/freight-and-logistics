@@ -313,7 +313,12 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
               />
               <div className="flex items-center gap-2">
-                {srcPreset && <CurrencyIcon currency={srcPreset.currency} size="sm" />}
+                {srcPreset && (
+                  <CurrencyIcon
+                    currency={srcPreset.currency}
+                    fallback={srcPreset.currency.slice(0, 2)}
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <Select
                     value={srcPreset?.id ?? ''}
@@ -368,7 +373,12 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
               />
               <div className="flex items-center gap-2">
-                {dstPreset && <CurrencyIcon currency={dstPreset.currency} size="sm" />}
+                {dstPreset && (
+                  <CurrencyIcon
+                    currency={dstPreset.currency}
+                    fallback={dstPreset.currency.slice(0, 2)}
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <Select
                     value={dstPreset?.id ?? ''}
