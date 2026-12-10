@@ -45,7 +45,7 @@ export function SendModal({
 }) {
   const [sourceWalletId, setSourceWalletId] = useState<string>(() => {
     const primary = wallets.find((w) => w.is_primary) ?? wallets[0]
-    return primary?.id ?? '__fiat__'
+    return primary?.id ?? ''
   })
   const [selectedRecipientId, setSelectedRecipientId] = useState<string>(
     () => recipients[0]?.id ?? '',
@@ -60,6 +60,7 @@ export function SendModal({
   const { isCopied, copy } = useCopy()
 
   const [schemaOptions, setSchemaOptions] = useState<{ value: string; label: string }[]>([])
+  const [sourceRails, setSourceRails] = useState<QuoteRailOption[]>([])
   const [quoteRails, setQuoteRails] = useState<QuoteRailOption[]>([])
   const [bankChannels, setBankChannels] = useState<AvailableBankChannel[]>([])
   const [showNewRec, setShowNewRec] = useState(false)
@@ -87,6 +88,7 @@ export function SendModal({
       ])
       if (cancelled) return
       setSchemaOptions(schemas)
+      setSourceRails(railData.sources)
       setQuoteRails(railData.destinations)
       setBankChannels(banks)
     }
@@ -105,47 +107,61 @@ export function SendModal({
   const recSchemaValue = selectedRecipient?.schema || ''
   const isCryptoRecipient = Boolean(recSchemaValue) && !recSchemaValue.startsWith('bank_')
   const matchedBank = bankChannels.find((c) => c.schema_in === recSchemaValue) ?? null
-  const isSepaRecipient = recSchemaValue === 'bank_sepa'
+
+  const bankRailSet = useMemo(() => new Set(bankChannels.map((b) => b.rail)), [bankChannels])
 
   const cryptoTokenOptions = useMemo(() => {
     const railTokens = quoteRails
       .filter((r) =>
-        recSchemaValue === 'solana'
-          ? r.rail === 'solana'
-          : !['ach', 'sepa', 'fp', 'faster_payments', 'ngn_local'].includes(r.rail),
+        recSchemaValue === 'solana' ? r.rail === 'solana' : !bankRailSet.has(r.rail),
       )
       .map((r) => r.currency)
     return Array.from(new Set(railTokens)).map((t) => ({ value: t, label: t }))
-  }, [quoteRails, recSchemaValue])
+  }, [quoteRails, recSchemaValue, bankRailSet])
 
   const effectiveCryptoToken =
     cryptoToken && cryptoTokenOptions.some((o) => o.value === cryptoToken)
       ? cryptoToken
       : (cryptoTokenOptions[0]?.value ?? 'USDC')
 
+  const payFromOptions = useMemo(() => {
+    const walletOpts = wallets.map((w) => ({
+      value: w.id,
+      label: `${w.kind === 'due_vault' ? 'Due MPC Vault' : `External (${w.network_family})`} · ${w.address.slice(0, 8)}…`,
+    }))
+    const fiatOpts = sourceRails
+      .filter((r) => bankRailSet.has(r.rail))
+      .map((r) => ({
+        value: `__fiat__:${r.rail}:${r.currency}`,
+        label: `Bank transfer (${r.label})`,
+      }))
+    return [...walletOpts, ...fiatOpts]
+  }, [wallets, sourceRails, bankRailSet])
+
+  const effectiveSourceValue =
+    sourceWalletId && payFromOptions.some((o) => o.value === sourceWalletId)
+      ? sourceWalletId
+      : (payFromOptions[0]?.value ?? '')
+
+  const isFiatSource = effectiveSourceValue.startsWith('__fiat__:')
+  const [, fiatSrcRail = '', fiatSrcCurrency = ''] = isFiatSource
+    ? effectiveSourceValue.split(':')
+    : []
+
   const dstRail = isCryptoRecipient
     ? recSchemaValue === 'solana'
       ? 'solana'
       : settlementRail
-    : (matchedBank?.rail ?? (isSepaRecipient ? 'sepa' : 'ach'))
+    : (matchedBank?.rail ?? '')
   const dstCurrency = isCryptoRecipient
     ? effectiveCryptoToken
-    : (matchedBank?.currency_in ?? (isSepaRecipient ? 'EUR' : 'USD'))
-  const isFiatSource = sourceWalletId === '__fiat__'
-  const srcRail = isFiatSource
-    ? isCryptoRecipient || isSepaRecipient
-      ? 'sepa'
-      : dstRail
-    : settlementRail
+    : (matchedBank?.currency_in ?? '')
+  const srcRail = isFiatSource ? fiatSrcRail : settlementRail
   const srcCurrency = isFiatSource
-    ? isCryptoRecipient
-      ? 'EUR'
-      : dstCurrency
+    ? fiatSrcCurrency
     : isCryptoRecipient
       ? effectiveCryptoToken
-      : isSepaRecipient
-        ? 'EURC'
-        : 'USDC'
+      : (matchedBank?.currency_out ?? 'USDC')
 
   const activeStep = result ? 3 : quoteRes ? 2 : 1
 
@@ -159,6 +175,10 @@ export function SendModal({
     const parsedAmount = Number(amount.trim())
     if (!amount.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setNotice({ kind: 'error', message: 'Enter a positive transfer amount.' })
+      return
+    }
+    if (!srcRail || !srcCurrency || !dstRail || !dstCurrency) {
+      setNotice({ kind: 'error', message: 'Select a valid funding source and recipient rail.' })
       return
     }
     setBusy(true)
@@ -195,7 +215,7 @@ export function SendModal({
       const res = await createTransfer({
         quote_token: token,
         recipient_id: recipientId,
-        source_wallet_id: isFiatSource || !sourceWalletId ? null : sourceWalletId,
+        source_wallet_id: isFiatSource || !effectiveSourceValue ? null : effectiveSourceValue,
         memo: memo.trim() || null,
         external_id: extId,
       })
@@ -237,7 +257,7 @@ export function SendModal({
               Send money
             </h2>
             <p className="mt-1 pl-5 text-xs text-muted">
-              Live quoted payout across USD &amp; EUR rails
+              Live quoted payout across supported rails
             </p>
           </div>
           <button
@@ -360,23 +380,20 @@ export function SendModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className={isCryptoRecipient ? '' : 'sm:col-span-2'}>
                 <FieldLabel>Pay from</FieldLabel>
-                <Select
-                  value={sourceWalletId || '__fiat__'}
-                  onChange={(v) => {
-                    setSourceWalletId(v)
-                    resetQuote()
-                  }}
-                  options={[
-                    ...wallets.map((w) => ({
-                      value: w.id,
-                      label: `${w.kind === 'due_vault' ? 'Due MPC Vault' : `External (${w.network_family})`} · ${w.address.slice(0, 8)}…`,
-                    })),
-                    {
-                      value: '__fiat__',
-                      label: `Bank transfer (${isCryptoRecipient ? 'EUR · SEPA' : dstCurrency})`,
-                    },
-                  ]}
-                />
+                {payFromOptions.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-line bg-fog/50 p-3 text-xs text-muted">
+                    Loading available funding sources…
+                  </p>
+                ) : (
+                  <Select
+                    value={effectiveSourceValue}
+                    onChange={(v) => {
+                      setSourceWalletId(v)
+                      resetQuote()
+                    }}
+                    options={payFromOptions}
+                  />
+                )}
               </div>
               {isCryptoRecipient && cryptoTokenOptions.length > 0 && (
                 <div>
@@ -395,7 +412,7 @@ export function SendModal({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <FieldLabel>Amount ({srcCurrency})</FieldLabel>
+                <FieldLabel>Amount ({srcCurrency || '—'})</FieldLabel>
                 <TextInput
                   value={amount}
                   onChange={(e) => {
