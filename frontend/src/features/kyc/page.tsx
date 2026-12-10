@@ -14,6 +14,7 @@ import {
   createOnboardingAccount,
   createVaultWallet,
   createVirtualAccount,
+  deleteVirtualAccount,
   getAvailableBankChannels,
   getComplianceTasks,
   getKycLink,
@@ -446,6 +447,19 @@ export function KycPage({ session }: { session: Session }) {
     }
   }
 
+  async function handleDeleteBankAccount(acc: VirtualAccountRow) {
+    const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
+    await runAction(
+      `delete-va-${acc.id}`,
+      async () => {
+        await deleteVirtualAccount(acc.id)
+        setNotice({ kind: 'success', message: `${meta.title} deactivated.` })
+        await reload(true, true)
+      },
+      `Could not delete ${meta.title}.`,
+    )
+  }
+
   const stepperItems = [
     { n: '01', label: 'Profile', done: hasDueAccount, current: !hasDueAccount },
     { n: '02', label: 'Identity & ToS', done: verified, current: hasDueAccount && !verified },
@@ -586,6 +600,7 @@ export function KycPage({ session }: { session: Session }) {
                     notice={notice}
                     onDismissNotice={() => setNotice(null)}
                     onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
+                    onDeleteBankAccount={(acc) => void handleDeleteBankAccount(acc)}
                     onResumeTask={(task) => void handleOpenTask(task)}
                   />
                 )}

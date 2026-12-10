@@ -3,6 +3,7 @@
    Masked until "Reveal"; one-click copy per banking field; pending refresh.
    ============================================================ */
 
+import { useState } from 'react'
 import { useCopy } from '../../../hooks/useCopy'
 import { CurrencyIcon, PillButton, SectionCard, StatusPill } from '../../../components/ui'
 import type { VirtualAccountRow } from '../../../types/money'
@@ -50,6 +51,8 @@ export function AccountDetails({
   onToggle,
   onOpenKyc,
   onRefresh,
+  onDelete,
+  deletingId,
 }: {
   accounts: VirtualAccountRow[]
   kyc: KycStatus | null
@@ -57,8 +60,12 @@ export function AccountDetails({
   onToggle: () => void
   onOpenKyc: () => void
   onRefresh?: (accountId: string) => void
+  onDelete?: (accountId: string) => void
+  deletingId?: string | null
 }) {
-  const hasAccounts = accounts.length > 0
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const visibleAccounts = accounts.filter((a) => a.status !== 'deactivated')
+  const hasAccounts = visibleAccounts.length > 0
 
   return (
     <SectionCard
@@ -84,7 +91,7 @@ export function AccountDetails({
         </div>
       ) : (
         <div className="mt-5 space-y-3.5">
-          {accounts.map((acc) => {
+          {visibleAccounts.map((acc) => {
             const mask = (v: string) => (showDetails ? v : `•••• ${v.slice(-4)}`)
             const rails = accountRails(acc)
             const details = acc.details ?? {}
@@ -119,6 +126,40 @@ export function AccountDetails({
                       </button>
                     )}
                     <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
+                    {onDelete &&
+                      (confirmDeleteId === acc.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingId === acc.id}
+                            onClick={() => {
+                              setConfirmDeleteId(null)
+                              onDelete(acc.id)
+                            }}
+                            className="rounded-full border border-red-300 bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                          >
+                            {deletingId === acc.id ? '…' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === acc.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-full border border-line bg-paper px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted hover:text-ink disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={deletingId === acc.id}
+                          onClick={() => setConfirmDeleteId(acc.id)}
+                          aria-label={`Delete ${accountName(acc)}`}
+                          className="rounded-full border border-line bg-paper px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+                        >
+                          {deletingId === acc.id ? 'Deleting…' : 'Delete'}
+                        </button>
+                      ))}
                   </div>
                 </div>
 

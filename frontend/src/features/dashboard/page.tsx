@@ -21,7 +21,12 @@ import {
 } from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
-import { getOnboardingStatus, getRuntimeConfig, getVirtualAccount } from '../../services/api'
+import {
+  deleteVirtualAccount,
+  getOnboardingStatus,
+  getRuntimeConfig,
+  getVirtualAccount,
+} from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import { fetchDashboardMoney } from '../../services/money'
 import { fetchProfile } from '../../services/profiles'
@@ -59,6 +64,7 @@ export function Dashboard({ session }: { session: Session }) {
   const user = session.user
   const fullName = (user.user_metadata?.full_name as string) ?? user.email ?? 'F&L User'
   const [anchorTs] = useState(() => Date.now())
+  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null)
   const [initialCache] = useState(() => readCache<DashboardCache>(user.id, 'dashboard'))
 
   const [profile, setProfile] = useState<UserProfile | null>(initialCache?.profile ?? null)
@@ -139,6 +145,23 @@ export function Dashboard({ session }: { session: Session }) {
         kind: 'error',
         message: err instanceof Error ? err.message : 'Could not refresh virtual account.',
       })
+    }
+  }
+
+  async function handleDeleteAccount(accountId: string) {
+    setNotice(null)
+    setDeletingAccountId(accountId)
+    try {
+      const updated = await deleteVirtualAccount(accountId)
+      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+      setNotice({ kind: 'success', message: 'Virtual account deactivated.' })
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete virtual account.',
+      })
+    } finally {
+      setDeletingAccountId(null)
     }
   }
 
@@ -370,6 +393,8 @@ export function Dashboard({ session }: { session: Session }) {
               onToggle={() => setShowDetails(!showDetails)}
               onOpenKyc={openKyc}
               onRefresh={(id) => void handleRefreshAccount(id)}
+              onDelete={(id) => void handleDeleteAccount(id)}
+              deletingId={deletingAccountId}
             />
 
             <SectionCard

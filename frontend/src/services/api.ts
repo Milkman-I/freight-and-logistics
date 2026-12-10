@@ -393,6 +393,12 @@ export async function getVirtualAccount(
   )
 }
 
+export async function deleteVirtualAccount(accountId: string): Promise<VirtualAccountRow> {
+  return apiRequest<VirtualAccountRow>(`/api/virtual-accounts/${encodeURIComponent(accountId)}`, {
+    method: 'DELETE',
+  })
+}
+
 // ---------- Recipients & Transfers ----------
 
 export async function listRecipients(sync = false): Promise<RecipientRow[]> {
