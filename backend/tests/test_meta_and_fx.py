@@ -119,3 +119,58 @@ def test_meta_and_fx_endpoints_and_validation(env) -> None:
             ).status_code
             == 422
         )
+
+
+@respx.mock
+def test_channels_enriched_with_clean_names_and_sorted(env) -> None:
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "rail": "bob_local",
+                    "currencyCode": "BOB",
+                    "type": "deposit",
+                    "feeBps": 115,
+                    "feeFixed": "15",
+                    "railSettings": {"speed": "< 6 hours"},
+                },
+                {
+                    "rail": "wire",
+                    "currencyCode": "USD",
+                    "type": "static_deposit",
+                    "feeBps": 20,
+                    "feeFixed": "20",
+                    "railSettings": {"speed": "up to 24 hours"},
+                },
+                {
+                    "rail": "ach",
+                    "currencyCode": "USD",
+                    "type": "static_deposit",
+                    "feeBps": 20,
+                    "feeFixed": "1.5",
+                    "railSettings": {"speed": "1-2 days"},
+                },
+                {
+                    "rail": "mena_local",
+                    "currencyCode": "AED",
+                    "type": "static_deposit",
+                    "feeBps": 0,
+                    "feeFixed": "0",
+                    "railSettings": {"speed": "5 minutes"},
+                },
+            ],
+        )
+    )
+
+    with TestClient(app) as client:
+        res = client.get("/api/meta/channels?only_available=false")
+        assert res.status_code == 200
+        data = res.json()
+        assert [(c["currencyCode"], c["rail"], c["railDisplayName"], c["displayLabel"]) for c in data] == [
+            ("USD", "ach", "US ACH", "USD · US ACH"),
+            ("USD", "wire", "FedWire", "USD · FedWire"),
+            ("AED", "mena_local", "Local Bank", "AED · Local Bank"),
+            ("BOB", "bob_local", "Local Bank", "BOB · Local Bank"),
+        ]
+        assert data[2]["speedRank"] == 1

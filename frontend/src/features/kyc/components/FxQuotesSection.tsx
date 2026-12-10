@@ -1,6 +1,6 @@
 /* ============================================================
    kyc/components/FxQuotesSection — Two-box Wise-style Transfer Quote
-   converter powered by /api/meta/channels and POST /api/transfers/quote.
+   converter with currency-only picker & cheapest/fastest smart routing.
    ============================================================ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -12,8 +12,8 @@ import {
   SectionCard,
   Select,
 } from '../../../components/ui'
-import { getQuoteRailOptions, quoteTransfer } from '../../../services/api'
-import type { QuoteRailOption } from '../../../types/money'
+import { getQuoteCurrencyOptions, quoteTransfer } from '../../../services/api'
+import type { QuoteCurrencyOption, QuoteRailCandidate } from '../../../types/money'
 
 type QuoteSide = {
   rail?: string
@@ -24,53 +24,96 @@ type QuoteSide = {
   totalFee?: string
 }
 
+type RoutePair = {
+  src: QuoteRailCandidate
+  dst: QuoteRailCandidate
+  estCost: number
+  speedScore: number
+}
+
 const CORRIDOR_PRESETS = [
-  { label: 'USDC → EUR', src: 'base:USDC', dst: 'sepa:EUR' },
-  { label: 'USD → EUR', src: 'ach:USD', dst: 'sepa:EUR' },
-  { label: 'EUR → USD', src: 'sepa:EUR', dst: 'ach:USD' },
-  { label: 'USD → GBP', src: 'ach:USD', dst: 'fp:GBP' },
-  { label: 'USDC → AED', src: 'base:USDC', dst: 'mena_local:AED' },
+  { label: 'AED → USDT', src: 'AED', dst: 'USDT' },
+  { label: 'USDC → EUR', src: 'USDC', dst: 'EUR' },
+  { label: 'USD → EUR', src: 'USD', dst: 'EUR' },
+  { label: 'EUR → USD', src: 'EUR', dst: 'USD' },
+  { label: 'USD → GBP', src: 'USD', dst: 'GBP' },
+  { label: 'USDC → AED', src: 'USDC', dst: 'AED' },
 ] as const
 
 const AMOUNT_PRESETS = ['100', '500', '1000', '5000'] as const
 
+function rankRoutePairs(
+  srcOpt: QuoteCurrencyOption,
+  dstOpt: QuoteCurrencyOption,
+  amount: number,
+): RoutePair[] {
+  const pairs: RoutePair[] = []
+  for (const src of srcOpt.channels) {
+    for (const dst of dstOpt.channels) {
+      const srcCost = (amount * src.feeBps) / 10000 + src.feeFixed
+      const dstCost = (amount * dst.feeBps) / 10000 + dst.feeFixed
+      pairs.push({
+        src,
+        dst,
+        estCost: srcCost + dstCost,
+        speedScore: src.speedRank + dst.speedRank,
+      })
+    }
+  }
+  pairs.sort((a, b) => {
+    if (Math.abs(a.estCost - b.estCost) > 1e-6) return a.estCost - b.estCost
+    if (a.speedScore !== b.speedScore) return a.speedScore - b.speedScore
+    if (a.src.channelType !== b.src.channelType) {
+      return a.src.channelType === 'deposit' ? -1 : 1
+    }
+    return 0
+  })
+  return pairs
+}
+
 export function FxQuotesSection({ verified }: { verified: boolean }) {
-  const [sources, setSources] = useState<QuoteRailOption[]>([])
-  const [destinations, setDestinations] = useState<QuoteRailOption[]>([])
+  const [sources, setSources] = useState<QuoteCurrencyOption[]>([])
+  const [destinations, setDestinations] = useState<QuoteCurrencyOption[]>([])
   const [railsLoaded, setRailsLoaded] = useState(false)
-  const [srcId, setSrcId] = useState('')
-  const [dstId, setDstId] = useState('')
+  const [srcCurrency, setSrcCurrency] = useState('')
+  const [dstCurrency, setDstCurrency] = useState('')
   const [mode, setMode] = useState<'send' | 'receive'>('send')
   const [sendAmount, setSendAmount] = useState('1000')
   const [receiveAmount, setReceiveAmount] = useState('')
   const [quote, setQuote] = useState<Record<string, unknown> | null>(null)
+  const [selectedRoute, setSelectedRoute] = useState<RoutePair | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const reqSeqRef = useRef(0)
 
   useEffect(() => {
     let cancelled = false
-    async function loadRails() {
+    async function loadCurrencies() {
       try {
-        let data = await getQuoteRailOptions(verified)
-        if (data.sources.length === 0 && data.destinations.length === 0 && verified) {
-          data = await getQuoteRailOptions(false)
-        }
+        const data = await getQuoteCurrencyOptions(false)
         if (cancelled) return
         setSources(data.sources)
         setDestinations(data.destinations)
         const defaultSrc =
-          data.sources.find((r) => r.id === 'base:USDC') ??
-          data.sources.find((r) => r.currency === 'USD') ??
+          data.sources.find((c) => c.currency === 'USDC') ??
+          data.sources.find((c) => c.currency === 'USD') ??
           data.sources[0]
         const defaultDst =
-          data.destinations.find((r) => r.id === 'sepa:EUR' && r.id !== defaultSrc?.id) ??
-          data.destinations.find((r) => r.id !== defaultSrc?.id) ??
+          data.destinations.find(
+            (c) => c.currency === 'EUR' && c.currency !== defaultSrc?.currency,
+          ) ??
+          data.destinations.find((c) => c.currency !== defaultSrc?.currency) ??
           data.destinations[0]
-        if (defaultSrc) setSrcId((prev) => (prev && data.sources.some((r) => r.id === prev) ? prev : defaultSrc.id))
+        if (defaultSrc) {
+          setSrcCurrency((prev) =>
+            prev && data.sources.some((c) => c.currency === prev) ? prev : defaultSrc.currency,
+          )
+        }
         if (defaultDst) {
-          setDstId((prev) =>
-            prev && data.destinations.some((r) => r.id === prev) ? prev : defaultDst.id,
+          setDstCurrency((prev) =>
+            prev && data.destinations.some((c) => c.currency === prev)
+              ? prev
+              : defaultDst.currency,
           )
         }
       } catch {
@@ -82,113 +125,138 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
         if (!cancelled) setRailsLoaded(true)
       }
     }
-    void loadRails()
+    void loadCurrencies()
     return () => {
       cancelled = true
     }
   }, [verified])
 
   const sourceOptions = useMemo(
-    () => sources.map((p) => ({ value: p.id, label: p.label })),
+    () => sources.map((c) => ({ value: c.currency, label: c.currency })),
     [sources],
   )
   const destOptions = useMemo(
-    () => destinations.map((p) => ({ value: p.id, label: p.label })),
+    () => destinations.map((c) => ({ value: c.currency, label: c.currency })),
     [destinations],
   )
 
-  const srcPreset = sources.find((p) => p.id === srcId) ?? sources[0] ?? null
-  const dstPreset = destinations.find((p) => p.id === dstId) ?? destinations[0] ?? null
+  const srcOption = sources.find((c) => c.currency === srcCurrency) ?? sources[0] ?? null
+  const dstOption = destinations.find((c) => c.currency === dstCurrency) ?? destinations[0] ?? null
 
   const availableCorridors = useMemo(
     () =>
       CORRIDOR_PRESETS.filter(
         (c) =>
-          sources.some((s) => s.id === c.src) && destinations.some((d) => d.id === c.dst),
+          sources.some((s) => s.currency === c.src) &&
+          destinations.some((d) => d.currency === c.dst),
       ),
     [sources, destinations],
   )
 
   const canSwap =
-    Boolean(srcPreset && dstPreset) &&
-    sources.some((s) => s.id === dstPreset?.id) &&
-    destinations.some((d) => d.id === srcPreset?.id)
+    Boolean(srcOption && dstOption) &&
+    sources.some((s) => s.currency === dstOption?.currency) &&
+    destinations.some((d) => d.currency === srcOption?.currency)
 
   const activeAmount = mode === 'send' ? sendAmount : receiveAmount
 
   const fetchLiveQuote = useCallback(
     async (
-      src: QuoteRailOption,
-      dst: QuoteRailOption,
+      src: QuoteCurrencyOption,
+      dst: QuoteCurrencyOption,
       quoteMode: 'send' | 'receive',
       rawAmount: string,
     ) => {
       const trimmed = rawAmount.trim()
       const parsed = Number(trimmed)
       if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) return
-      if (src.id === dst.id) {
-        setNotice({ kind: 'error', message: 'Choose two different rail/currency pairs.' })
+      if (src.currency === dst.currency) {
+        setNotice({ kind: 'error', message: 'Choose two different currencies.' })
+        return
+      }
+
+      const candidates = rankRoutePairs(src, dst, parsed)
+      if (candidates.length === 0) {
+        setNotice({ kind: 'error', message: 'No available route for this currency pair.' })
         return
       }
 
       const seq = ++reqSeqRef.current
       setBusy(true)
       setNotice(null)
-      try {
-        const res = await quoteTransfer({
-          source: {
-            rail: src.rail,
-            currency: src.currency,
-            amount: quoteMode === 'send' ? trimmed : '0',
-          },
-          destination: {
-            rail: dst.rail,
-            currency: dst.currency,
-            amount: quoteMode === 'receive' ? trimmed : '0',
-          },
-        })
-        if (seq !== reqSeqRef.current) return
-        setQuote(res)
-        const resSrc = (res.source ?? {}) as QuoteSide
-        const resDst = (res.destination ?? {}) as QuoteSide
-        if (quoteMode === 'send' && resDst.amount !== undefined) {
-          setReceiveAmount(String(resDst.amount))
-        } else if (quoteMode === 'receive' && resSrc.amount !== undefined) {
-          setSendAmount(String(resSrc.amount))
+
+      let lastErr: unknown = null
+      for (const route of candidates.slice(0, 4)) {
+        try {
+          const res = await quoteTransfer({
+            source: {
+              rail: route.src.rail,
+              currency: src.currency,
+              amount: quoteMode === 'send' ? trimmed : '0',
+              ...(route.src.channelType === 'static_deposit'
+                ? { channel_type: 'static_deposit' }
+                : {}),
+            },
+            destination: {
+              rail: route.dst.rail,
+              currency: dst.currency,
+              amount: quoteMode === 'receive' ? trimmed : '0',
+            },
+          })
+          if (seq !== reqSeqRef.current) return
+          setQuote(res)
+          setSelectedRoute(route)
+          const resSrc = (res.source ?? {}) as QuoteSide
+          const resDst = (res.destination ?? {}) as QuoteSide
+          if (quoteMode === 'send' && resDst.amount !== undefined) {
+            setReceiveAmount(String(resDst.amount))
+          } else if (quoteMode === 'receive' && resSrc.amount !== undefined) {
+            setSendAmount(String(resSrc.amount))
+          }
+          setBusy(false)
+          return
+        } catch (err) {
+          lastErr = err
+          if (seq !== reqSeqRef.current) return
         }
-      } catch (err) {
-        if (seq !== reqSeqRef.current) return
-        setQuote(null)
-        setNotice({
-          kind: 'error',
-          message: err instanceof Error ? err.message : 'Could not fetch transfer quote.',
-        })
-      } finally {
-        if (seq === reqSeqRef.current) setBusy(false)
       }
+
+      if (seq !== reqSeqRef.current) return
+      setQuote(null)
+      setSelectedRoute(null)
+      setNotice({
+        kind: 'error',
+        message: lastErr instanceof Error ? lastErr.message : 'Could not fetch transfer quote.',
+      })
+      setBusy(false)
     },
     [],
   )
 
-  // Auto-quote after a brief typing pause whenever inputs are valid and user is verified
   useEffect(() => {
-    if (!verified || !railsLoaded || !srcPreset || !dstPreset) return
+    if (!verified || !railsLoaded || !srcOption || !dstOption) return
     const trimmed = activeAmount.trim()
     const parsed = Number(trimmed)
-    if (!trimmed || !Number.isFinite(parsed) || parsed <= 0 || srcPreset.id === dstPreset.id) {
+    if (
+      !trimmed ||
+      !Number.isFinite(parsed) ||
+      parsed <= 0 ||
+      srcOption.currency === dstOption.currency
+    ) {
       return
     }
     const timer = window.setTimeout(() => {
-      void fetchLiveQuote(srcPreset, dstPreset, mode, trimmed)
+      void fetchLiveQuote(srcOption, dstOption, mode, trimmed)
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [verified, railsLoaded, srcPreset, dstPreset, mode, activeAmount, fetchLiveQuote])
+  }, [verified, railsLoaded, srcOption, dstOption, mode, activeAmount, fetchLiveQuote])
 
   function handleSwap() {
-    if (!canSwap || !srcPreset || !dstPreset) return
-    setSrcId(dstPreset.id)
-    setDstId(srcPreset.id)
+    if (!canSwap || !srcOption || !dstOption) return
+    setSrcCurrency(dstOption.currency)
+    setDstCurrency(srcOption.currency)
     setQuote(null)
+    setSelectedRoute(null)
     setNotice(null)
     if (mode === 'send') {
       setReceiveAmount('')
@@ -198,11 +266,12 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
   }
 
   function handleSelectCorridor(src: string, dst: string) {
-    setSrcId(src)
-    setDstId(dst)
+    setSrcCurrency(src)
+    setDstCurrency(dst)
     setMode('send')
     setReceiveAmount('')
     setQuote(null)
+    setSelectedRoute(null)
     setNotice(null)
   }
 
@@ -211,13 +280,13 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
   const fxMarkup = quote?.fxMarkup !== undefined ? Number(quote.fxMarkup) : null
   const expiresAt = quote?.expiresAt ? String(quote.expiresAt) : null
-  const srcCur = qSrc.currency ?? srcPreset?.currency ?? ''
-  const dstCur = qDst.currency ?? dstPreset?.currency ?? ''
+  const srcCur = qSrc.currency ?? srcOption?.currency ?? ''
+  const dstCur = qDst.currency ?? dstOption?.currency ?? ''
 
   return (
     <SectionCard
       title="Transfer Quotes"
-      subtitle="Select From and To, enter an amount, and see live rates and total fees."
+      subtitle="Pick From and To currencies — we automatically choose the cheapest, fastest route."
       action={
         busy ? (
           <span className="rounded-full bg-spring px-3 py-1 text-[11px] font-bold text-ink">
@@ -225,8 +294,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
           </span>
         ) : fxRate !== null && Number.isFinite(fxRate) ? (
           <span className="rounded-full bg-spring px-3 py-1 font-mono text-[11px] font-bold text-ink">
-            1 {qDst.currency ?? dstPreset?.currency} = {fxRate.toFixed(4)}{' '}
-            {qSrc.currency ?? srcPreset?.currency}
+            1 {dstCur} = {fxRate.toFixed(4)} {srcCur}
           </span>
         ) : null
       }
@@ -241,11 +309,11 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
 
       {!railsLoaded ? (
         <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
-          Loading available rails and currencies…
+          Loading available currencies…
         </p>
       ) : sources.length === 0 || destinations.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs text-muted">
-          No transfer channels returned from the API right now.
+          No transfer currencies returned from the API right now.
         </p>
       ) : (
         <div className="mt-5 space-y-3">
@@ -255,7 +323,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 Popular:
               </span>
               {availableCorridors.map((c) => {
-                const active = srcId === c.src && dstId === c.dst
+                const active = srcCur === c.src && dstCur === c.dst
                 return (
                   <button
                     key={c.label}
@@ -302,7 +370,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_220px]">
+            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_170px]">
               <input
                 value={sendAmount}
                 onChange={(e) => {
@@ -317,18 +385,19 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
               />
               <div className="flex items-center gap-2">
-                {srcPreset && (
+                {srcOption && (
                   <CurrencyIcon
-                    currency={srcPreset.currency}
-                    fallback={srcPreset.currency.slice(0, 2)}
+                    currency={srcOption.currency}
+                    fallback={srcOption.currency.slice(0, 2)}
                   />
                 )}
                 <div className="min-w-0 flex-1">
                   <Select
-                    value={srcPreset?.id ?? ''}
+                    value={srcOption?.currency ?? ''}
                     onChange={(v) => {
-                      setSrcId(v)
+                      setSrcCurrency(v)
                       setQuote(null)
+                      setSelectedRoute(null)
                     }}
                     options={sourceOptions}
                   />
@@ -362,7 +431,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_220px]">
+            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_170px]">
               <input
                 value={receiveAmount}
                 onChange={(e) => {
@@ -377,18 +446,19 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
               />
               <div className="flex items-center gap-2">
-                {dstPreset && (
+                {dstOption && (
                   <CurrencyIcon
-                    currency={dstPreset.currency}
-                    fallback={dstPreset.currency.slice(0, 2)}
+                    currency={dstOption.currency}
+                    fallback={dstOption.currency.slice(0, 2)}
                   />
                 )}
                 <div className="min-w-0 flex-1">
                   <Select
-                    value={dstPreset?.id ?? ''}
+                    value={dstOption?.currency ?? ''}
                     onChange={(v) => {
-                      setDstId(v)
+                      setDstCurrency(v)
                       setQuote(null)
+                      setSelectedRoute(null)
                     }}
                     options={destOptions}
                   />
@@ -400,10 +470,10 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <PillButton
               type="button"
-              disabled={busy || !verified || !srcPreset || !dstPreset}
+              disabled={busy || !verified || !srcOption || !dstOption}
               onClick={() => {
-                if (srcPreset && dstPreset) {
-                  void fetchLiveQuote(srcPreset, dstPreset, mode, activeAmount)
+                if (srcOption && dstOption) {
+                  void fetchLiveQuote(srcOption, dstOption, mode, activeAmount)
                 }
               }}
             >
@@ -459,12 +529,19 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
           </div>
 
           <div className="mt-3 space-y-1.5 border-t border-moss/20 pt-3 text-xs">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-              Fee &amp; Rate Details
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
+                Fee &amp; Rate Details
+              </p>
+              {selectedRoute && (
+                <span className="rounded-full bg-paper/80 px-2.5 py-0.5 text-[10px] font-bold text-[#163300]">
+                  Cheapest &amp; fastest · {selectedRoute.dst.speed}
+                </span>
+              )}
+            </div>
             {qSrc.fee !== undefined && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Source rail fee ({qSrc.rail ?? srcPreset?.rail})</span>
+                <span className="text-muted">Source transfer fee</span>
                 <span className="font-mono font-bold text-ink">
                   {qSrc.fee} {srcCur}
                 </span>
@@ -472,9 +549,7 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
             )}
             {qDst.fee !== undefined && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">
-                  Destination rail fee ({qDst.rail ?? dstPreset?.rail})
-                </span>
+                <span className="text-muted">Destination payout fee</span>
                 <span className="font-mono font-bold text-ink">
                   {qDst.fee} {dstCur}
                 </span>

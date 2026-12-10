@@ -194,6 +194,21 @@ export type RuntimeConfig = {
   enable_sandbox_tools: boolean
 }
 
+export type QuoteRailCandidate = {
+  rail: string
+  railDisplayName: string
+  channelType: 'deposit' | 'static_deposit' | 'withdrawal'
+  feeBps: number
+  feeFixed: number
+  speed: string
+  speedRank: number
+}
+
+export type QuoteCurrencyOption = {
+  currency: string
+  channels: QuoteRailCandidate[]
+}
+
 export type QuoteRailOption = {
   id: string
   rail: string

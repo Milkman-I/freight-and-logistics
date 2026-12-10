@@ -16,6 +16,8 @@ import type {
   MetaCountry,
   OnboardingAccountResponse,
   OnboardingStatus,
+  QuoteCurrencyOption,
+  QuoteRailCandidate,
   QuoteRailOption,
   RecipientRow,
   RuntimeConfig,
@@ -465,41 +467,6 @@ export async function getMetaSchemas(): Promise<{ value: string; label: string }
   }))
 }
 
-const RAIL_DISPLAY_NAMES: Record<string, string> = {
-  ach: 'US ACH',
-  wire: 'FedWire',
-  fednow: 'FedNow',
-  sepa: 'SEPA',
-  fp: 'Faster Payments',
-  mena_local: 'Local Bank',
-  aud_local: 'Local Bank',
-  bob_local: 'Local Bank',
-  ngn_local: 'Local Bank',
-  brl_pix: 'PIX',
-  spei: 'SPEI',
-  chf_sic_ach: 'Swiss SIC',
-  chf_sic_rtgs: 'Swiss RTGS',
-  cop_breb: 'Bre-B',
-  swift: 'SWIFT',
-  base: 'Base',
-  ethereum: 'Ethereum',
-  polygon: 'Polygon',
-  arbitrum: 'Arbitrum',
-  optimism: 'Optimism',
-  solana: 'Solana',
-  tron: 'Tron',
-  starknet: 'Starknet',
-}
-
-function formatRailDisplayName(rail: string): string {
-  const key = rail.toLowerCase()
-  if (RAIL_DISPLAY_NAMES[key]) return RAIL_DISPLAY_NAMES[key]
-  if (key.endsWith('_local')) return 'Local Bank'
-  return rail
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (ch) => ch.toUpperCase())
-}
-
 const QUOTE_CURRENCY_PRIORITY = [
   'USD',
   'USDC',
@@ -516,14 +483,30 @@ const QUOTE_CURRENCY_PRIORITY = [
   'USDT',
 ]
 
-export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
-  sources: QuoteRailOption[]
-  destinations: QuoteRailOption[]
+function toNumber(value: unknown): number {
+  const num = Number(value)
+  return Number.isFinite(num) ? num : 0
+}
+
+function sortCandidates(a: QuoteRailCandidate, b: QuoteRailCandidate): number {
+  if (a.feeBps !== b.feeBps) return a.feeBps - b.feeBps
+  if (a.feeFixed !== b.feeFixed) return a.feeFixed - b.feeFixed
+  if (a.speedRank !== b.speedRank) return a.speedRank - b.speedRank
+  if (a.channelType !== b.channelType) {
+    if (a.channelType === 'deposit') return -1
+    if (b.channelType === 'deposit') return 1
+  }
+  return a.rail.localeCompare(b.rail)
+}
+
+export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
+  sources: QuoteCurrencyOption[]
+  destinations: QuoteCurrencyOption[]
 }> {
   const res = await apiRequest<unknown>(`/api/meta/channels?only_available=${onlyAvailable}`)
   const rawList = extractList(res, 'channels', 'items')
-  const srcById = new Map<string, QuoteRailOption>()
-  const dstById = new Map<string, QuoteRailOption>()
+  const srcMap = new Map<string, Map<string, QuoteRailCandidate>>()
+  const dstMap = new Map<string, Map<string, QuoteRailCandidate>>()
 
   for (const raw of rawList) {
     if (!raw || typeof raw !== 'object') continue
@@ -534,25 +517,78 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
       .trim()
       .toUpperCase()
     if (!rail || !currency) continue
-    const id = `${rail}:${currency}`
-    const railName = formatRailDisplayName(rail)
-    const item = { id, rail, currency, label: `${currency} · ${railName}` }
-    if (type === 'deposit' && !srcById.has(id)) srcById.set(id, item)
-    if (type === 'withdrawal' && !dstById.has(id)) dstById.set(id, item)
+    if (type !== 'deposit' && type !== 'static_deposit' && type !== 'withdrawal') continue
+
+    const rs =
+      ch.railSettings && typeof ch.railSettings === 'object'
+        ? (ch.railSettings as Record<string, unknown>)
+        : {}
+    const speed = typeof rs.speed === 'string' && rs.speed.trim() ? rs.speed.trim() : 'Standard'
+    const speedRank =
+      typeof ch.speedRank === 'number' && Number.isFinite(ch.speedRank) ? ch.speedRank : 9
+    const railDisplayName =
+      typeof ch.railDisplayName === 'string' && ch.railDisplayName.trim()
+        ? ch.railDisplayName.trim()
+        : rail
+
+    const candidate: QuoteRailCandidate = {
+      rail,
+      railDisplayName,
+      channelType: type,
+      feeBps: toNumber(ch.feeBps),
+      feeFixed: toNumber(ch.feeFixed),
+      speed,
+      speedRank,
+    }
+
+    const targetMap = type === 'withdrawal' ? dstMap : srcMap
+    let byRail = targetMap.get(currency)
+    if (!byRail) {
+      byRail = new Map<string, QuoteRailCandidate>()
+      targetMap.set(currency, byRail)
+    }
+    const existing = byRail.get(rail)
+    if (!existing || sortCandidates(candidate, existing) < 0) {
+      byRail.set(rail, candidate)
+    }
   }
 
-  const byPriority = (a: QuoteRailOption, b: QuoteRailOption) => {
-    const ia = QUOTE_CURRENCY_PRIORITY.indexOf(a.currency)
-    const ib = QUOTE_CURRENCY_PRIORITY.indexOf(b.currency)
-    if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib
-    if (ia !== -1 && ib === -1) return -1
-    if (ib !== -1 && ia === -1) return 1
-    return a.label.localeCompare(b.label)
-  }
+  const toSortedCurrencies = (map: Map<string, Map<string, QuoteRailCandidate>>) =>
+    Array.from(map.entries())
+      .map(([currency, byRail]) => ({
+        currency,
+        channels: Array.from(byRail.values()).sort(sortCandidates),
+      }))
+      .sort((a, b) => {
+        const ia = QUOTE_CURRENCY_PRIORITY.indexOf(a.currency)
+        const ib = QUOTE_CURRENCY_PRIORITY.indexOf(b.currency)
+        if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib
+        if (ia !== -1 && ib === -1) return -1
+        if (ib !== -1 && ia === -1) return 1
+        return a.currency.localeCompare(b.currency)
+      })
+
   return {
-    sources: Array.from(srcById.values()).sort(byPriority),
-    destinations: Array.from(dstById.values()).sort(byPriority),
+    sources: toSortedCurrencies(srcMap),
+    destinations: toSortedCurrencies(dstMap),
   }
+}
+
+export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
+  sources: QuoteRailOption[]
+  destinations: QuoteRailOption[]
+}> {
+  const { sources, destinations } = await getQuoteCurrencyOptions(onlyAvailable)
+  const flatten = (list: QuoteCurrencyOption[]): QuoteRailOption[] =>
+    list.flatMap((cur) =>
+      cur.channels.map((c) => ({
+        id: `${c.rail}:${cur.currency}`,
+        rail: c.rail,
+        currency: cur.currency,
+        label: `${cur.currency} · ${c.railDisplayName}`,
+      })),
+    )
+  return { sources: flatten(sources), destinations: flatten(destinations) }
 }
 
 export async function getFxMarkets(): Promise<FxMarket[]> {
