@@ -465,6 +465,47 @@ export async function getMetaSchemas(): Promise<{ value: string; label: string }
   }))
 }
 
+const RAIL_DISPLAY_NAMES: Record<string, string> = {
+  ach: 'US ACH',
+  wire: 'FedWire',
+  fednow: 'FedNow',
+  sepa: 'SEPA',
+  fp: 'Faster Payments',
+  mena_local: 'UAE Local',
+  aud_local: 'AUD Local',
+  brl_pix: 'PIX',
+  spei: 'SPEI',
+  chf_sic_ach: 'Swiss SIC',
+  chf_sic_rtgs: 'Swiss RTGS',
+  cop_breb: 'Bre-B',
+  ngn_local: 'NGN Local',
+  swift: 'SWIFT',
+  base: 'Base',
+  ethereum: 'Ethereum',
+  polygon: 'Polygon',
+  arbitrum: 'Arbitrum',
+  optimism: 'Optimism',
+  solana: 'Solana',
+  tron: 'Tron',
+  starknet: 'Starknet',
+}
+
+const QUOTE_CURRENCY_PRIORITY = [
+  'USD',
+  'USDC',
+  'EUR',
+  'EURC',
+  'GBP',
+  'AED',
+  'AUD',
+  'CAD',
+  'CHF',
+  'MXN',
+  'BRL',
+  'NGN',
+  'USDT',
+]
+
 export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
   sources: QuoteRailOption[]
   destinations: QuoteRailOption[]
@@ -484,15 +525,23 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
       .toUpperCase()
     if (!rail || !currency) continue
     const id = `${rail}:${currency}`
-    const item = { id, rail, currency, label: `${currency} (${rail})` }
+    const railName = RAIL_DISPLAY_NAMES[rail.toLowerCase()] ?? rail
+    const item = { id, rail, currency, label: `${currency} · ${railName}` }
     if (type === 'deposit' && !srcById.has(id)) srcById.set(id, item)
     if (type === 'withdrawal' && !dstById.has(id)) dstById.set(id, item)
   }
 
-  const byLabel = (a: QuoteRailOption, b: QuoteRailOption) => a.label.localeCompare(b.label)
+  const byPriority = (a: QuoteRailOption, b: QuoteRailOption) => {
+    const ia = QUOTE_CURRENCY_PRIORITY.indexOf(a.currency)
+    const ib = QUOTE_CURRENCY_PRIORITY.indexOf(b.currency)
+    if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib
+    if (ia !== -1 && ib === -1) return -1
+    if (ib !== -1 && ia === -1) return 1
+    return a.label.localeCompare(b.label)
+  }
   return {
-    sources: Array.from(srcById.values()).sort(byLabel),
-    destinations: Array.from(dstById.values()).sort(byLabel),
+    sources: Array.from(srcById.values()).sort(byPriority),
+    destinations: Array.from(dstById.values()).sort(byPriority),
   }
 }
 

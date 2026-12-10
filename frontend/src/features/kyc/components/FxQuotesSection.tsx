@@ -1,17 +1,16 @@
 /* ============================================================
-   kyc/components/FxQuotesSection — Live Transfer Quote calculator
-   powered dynamically by /api/meta/channels and POST /api/transfers/quote.
+   kyc/components/FxQuotesSection — Two-box Wise-style Transfer Quote
+   converter powered by /api/meta/channels and POST /api/transfers/quote.
    ============================================================ */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  FieldLabel,
+  CurrencyIcon,
   type Notice,
   NoticeBanner,
   PillButton,
   SectionCard,
   Select,
-  TextInput,
 } from '../../../components/ui'
 import { getQuoteRailOptions, quoteTransfer } from '../../../services/api'
 import type { QuoteRailOption } from '../../../types/money'
@@ -24,6 +23,16 @@ type QuoteSide = {
   totalFee?: string
 }
 
+const CORRIDOR_PRESETS = [
+  { label: 'USDC → EUR', src: 'base:USDC', dst: 'sepa:EUR' },
+  { label: 'USD → EUR', src: 'ach:USD', dst: 'sepa:EUR' },
+  { label: 'EUR → USD', src: 'sepa:EUR', dst: 'ach:USD' },
+  { label: 'USD → GBP', src: 'ach:USD', dst: 'fp:GBP' },
+  { label: 'USDC → AED', src: 'base:USDC', dst: 'mena_local:AED' },
+] as const
+
+const AMOUNT_PRESETS = ['100', '500', '1000', '5000'] as const
+
 export function FxQuotesSection({ verified }: { verified: boolean }) {
   const [sources, setSources] = useState<QuoteRailOption[]>([])
   const [destinations, setDestinations] = useState<QuoteRailOption[]>([])
@@ -31,10 +40,12 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
   const [srcId, setSrcId] = useState('')
   const [dstId, setDstId] = useState('')
   const [mode, setMode] = useState<'send' | 'receive'>('send')
-  const [amount, setAmount] = useState('1000')
+  const [sendAmount, setSendAmount] = useState('1000')
+  const [receiveAmount, setReceiveAmount] = useState('')
   const [quote, setQuote] = useState<Record<string, unknown> | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const reqSeqRef = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -47,17 +58,18 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
         if (cancelled) return
         setSources(data.sources)
         setDestinations(data.destinations)
-        if (data.sources.length > 0) {
-          setSrcId((prev) =>
-            prev && data.sources.some((r) => r.id === prev) ? prev : data.sources[0].id,
-          )
-        }
-        if (data.destinations.length > 0) {
+        const defaultSrc =
+          data.sources.find((r) => r.id === 'base:USDC') ??
+          data.sources.find((r) => r.currency === 'USD') ??
+          data.sources[0]
+        const defaultDst =
+          data.destinations.find((r) => r.id === 'sepa:EUR' && r.id !== defaultSrc?.id) ??
+          data.destinations.find((r) => r.id !== defaultSrc?.id) ??
+          data.destinations[0]
+        if (defaultSrc) setSrcId((prev) => (prev && data.sources.some((r) => r.id === prev) ? prev : defaultSrc.id))
+        if (defaultDst) {
           setDstId((prev) =>
-            prev && data.destinations.some((r) => r.id === prev)
-              ? prev
-              : (data.destinations.find((r) => r.id !== data.sources[0]?.id)?.id ??
-                data.destinations[0].id),
+            prev && data.destinations.some((r) => r.id === prev) ? prev : defaultDst.id,
           )
         }
       } catch {
@@ -86,10 +98,90 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
 
   const srcPreset = sources.find((p) => p.id === srcId) ?? sources[0] ?? null
   const dstPreset = destinations.find((p) => p.id === dstId) ?? destinations[0] ?? null
+
+  const availableCorridors = useMemo(
+    () =>
+      CORRIDOR_PRESETS.filter(
+        (c) =>
+          sources.some((s) => s.id === c.src) && destinations.some((d) => d.id === c.dst),
+      ),
+    [sources, destinations],
+  )
+
   const canSwap =
     Boolean(srcPreset && dstPreset) &&
     sources.some((s) => s.id === dstPreset?.id) &&
     destinations.some((d) => d.id === srcPreset?.id)
+
+  const activeAmount = mode === 'send' ? sendAmount : receiveAmount
+
+  const fetchLiveQuote = useCallback(
+    async (
+      src: QuoteRailOption,
+      dst: QuoteRailOption,
+      quoteMode: 'send' | 'receive',
+      rawAmount: string,
+    ) => {
+      const trimmed = rawAmount.trim()
+      const parsed = Number(trimmed)
+      if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) return
+      if (src.id === dst.id) {
+        setNotice({ kind: 'error', message: 'Choose two different rail/currency pairs.' })
+        return
+      }
+
+      const seq = ++reqSeqRef.current
+      setBusy(true)
+      setNotice(null)
+      try {
+        const res = await quoteTransfer({
+          source: {
+            rail: src.rail,
+            currency: src.currency,
+            amount: quoteMode === 'send' ? trimmed : '0',
+          },
+          destination: {
+            rail: dst.rail,
+            currency: dst.currency,
+            amount: quoteMode === 'receive' ? trimmed : '0',
+          },
+        })
+        if (seq !== reqSeqRef.current) return
+        setQuote(res)
+        const resSrc = (res.source ?? {}) as QuoteSide
+        const resDst = (res.destination ?? {}) as QuoteSide
+        if (quoteMode === 'send' && resDst.amount !== undefined) {
+          setReceiveAmount(String(resDst.amount))
+        } else if (quoteMode === 'receive' && resSrc.amount !== undefined) {
+          setSendAmount(String(resSrc.amount))
+        }
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return
+        setQuote(null)
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Could not fetch transfer quote.',
+        })
+      } finally {
+        if (seq === reqSeqRef.current) setBusy(false)
+      }
+    },
+    [],
+  )
+
+  // Auto-quote after a brief typing pause whenever inputs are valid and user is verified
+  useEffect(() => {
+    if (!verified || !railsLoaded || !srcPreset || !dstPreset) return
+    const trimmed = activeAmount.trim()
+    const parsed = Number(trimmed)
+    if (!trimmed || !Number.isFinite(parsed) || parsed <= 0 || srcPreset.id === dstPreset.id) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void fetchLiveQuote(srcPreset, dstPreset, mode, trimmed)
+    }, 450)
+    return () => window.clearTimeout(timer)
+  }, [verified, railsLoaded, srcPreset, dstPreset, mode, activeAmount, fetchLiveQuote])
 
   function handleSwap() {
     if (!canSwap || !srcPreset || !dstPreset) return
@@ -97,80 +189,42 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
     setDstId(srcPreset.id)
     setQuote(null)
     setNotice(null)
+    if (mode === 'send') {
+      setReceiveAmount('')
+    } else {
+      setSendAmount('')
+    }
   }
 
-  async function handleGetQuote(e: React.FormEvent) {
-    e.preventDefault()
+  function handleSelectCorridor(src: string, dst: string) {
+    setSrcId(src)
+    setDstId(dst)
+    setMode('send')
+    setReceiveAmount('')
+    setQuote(null)
     setNotice(null)
-    if (!srcPreset || !dstPreset) {
-      setNotice({ kind: 'error', message: 'No rail channels loaded from API yet.' })
-      return
-    }
-    const trimmed = amount.trim()
-    const parsed = Number(trimmed)
-    if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) {
-      setNotice({ kind: 'error', message: 'Enter a positive amount to quote.' })
-      return
-    }
-    if (srcPreset.id === dstPreset.id) {
-      setNotice({ kind: 'error', message: 'Choose two different rail/currency pairs.' })
-      return
-    }
-
-    setBusy(true)
-    try {
-      const res = await quoteTransfer({
-        source: {
-          rail: srcPreset.rail,
-          currency: srcPreset.currency,
-          amount: mode === 'send' ? trimmed : '0',
-        },
-        destination: {
-          rail: dstPreset.rail,
-          currency: dstPreset.currency,
-          amount: mode === 'receive' ? trimmed : '0',
-        },
-      })
-      setQuote(res)
-    } catch (err) {
-      setQuote(null)
-      setNotice({
-        kind: 'error',
-        message: err instanceof Error ? err.message : 'Could not fetch transfer quote.',
-      })
-    } finally {
-      setBusy(false)
-    }
   }
 
   const qSrc = (quote?.source ?? {}) as QuoteSide
   const qDst = (quote?.destination ?? {}) as QuoteSide
   const fxRate = quote?.fxRate !== undefined ? Number(quote.fxRate) : null
-  const fxMarkup = quote?.fxMarkup !== undefined ? Number(quote.fxMarkup) : null
   const expiresAt = quote?.expiresAt ? String(quote.expiresAt) : null
 
   return (
     <SectionCard
       title="Transfer Quotes"
-      subtitle="Get live rail-to-rail transfer pricing, fees, and FX rates."
+      subtitle="Select From and To, enter an amount, and see live rates and total fees."
       action={
-        <div className="inline-flex rounded-full bg-[#163300] p-1">
-          {(['send', 'receive'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => {
-                setMode(m)
-                setQuote(null)
-              }}
-              className={`rounded-full px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] transition-colors ${
-                mode === m ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              {m === 'send' ? 'Send amount' : 'Receive amount'}
-            </button>
-          ))}
-        </div>
+        busy ? (
+          <span className="rounded-full bg-spring px-3 py-1 text-[11px] font-bold text-ink">
+            Updating…
+          </span>
+        ) : fxRate !== null && Number.isFinite(fxRate) ? (
+          <span className="rounded-full bg-spring px-3 py-1 font-mono text-[11px] font-bold text-ink">
+            1 {qDst.currency ?? dstPreset?.currency} = {fxRate.toFixed(4)}{' '}
+            {qSrc.currency ?? srcPreset?.currency}
+          </span>
+        ) : null
       }
     >
       {!verified && (
@@ -190,114 +244,162 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
           No transfer channels returned from the API right now.
         </p>
       ) : (
-        <form onSubmit={handleGetQuote} className="mt-5 space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr_1fr]">
-            <div>
-              <FieldLabel>From rail</FieldLabel>
-              <Select
-                value={srcPreset?.id ?? ''}
-                onChange={(v) => {
-                  setSrcId(v)
-                  setQuote(null)
-                }}
-                options={sourceOptions}
-              />
+        <div className="mt-5 space-y-3">
+          {availableCorridors.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+                Popular:
+              </span>
+              {availableCorridors.map((c) => {
+                const active = srcId === c.src && dstId === c.dst
+                return (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => handleSelectCorridor(c.src, c.dst)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'border-[#163300] bg-[#163300] text-[#9FE870]'
+                        : 'border-line bg-fog text-ink hover:border-moss'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Box 1: You send (From) */}
+          <div className="rounded-2xl border border-line bg-fog/65 p-4 transition-colors focus-within:border-moss focus-within:bg-paper">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                From · You send
+              </span>
+              <div className="flex items-center gap-1">
+                {AMOUNT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setMode('send')
+                      setSendAmount(preset)
+                      setReceiveAmount('')
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                      mode === 'send' && sendAmount.trim() === preset
+                        ? 'bg-[#163300] text-[#9FE870]'
+                        : 'bg-paper text-muted hover:text-ink'
+                    }`}
+                  >
+                    {Number(preset).toLocaleString()}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={handleSwap}
-                disabled={!canSwap}
-                aria-label="Swap rails"
-                className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-fog px-3 text-sm font-bold text-ink transition-colors hover:border-moss disabled:pointer-events-none disabled:opacity-40 sm:w-11"
-              >
-                ⇄
-              </button>
-            </div>
-
-            <div>
-              <FieldLabel>To rail</FieldLabel>
-              <Select
-                value={dstPreset?.id ?? ''}
-                onChange={(v) => {
-                  setDstId(v)
-                  setQuote(null)
-                }}
-                options={destOptions}
-              />
-            </div>
-
-            <div>
-              <FieldLabel>
-                {mode === 'send'
-                  ? `Send (${srcPreset?.currency ?? ''})`
-                  : `Receive (${dstPreset?.currency ?? ''})`}
-              </FieldLabel>
-              <TextInput
-                value={amount}
+            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_220px]">
+              <input
+                value={sendAmount}
                 onChange={(e) => {
-                  setAmount(e.target.value)
+                  setMode('send')
+                  setSendAmount(e.target.value)
+                  setReceiveAmount('')
                   setQuote(null)
                 }}
                 inputMode="decimal"
                 placeholder="1000"
+                aria-label="You send amount"
+                className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
               />
+              <div className="flex items-center gap-2">
+                {srcPreset && <CurrencyIcon currency={srcPreset.currency} size="sm" />}
+                <div className="min-w-0 flex-1">
+                  <Select
+                    value={srcPreset?.id ?? ''}
+                    onChange={(v) => {
+                      setSrcId(v)
+                      setQuote(null)
+                    }}
+                    options={sourceOptions}
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
-          <PillButton type="submit" disabled={busy || !verified}>
-            {busy ? 'Fetching quote…' : 'Get transfer quote'}
-          </PillButton>
-        </form>
-      )}
-
-      {quote && (
-        <div className="mt-5 rounded-2xl border border-line bg-fog p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                Quoted transfer ({qSrc.rail} → {qDst.rail})
-              </p>
-              <p className="mt-1 text-xl font-black tracking-tight text-ink">
-                {qSrc.amount ?? '—'} {qSrc.currency ?? srcPreset?.currency} → {qDst.amount ?? '—'}{' '}
-                {qDst.currency ?? dstPreset?.currency}
-              </p>
-            </div>
-            {fxRate !== null && Number.isFinite(fxRate) && (
-              <span className="rounded-full bg-spring px-3 py-1 text-xs font-bold text-ink">
-                1 {qDst.currency ?? dstPreset?.currency} = {fxRate.toFixed(6)}{' '}
-                {qSrc.currency ?? srcPreset?.currency}
-              </span>
-            )}
+          {/* Center Swap Connector */}
+          <div className="relative flex items-center justify-center py-0.5">
+            <div className="h-px w-full bg-line" />
+            <button
+              type="button"
+              onClick={handleSwap}
+              disabled={!canSwap}
+              aria-label="Swap From and To"
+              className="absolute flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper text-sm font-black text-ink shadow-sm transition-transform hover:scale-105 hover:border-moss disabled:pointer-events-none disabled:opacity-40"
+            >
+              ⇅
+            </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 border-t border-line/70 pt-3 text-xs text-muted">
-            {qSrc.totalFee && (
-              <span>
-                Source fee:{' '}
-                <strong className="text-ink">
-                  {qSrc.totalFee} {qSrc.currency ?? srcPreset?.currency}
-                </strong>
+          {/* Box 2: Recipient gets (To) */}
+          <div className="rounded-2xl border border-line bg-fog/65 p-4 transition-colors focus-within:border-moss focus-within:bg-paper">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                To · Recipient gets
               </span>
-            )}
-            {qDst.totalFee && (
-              <span>
-                Dest fee:{' '}
-                <strong className="text-ink">
-                  {qDst.totalFee} {qDst.currency ?? dstPreset?.currency}
-                </strong>
+              <span className="text-[11px] font-medium text-muted">
+                {mode === 'receive' ? 'Exact target amount' : 'Calculated live (editable)'}
               </span>
-            )}
-            {fxMarkup !== null && Number.isFinite(fxMarkup) && (
-              <span>
-                Markup: <strong className="text-ink">{fxMarkup} bps</strong>
-              </span>
-            )}
+            </div>
+
+            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_220px]">
+              <input
+                value={receiveAmount}
+                onChange={(e) => {
+                  setMode('receive')
+                  setReceiveAmount(e.target.value)
+                  setSendAmount('')
+                  setQuote(null)
+                }}
+                inputMode="decimal"
+                placeholder={busy && mode === 'send' ? 'Calculating…' : '0.00'}
+                aria-label="Recipient gets amount"
+                className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
+              />
+              <div className="flex items-center gap-2">
+                {dstPreset && <CurrencyIcon currency={dstPreset.currency} size="sm" />}
+                <div className="min-w-0 flex-1">
+                  <Select
+                    value={dstPreset?.id ?? ''}
+                    onChange={(v) => {
+                      setDstId(v)
+                      setQuote(null)
+                    }}
+                    options={destOptions}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <PillButton
+              type="button"
+              disabled={busy || !verified || !srcPreset || !dstPreset}
+              onClick={() => {
+                if (srcPreset && dstPreset) {
+                  void fetchLiveQuote(srcPreset, dstPreset, mode, activeAmount)
+                }
+              }}
+            >
+              {busy ? 'Calculating…' : 'Refresh quote'}
+            </PillButton>
+
             {expiresAt && (
-              <span>
-                Expires:{' '}
-                <strong className="text-ink">
+              <span className="text-xs text-muted">
+                Quote valid until{' '}
+                <strong className="font-mono text-ink">
                   {new Date(expiresAt).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -306,6 +408,40 @@ export function FxQuotesSection({ verified }: { verified: boolean }) {
                 </strong>
               </span>
             )}
+          </div>
+        </div>
+      )}
+
+      {quote && (
+        <div className="mt-4 rounded-2xl border border-moss/25 bg-spring/45 p-4 text-xs">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                You send
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-extrabold text-ink">
+                {qSrc.amount ?? '—'} {qSrc.currency ?? srcPreset?.currency}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Fees (rail + platform)
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-extrabold text-ink">
+                {qSrc.totalFee ? `${qSrc.totalFee} ${qSrc.currency}` : ''}
+                {qSrc.totalFee && qDst.totalFee ? ' + ' : ''}
+                {qDst.totalFee ? `${qDst.totalFee} ${qDst.currency}` : ''}
+                {!qSrc.totalFee && !qDst.totalFee ? '0.00' : ''}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Recipient gets
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-extrabold text-[#163300]">
+                {qDst.amount ?? '—'} {qDst.currency ?? dstPreset?.currency}
+              </p>
+            </div>
           </div>
         </div>
       )}
