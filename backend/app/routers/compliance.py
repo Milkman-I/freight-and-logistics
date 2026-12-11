@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/compliance", tags=["compliance"])
 
 
 @router.get("/tasks", response_model=ComplianceTasksResponse)
-async def list_tasks(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> ComplianceTasksResponse:
+async def list_tasks(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)) -> ComplianceTasksResponse:
     """List open compliance tasks and endorsement statuses."""
     return await svc.get_compliance_tasks(user, sync=sync)
 

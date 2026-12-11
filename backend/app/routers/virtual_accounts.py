@@ -10,7 +10,7 @@ router = APIRouter(prefix="/api/virtual-accounts", tags=["virtual-accounts"])
 
 
 @router.get("")
-async def list_virtual_accounts(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> dict[str, list[dict[str, Any]]]:
+async def list_virtual_accounts(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)) -> dict[str, list[dict[str, Any]]]:
     """List virtual accounts for the authenticated user."""
     return {"accounts": await svc.list_virtual_accounts(user, sync=sync)}
 

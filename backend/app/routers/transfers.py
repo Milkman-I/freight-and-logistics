@@ -28,13 +28,13 @@ async def create_transfer(payload: CreateTransferRequest, user: Annotated[Curren
 
 
 @router.get("")
-async def list_transfers(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> dict[str, list[dict[str, Any]]]:
+async def list_transfers(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)) -> dict[str, list[dict[str, Any]]]:
     """List transfers for the authenticated user."""
     return {"transfers": await svc.list_transfers(user, sync=sync)}
 
 
 @router.get("/{transfer_id}")
-async def get_transfer(transfer_id: str, user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> dict[str, Any]:
+async def get_transfer(transfer_id: str, user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)) -> dict[str, Any]:
     """Fetch a transfer by ID."""
     return await svc.get_transfer(user, transfer_id, sync=sync)
 

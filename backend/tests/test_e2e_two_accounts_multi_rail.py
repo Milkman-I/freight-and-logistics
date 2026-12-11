@@ -200,6 +200,8 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     )
 
     # Virtual accounts
+    vas_by_account: dict[str, list[dict[str, Any]]] = {}
+
     def handle_create_va(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
         acct = request.headers["Due-Account-Id"]
@@ -212,23 +214,28 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         )
         rail_cfg = next(r for r in BANK_RAILS if r["schema_in"] == body["schemaIn"])
         details = None if rail_cfg["async_va"] else _va_details(body["schemaIn"], owner_label)
-        return httpx.Response(
-            200,
-            json={
-                "id": va_id,
-                "key": va_key,
-                "destination": body["destination"],
-                "schemaIn": body["schemaIn"],
-                "currencyIn": body["currencyIn"],
-                "railOut": body["railOut"],
-                "currencyOut": body["currencyOut"],
-                "reference": body["reference"],
-                "details": details,
-            },
-        )
+        va_obj = {
+            "id": va_id,
+            "key": va_key,
+            "destination": body["destination"],
+            "schemaIn": body["schemaIn"],
+            "currencyIn": body["currencyIn"],
+            "railOut": body["railOut"],
+            "currencyOut": body["currencyOut"],
+            "reference": body["reference"],
+            "details": details,
+        }
+        vas_by_account.setdefault(acct, []).append(va_obj)
+        return httpx.Response(200, json=va_obj)
 
     respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
         side_effect=handle_create_va
+    )
+    respx.get("https://api.sandbox.due.network/v1/virtual_accounts/list").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json={"items": vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])},
+        )
     )
     respx.post("https://api.sandbox.due.network/dev/payin").mock(
         return_value=httpx.Response(200, json={"status": "sent"})
@@ -268,6 +275,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         tf_id = f"tf_e2e_{state['tf_seq']}"
         tf_obj = {
             "id": tf_id,
+            "ownerId": request.headers["Due-Account-Id"],
             "externalId": body["externalId"],
             "status": "awaiting_funds",
             "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "50.00"},
@@ -284,6 +292,24 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
 
     respx.post("https://api.sandbox.due.network/v1/transfers").mock(
         side_effect=handle_create_transfer
+    )
+    respx.get("https://api.sandbox.due.network/v1/transfers").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json={
+                "items": [
+                    t
+                    for t in transfers_by_id.values()
+                    if t.get("ownerId") == req.headers.get("Due-Account-Id", "")
+                ]
+            },
+        )
+    )
+    respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/transfers/[^/]+$").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json=transfers_by_id.get(req.url.path.rsplit("/", 1)[-1], {}),
+        )
     )
     respx.post(
         url__regex=r"https://api\.sandbox\.due\.network/v1/transfers/[^/]+/transfer_intent"
@@ -423,6 +449,10 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
                 va_row = va_res.json()
                 if rail_cfg["async_va"]:
                     assert va_row["status"] == "pending"
+                    va_details = _va_details(rail_cfg["schema_in"], owner_label)
+                    for va_item in vas_by_account.get(due_acct, []):
+                        if va_item["id"] == va_row["due_va_id"]:
+                            va_item["details"] = va_details
                     raw, sig = sign_webhook(
                         env.wh_priv,
                         {
@@ -436,7 +466,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
                                 "currencyIn": rail_cfg["currency_in"],
                                 "railOut": "base-sepolia",
                                 "currencyOut": rail_cfg["currency_out"],
-                                "details": _va_details(rail_cfg["schema_in"], owner_label),
+                                "details": va_details,
                             },
                         },
                     )
@@ -551,6 +581,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
                 ("acct_biz_a", t_ab.json()["transfer"]["due_transfer_id"]),
                 ("acct_ind_b", t_ba.json()["transfer"]["due_transfer_id"]),
             ):
+                transfers_by_id[tf_id]["status"] = "payment_processed"
                 raw_settle, sig_settle = sign_webhook(
                     env.wh_priv,
                     {

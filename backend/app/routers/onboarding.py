@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 
 @router.get("/status", response_model=OnboardingStatusResponse)
-async def get_status(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)) -> OnboardingStatusResponse:
+async def get_status(user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, and ToS status."""
     return await svc.get_onboarding_status(user, sync=sync)
 
