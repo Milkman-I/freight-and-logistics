@@ -22,23 +22,23 @@ function CopyField({
   const { isCopied, copy } = useCopy()
 
   return (
-    <div className="min-w-0 flex-1 rounded-2xl border border-line bg-fog px-3.5 py-2.5">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-line bg-fog px-3.5 py-2.5">
+      <div className="min-w-0 flex-1">
         <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">{label}</p>
-        <button
-          type="button"
-          onClick={() => void copy(rawValue)}
-          className="text-[10px] font-bold uppercase tracking-wider text-moss hover:underline dark:text-lime"
+        <p
+          className="mt-0.5 break-all font-mono text-xs font-bold text-ink"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
         >
-          {isCopied() ? 'Copied' : 'Copy'}
-        </button>
+          {displayValue}
+        </p>
       </div>
-      <p
-        className="mt-0.5 truncate font-mono text-xs font-bold text-ink"
-        style={{ fontVariantNumeric: 'tabular-nums' }}
+      <button
+        type="button"
+        onClick={() => void copy(rawValue)}
+        className="shrink-0 rounded-full border border-line bg-paper px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-moss transition-colors hover:bg-spring dark:text-lime"
       >
-        {displayValue}
-      </p>
+        {isCopied() ? 'Copied' : 'Copy'}
+      </button>
     </div>
   )
 }
@@ -145,7 +145,7 @@ export function AccountDetails({
                 </div>
 
                 {(acc.routing_number || acc.account_number || hasDedicatedUsRoutings) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 grid grid-cols-1 gap-2">
                     {!hasDedicatedUsRoutings && acc.routing_number && (
                       <CopyField
                         label="Routing"
@@ -195,7 +195,7 @@ export function AccountDetails({
                 )}
 
                 {(sortCode || bsb || clabe || pixKey || bic) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 grid grid-cols-1 gap-2">
                     {sortCode && (
                       <CopyField
                         label="Sort Code"
@@ -217,12 +217,12 @@ export function AccountDetails({
                 )}
 
                 {(acc.beneficiary_name || acc.bank_name || bankAddress) && (
-                  <p className="mt-2.5 truncate text-[11px] text-muted">
+                  <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
                     {[acc.bank_name, bankAddress, acc.beneficiary_name].filter(Boolean).join(' · ')}
                   </p>
                 )}
                 {showDetails && benAddressText && (
-                  <p className="mt-1 truncate text-[11px] text-muted">
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">
                     Beneficiary address: {benAddressText}
                   </p>
                 )}
