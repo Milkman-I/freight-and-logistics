@@ -61,19 +61,29 @@ async def get_optional_due_account_id(credentials: Annotated[HTTPAuthorizationCr
         profile = await get_user_profile(user.id)
         return profile.get("due_account_id")
     except DueAPIError as exc:
-        if exc.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_404_NOT_FOUND):
+        if exc.status_code in (
+            status.HTTP_401_UNAUTHORIZED,
+            status.HTTP_403_FORBIDDEN,
+            status.HTTP_404_NOT_FOUND,
+        ):
             return None
         raise
 
 
 async def get_user_profile(user_id: str) -> dict[str, Any]:
-    """Fetch the user's row from public.profiles."""
+    """Fetch the user's row from public.profiles and enforce active account status."""
     profile = await get_profile(user_id)
     if not profile:
         raise DueAPIError(
             status.HTTP_404_NOT_FOUND,
             "profile_not_found",
             "User profile does not exist.",
+        )
+    if profile.get("status") in {"blocked", "deactivated"}:
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "account_blocked",
+            "Your account has been suspended. Please contact support.",
         )
     return profile
 

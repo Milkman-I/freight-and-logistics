@@ -10,6 +10,7 @@ import { AppRail } from '../../components/AppRail'
 import { ICONS } from '../../components/iconPaths'
 import { Icon } from '../../components/icons'
 import {
+  BlockedAccountCard,
   Kicker,
   LivePill,
   type Notice,
@@ -84,13 +85,16 @@ export function Dashboard({ session }: { session: Session }) {
   const load = useCallback(
     async (sync: boolean) => {
       try {
-        const [prof, onb, cfg, moneyData] = await Promise.all([
-          fetchProfile(user.id).catch(() => null),
+        const prof = await fetchProfile(user.id).catch(() => null)
+        setProfile(prof)
+        if (prof?.status === 'blocked' || prof?.status === 'deactivated') {
+          return
+        }
+        const [onb, cfg, moneyData] = await Promise.all([
           getOnboardingStatus(sync).catch(() => null),
           getRuntimeConfig().catch(() => null),
           fetchDashboardMoney(sync),
         ])
-        setProfile(prof)
         setOnboarding(onb)
         if (cfg) setRuntimeConfig(cfg)
         setWallets(moneyData.wallets)
@@ -191,9 +195,10 @@ export function Dashboard({ session }: { session: Session }) {
     })
     .slice(0, 8)
 
+  const isBlocked = profile?.status === 'blocked' || profile?.status === 'deactivated'
   const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
   const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
-  const isVerified = kyc === 'approved' && tosStatus === 'accepted'
+  const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
   const openKyc = () => navigate('/kyc')
   const settlementRail = accounts[0]?.rail_out || runtimeConfig?.default_settlement_rail || 'bnb'
 
@@ -255,14 +260,18 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
         </div>
 
-        {kyc && (
-          <KycStrip
-            kyc={kyc}
-            tosStatus={tosStatus}
-            openTasksCount={onboarding?.open_tasks_count ?? 0}
-            accountsReady={accounts.length > 0}
-            onOpenKyc={openKyc}
-          />
+        {isBlocked ? (
+          <BlockedAccountCard />
+        ) : (
+          kyc && (
+            <KycStrip
+              kyc={kyc}
+              tosStatus={tosStatus}
+              openTasksCount={onboarding?.open_tasks_count ?? 0}
+              accountsReady={accounts.length > 0}
+              onOpenKyc={openKyc}
+            />
+          )
         )}
 
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />

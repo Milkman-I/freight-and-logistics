@@ -3,7 +3,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
 from app.db.profiles import get_profile, list_profiles, update_profile
-from app.schemas.admin import UpdateUserFeesRequest
+from app.schemas.admin import UpdateUserFeesRequest, UpdateUserStatusRequest
 
 _PROFILE_COLUMNS = (
     "id,email,full_name,account_type,country,due_account_id,"
@@ -85,4 +85,16 @@ async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, sett
 
     updated = await update_profile(user_id, updates)
     row = updated[0] if updated else {**existing, **updates}
+    return {"user": _format_user_fee_row(row, settings)}
+
+
+async def update_user_status(user_id: str, payload: UpdateUserStatusRequest, *, settings: Settings | None = None) -> dict[str, Any]:
+    """Block or reactivate a user account by updating profiles.status."""
+    settings = settings or get_settings()
+    existing = await get_profile(user_id, columns=_PROFILE_COLUMNS)
+    if not existing:
+        raise DueAPIError(404, "user_not_found", f"User '{user_id}' does not exist.")
+
+    updated = await update_profile(user_id, {"status": payload.status})
+    row = updated[0] if updated else {**existing, "status": payload.status}
     return {"user": _format_user_fee_row(row, settings)}

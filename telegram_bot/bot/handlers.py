@@ -142,6 +142,9 @@ def format_user_card(user: dict[str, Any], defaults: dict[str, Any]) -> str:
     )
     kyc_raw = str(user.get("kyc_status") or "not_started")
     kyc_label = f"{_kyc_dot(kyc_raw)} {html.escape(kyc_raw.replace('_', ' ').title())}"
+    acct_status = str(user.get("status") or "active").lower()
+    is_blocked = acct_status in {"blocked", "deactivated"}
+    acct_label = "🚫 Blocked" if is_blocked else "🟢 Active"
 
     bps = int(user.get("effective_app_fee_bps") or 0)
     amt = float(user.get("effective_app_fee_amount") or 0.0)
@@ -154,7 +157,7 @@ def format_user_card(user: dict[str, Any], defaults: dict[str, Any]) -> str:
     return (
         f"👤 <b>{email}</b>\n"
         f"<i>{name}</i>\n"
-        f"{type_label}  •  {country_label}  •  {kyc_label}\n\n"
+        f"{type_label}  •  {country_label}  •  {kyc_label}  •  {acct_label}\n\n"
         "<blockquote>"
         f"💰 <b>Developer Fee</b> ({tag})\n"
         f"• Percentage: <b>{format_bps_pct(bps)}</b> (<code>{bps} bps</code>)\n"
@@ -230,7 +233,8 @@ def _users_keyboard(
         user = users[idx]
         email = str(user.get("email") or "unknown")
         short_email = email if len(email) <= 26 else f"{email[:23]}..."
-        dot = _kyc_dot(user.get("kyc_status"))
+        is_blocked = str(user.get("status") or "active").lower() in {"blocked", "deactivated"}
+        dot = "🚫" if is_blocked else _kyc_dot(user.get("kyc_status"))
         badge = format_fee_badge(user, defaults)
         rows.append(
             [InlineKeyboardButton(f"{dot} {short_email}  •  {badge}", callback_data=f"user:{idx}")]
@@ -263,10 +267,17 @@ def _user_card_keyboard(
 ) -> InlineKeyboardMarkup:
     cur_bps = int(user.get("effective_app_fee_bps") or 0)
     def_bps = int(defaults.get("app_fee_bps") or 250)
+    is_blocked = str(user.get("status") or "active").lower() in {"blocked", "deactivated"}
 
     def _btn(label: str, bps: int) -> InlineKeyboardButton:
         prefix = "✓ " if cur_bps == bps else ""
         return InlineKeyboardButton(f"{prefix}{label}", callback_data=f"setbps:{idx}:{bps}")
+
+    status_btn = (
+        InlineKeyboardButton("✅ Reactivate User", callback_data=f"setstatus:{idx}:active")
+        if is_blocked
+        else InlineKeyboardButton("🚫 Block User", callback_data=f"setstatus:{idx}:blocked")
+    )
 
     return InlineKeyboardMarkup(
         [
@@ -277,12 +288,13 @@ def _user_card_keyboard(
                 InlineKeyboardButton("💵 Custom Flat $", callback_data=f"askamt:{idx}"),
             ],
             [
+                status_btn,
                 InlineKeyboardButton(
                     f"🔄 Reset ({format_bps_pct(def_bps)})",
                     callback_data=f"reset:{idx}",
                 ),
-                InlineKeyboardButton("⬅️ Back to List", callback_data=f"list:{page}"),
             ],
+            [InlineKeyboardButton("⬅️ Back to List", callback_data=f"list:{page}")],
         ]
     )
 
@@ -534,7 +546,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         )
         return
 
-    if data.startswith("setbps:") or data.startswith("reset:"):
+    if data.startswith("setbps:") or data.startswith("reset:") or data.startswith("setstatus:"):
         parts = data.split(":")
         idx = int(parts[1])
         users = state.get("users") or []
@@ -546,7 +558,11 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
         target_user = users[idx]
         try:
-            if data.startswith("reset:"):
+            if data.startswith("setstatus:"):
+                new_status = parts[2]
+                res = await _get_api().update_user_status(str(target_user["id"]), new_status)
+                toast = "🚫 User blocked" if new_status == "blocked" else "✅ User reactivated"
+            elif data.startswith("reset:"):
                 res = await _get_api().update_user_fees(
                     str(target_user["id"]),
                     app_fee_bps=None,

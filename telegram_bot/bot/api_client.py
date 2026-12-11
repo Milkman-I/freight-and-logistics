@@ -50,6 +50,18 @@ class AdminApiClient:
             raise AdminApiError(res.status_code, self._extract_error(res))
         return dict(res.json())
 
+    async def update_user_status(self, user_id: str, status: str) -> dict[str, Any]:
+        """Block or reactivate a user via PATCH /api/admin/users/{user_id}/status."""
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.patch(
+                f"{self.base_url}/api/admin/users/{user_id}/status",
+                headers=self._headers(),
+                json={"status": status},
+            )
+        if res.status_code >= 400:
+            raise AdminApiError(res.status_code, self._extract_error(res))
+        return dict(res.json())
+
     async def update_user_fees(
         self,
         user_id: str,
@@ -71,6 +83,18 @@ class AdminApiClient:
                 f"{self.base_url}/api/admin/users/{user_id}/fees",
                 headers=self._headers(),
                 json=payload,
+            )
+        if res.status_code >= 400:
+            raise AdminApiError(res.status_code, self._extract_error(res))
+        return dict(res.json())
+
+    async def update_user_status(self, user_id: str, status: str) -> dict[str, Any]:
+        """Block or reactivate a user via PATCH /api/admin/users/{user_id}/status."""
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.patch(
+                f"{self.base_url}/api/admin/users/{user_id}/status",
+                headers=self._headers(),
+                json={"status": status},
             )
         if res.status_code >= 400:
             raise AdminApiError(res.status_code, self._extract_error(res))

@@ -7,7 +7,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/AppRail'
-import { Kicker, type Notice, NoticeBanner, StatusPill } from '../../components/ui'
+import {
+  BlockedAccountCard,
+  Kicker,
+  type Notice,
+  NoticeBanner,
+  StatusPill,
+} from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import {
   ApiError,
@@ -129,8 +135,13 @@ export function KycPage({ session }: { session: Session }) {
       }
 
       try {
-        const [p, st, cfg] = await Promise.all([
-          fetchProfile(user.id),
+        const p = await fetchProfile(user.id)
+        if (p.status === 'blocked' || p.status === 'deactivated') {
+          setProfile(p)
+          setLoadFailed(false)
+          return
+        }
+        const [st, cfg] = await Promise.all([
           getOnboardingStatus(sync),
           getRuntimeConfig().catch(() => null),
         ])
@@ -170,6 +181,7 @@ export function KycPage({ session }: { session: Session }) {
     [session.user, applySnapshot],
   )
 
+  const isBlocked = profile?.status === 'blocked' || profile?.status === 'deactivated'
   const kyc = status?.kyc_status ?? profile?.kyc_status ?? 'not_started'
   const tosAccepted = (status?.tos_status ?? profile?.tos_status) === 'accepted'
   const hasDueAccount = Boolean(status?.due_account_id ?? profile?.due_account_id)
@@ -538,6 +550,8 @@ export function KycPage({ session }: { session: Session }) {
                   <div className="h-11 animate-pulse rounded-2xl bg-fog" />
                 </div>
               </div>
+            ) : isBlocked ? (
+              <BlockedAccountCard />
             ) : (
               <>
                 {!hasDueAccount && (

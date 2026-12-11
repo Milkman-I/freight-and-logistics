@@ -21,7 +21,7 @@ export type UserProfile = {
   tos_status: TosStatus
   tos_link: string | null
   tos_accepted_at: string | null
-  status: 'active' | 'deactivated'
+  status: 'active' | 'blocked' | 'deactivated'
   created_at: string
   updated_at?: string
 }

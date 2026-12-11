@@ -95,3 +95,12 @@ async def test_admin_api_client_list_and_update() -> None:
 
     updated = await client.update_user_fees("u-1", app_fee_bps=50, update_bps=True)
     assert updated["user"]["app_fee_bps"] == 50
+
+    respx.patch("https://api.freight-logistics.xyz/api/admin/users/u-1/status").mock(
+        return_value=httpx.Response(
+            200,
+            json={"user": {"id": "u-1", "email": "alice@freight.xyz", "status": "blocked"}},
+        )
+    )
+    blocked = await client.update_user_status("u-1", "blocked")
+    assert blocked["user"]["status"] == "blocked"

@@ -215,3 +215,40 @@ def test_per_user_fee_injected_in_quote_estimate_and_va(env) -> None:
         assert va_res.status_code == 200
         assert captured_va_bodies[0]["applicationFeeBps"] == 50
         assert captured_va_bodies[0]["applicationFeeAmount"] == "1.5"
+
+
+def test_admin_block_and_reactivate_user(env) -> None:
+    _with_admin_key(env, "secret-123")
+    env.store["profiles"] = [
+        {
+            "id": "u-block-1",
+            "email": "blocked@freight.xyz",
+            "full_name": "Blocked User",
+            "account_type": "individual",
+            "country": "US",
+            "due_account_id": "acct_b1",
+            "kyc_status": "approved",
+            "tos_status": "accepted",
+            "status": "active",
+            "app_fee_bps": 250,
+            "app_fee_amount": 0.0,
+        }
+    ]
+    with TestClient(app) as client:
+        res_block = client.patch(
+            "/api/admin/users/u-block-1/status",
+            headers={"X-Admin-Key": "secret-123"},
+            json={"status": "blocked"},
+        )
+        assert res_block.status_code == 200
+        assert res_block.json()["user"]["status"] == "blocked"
+        assert env.store["profiles"][0]["status"] == "blocked"
+
+        res_reactivate = client.patch(
+            "/api/admin/users/u-block-1/status",
+            headers={"X-Admin-Key": "secret-123"},
+            json={"status": "active"},
+        )
+        assert res_reactivate.status_code == 200
+        assert res_reactivate.json()["user"]["status"] == "active"
+        assert env.store["profiles"][0]["status"] == "active"

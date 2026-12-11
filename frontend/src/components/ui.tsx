@@ -355,6 +355,24 @@ export function NoticeBanner({
   )
 }
 
+export function BlockedAccountCard() {
+  return (
+    <section
+      role="alert"
+      className="mt-6 rounded-[28px] border border-[#E5484D]/40 bg-[#FDD9D7]/60 p-6 text-[#9B1C12] sm:p-7"
+    >
+      <div className="flex flex-wrap items-center gap-2.5">
+        <StatusPill tone="bad">Account suspended</StatusPill>
+        <h2 className="text-lg font-bold tracking-tight">Your account is currently blocked</h2>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed">
+        Access to wallets, bank accounts, and transfers has been suspended by an administrator.
+        Please contact support if you believe this is a mistake.
+      </p>
+    </section>
+  )
+}
+
 export function EmptyState({ text }: { text: string }) {
   return (
     <div className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 px-4 py-10 text-center text-sm text-muted">
