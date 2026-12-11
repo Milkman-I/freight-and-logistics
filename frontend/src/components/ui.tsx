@@ -277,7 +277,7 @@ const TONE_CLS: Record<Tone, string> = {
 export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${TONE_CLS[tone]}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${TONE_CLS[tone]}`}
     >
       {children}
     </span>

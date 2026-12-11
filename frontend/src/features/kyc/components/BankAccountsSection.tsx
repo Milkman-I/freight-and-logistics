@@ -199,11 +199,9 @@ export function BankAccountsSection({
                           {meta.railLabel} → {rail.currency_out}
                           {openTask
                             ? ' · Action required'
-                            : failedEndorsement
-                              ? ` · ${failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}`
-                              : !isApproved && !isPendingReview
-                                ? ' · Extra verification'
-                                : ''}
+                            : !failedEndorsement && !isApproved && !isPendingReview
+                              ? ' · Extra verification'
+                              : ''}
                         </p>
                       </div>
                     </div>
@@ -221,7 +219,7 @@ export function BankAccountsSection({
                       <StatusPill tone="warn">In review</StatusPill>
                     ) : failedEndorsement ? (
                       <StatusPill tone="bad">
-                        {failedEndorsement.status.replace(/_/g, ' ')}
+                        {failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}
                       </StatusPill>
                     ) : (
                       <button
