@@ -196,12 +196,14 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
             f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={}
         )
     except DueAPIError as exc:
-        raise DueAPIError(
-            exc.status_code,
-            exc.code,
-            f"{exc.message} (Account: {due_account_id}, Endorsement: {code})",
-            fields={**(exc.fields or {}), "due_account_id": due_account_id, "endorsement": code},
-        ) from exc
+        lower_msg = exc.message.lower()
+        if "not available on any channel" in lower_msg:
+            friendly = "This currency account is not available for your account or region right now."
+        elif "already exists" in lower_msg:
+            friendly = "Verification for this currency has already been requested. Please refresh to check its status."
+        else:
+            friendly = exc.message
+        raise DueAPIError(exc.status_code, exc.code, friendly, fields=exc.fields) from exc
     endorsement_status = str(res.get("status") or "requested")
     await save_endorsement({"user_id": user.id, "code": code, "status": endorsement_status})
 
