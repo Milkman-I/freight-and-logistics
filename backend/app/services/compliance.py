@@ -111,12 +111,14 @@ def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[
     }
 
     tasks: list[ComplianceTask] = []
+    matched_rfi_ids: set[str] = set()
     kyc_status = profile.get("kyc_status", "not_started")
     for submission in submissions:
         sub_id = submission["due_submission_id"]
         rfi_id = submission.get("due_rfi_id")
         rfi = rfi_by_id.get(rfi_id) if rfi_id else rfi_by_active_sub.get(sub_id)
         if rfi is not None:
+            matched_rfi_ids.add(rfi["due_rfi_id"])
             if rfi.get("status") != "requested":
                 continue
             tasks.append(
@@ -144,6 +146,23 @@ def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[
                     status=submission["status"],
                 )
             )
+
+    for rfi in rfis:
+        due_rfi_id = rfi.get("due_rfi_id")
+        if not due_rfi_id or due_rfi_id in matched_rfi_ids or rfi.get("status") != "requested":
+            continue
+        tasks.append(
+            ComplianceTask(
+                submission_id=rfi.get("active_submission_id") or due_rfi_id,
+                information_request_id=due_rfi_id,
+                kind=rfi.get("kind") or "due_diligence",
+                preset_code=rfi.get("preset_code"),
+                subject_kind=rfi.get("subject_kind"),
+                is_video_id=False,
+                attempt_number=int(rfi.get("attempt_count") or 1),
+                status="open",
+            )
+        )
     return tasks
 
 
