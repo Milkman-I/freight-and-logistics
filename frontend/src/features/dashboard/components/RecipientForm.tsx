@@ -7,6 +7,8 @@ import { type Notice, PillButton, Select, TextInput } from '../../../components/
 import { createRecipient } from '../../../services/api'
 import type { RecipientRow } from '../../../types/money'
 
+const CRYPTO_SCHEMAS = new Set(['evm', 'solana', 'starknet', 'tron'])
+
 export function RecipientForm({
   schemaOptions,
   busy,
@@ -28,12 +30,14 @@ export function RecipientForm({
   const [routing, setRouting] = useState('')
   const [account, setAccount] = useState('')
   const [iban, setIban] = useState('')
+  const [swiftCode, setSwiftCode] = useState('')
+  const [currency, setCurrency] = useState('USD')
   const [address, setAddress] = useState('')
   const [street, setStreet] = useState('')
   const [city, setCity] = useState('')
   const [stateCode, setStateCode] = useState('')
   const [postalCode, setPostalCode] = useState('')
-  const [country, setCountry] = useState('US')
+  const [country, setCountry] = useState('USA')
 
   const effectiveSchema =
     selectedSchema && schemaOptions.some((s) => s.value === selectedSchema)
@@ -47,7 +51,7 @@ export function RecipientForm({
       setNotice({ kind: 'error', message: 'Select a recipient type.' })
       return
     }
-    const isCryptoSchema = !effectiveSchema.startsWith('bank_')
+    const isCryptoSchema = CRYPTO_SCHEMAS.has(effectiveSchema)
 
     if (isCryptoSchema) {
       const label = name.trim()
@@ -100,10 +104,13 @@ export function RecipientForm({
       setNotice({ kind: 'error', message: 'Enter the recipient company name.' })
       return
     }
-    if (effectiveSchema === 'bank_us') {
+    const needsAddress =
+      effectiveSchema === 'bank_us' ||
+      effectiveSchema === 'bank_swift' ||
+      effectiveSchema === 'bank_mena'
+
+    if (needsAddress) {
       if (
-        !routing.trim() ||
-        !account.trim() ||
         !street.trim() ||
         !city.trim() ||
         !stateCode.trim() ||
@@ -112,15 +119,29 @@ export function RecipientForm({
       ) {
         setNotice({
           kind: 'error',
-          message: 'Enter routing, account number, and full beneficiary address for US ACH.',
+          message: 'Enter full beneficiary address (street, city, state, postal code, country).',
         })
         return
       }
-    } else if (effectiveSchema === 'bank_sepa' || effectiveSchema === 'bank_ae' || effectiveSchema === 'bank_mena') {
-      if (!iban.trim()) {
-        setNotice({ kind: 'error', message: 'Enter a valid IBAN.' })
-        return
-      }
+    }
+
+    if (effectiveSchema === 'bank_us' && (!routing.trim() || !account.trim())) {
+      setNotice({ kind: 'error', message: 'Enter routing and account number for US ACH.' })
+      return
+    } else if (effectiveSchema === 'bank_swift' && (!swiftCode.trim() || !account.trim())) {
+      setNotice({
+        kind: 'error',
+        message: 'Enter SWIFT / BIC code and account number for SWIFT wire.',
+      })
+      return
+    } else if (
+      (effectiveSchema === 'bank_sepa' ||
+        effectiveSchema === 'bank_ae' ||
+        effectiveSchema === 'bank_mena') &&
+      !iban.trim()
+    ) {
+      setNotice({ kind: 'error', message: 'Enter a valid IBAN.' })
+      return
     } else if (effectiveSchema === 'bank_mexico') {
       if (!account.trim()) {
         setNotice({ kind: 'error', message: 'Enter a valid SPEI CLABE.' })
@@ -137,7 +158,7 @@ export function RecipientForm({
     } else if (effectiveSchema === 'bank_au' && (!account.trim() || !routing.trim())) {
       setNotice({ kind: 'error', message: 'Enter BSB and account number for Australian NPP.' })
       return
-    } else if (!account.trim()) {
+    } else if (!needsAddress && effectiveSchema !== 'bank_sepa' && effectiveSchema !== 'bank_ae' && !account.trim()) {
       setNotice({ kind: 'error', message: 'Enter the recipient account number or IBAN.' })
       return
     }
@@ -147,6 +168,14 @@ export function RecipientForm({
         ? { accountType: 'individual', firstName: firstName.trim(), lastName: lastName.trim() }
         : { accountType: 'business', companyName: name.trim() }
 
+    const addressPayload = {
+      street_line_1: street.trim(),
+      city: city.trim(),
+      state: stateCode.trim().toUpperCase(),
+      postal_code: postalCode.trim(),
+      country: country.trim().toUpperCase(),
+    }
+
     const details: Record<string, unknown> =
       effectiveSchema === 'bank_us'
         ? {
@@ -154,52 +183,62 @@ export function RecipientForm({
             ...ownerFields,
             routingNumber: routing.trim(),
             accountNumber: account.trim(),
-            beneficiaryAddress: {
-              street_line_1: street.trim(),
-              city: city.trim(),
-              state: stateCode.trim().toUpperCase(),
-              postal_code: postalCode.trim(),
-              country: country.trim().toUpperCase(),
-            },
+            beneficiaryAddress: addressPayload,
           }
-        : effectiveSchema === 'bank_sepa' || effectiveSchema === 'bank_ae' || effectiveSchema === 'bank_mena'
+        : effectiveSchema === 'bank_swift'
           ? {
-              schema: effectiveSchema,
+              schema: 'bank_swift',
               ...ownerFields,
-              IBAN: iban.trim().replace(/\s+/g, '').toUpperCase(),
+              swiftCode: swiftCode.trim().toUpperCase(),
+              swiftAccountNumber: account.trim(),
+              currency: currency.trim().toUpperCase(),
+              beneficiaryAddress: addressPayload,
             }
-          : effectiveSchema === 'bank_uk'
+          : effectiveSchema === 'bank_mena'
             ? {
-                schema: 'bank_uk',
+                schema: 'bank_mena',
                 ...ownerFields,
-                sortCode: routing.trim(),
-                accountNumber: account.trim(),
+                IBAN: iban.trim().replace(/\s+/g, '').toUpperCase(),
+                beneficiaryAddress: addressPayload,
               }
-            : effectiveSchema === 'bank_au'
+            : effectiveSchema === 'bank_sepa' || effectiveSchema === 'bank_ae'
               ? {
-                  schema: 'bank_au',
+                  schema: effectiveSchema,
                   ...ownerFields,
-                  bsb: routing.trim(),
-                  accountNumber: account.trim(),
+                  IBAN: iban.trim().replace(/\s+/g, '').toUpperCase(),
                 }
-              : effectiveSchema === 'bank_mexico'
+              : effectiveSchema === 'bank_uk'
                 ? {
-                    schema: 'bank_mexico',
+                    schema: 'bank_uk',
                     ...ownerFields,
-                    clabe: account.trim(),
+                    sortCode: routing.trim(),
+                    accountNumber: account.trim(),
                   }
-                : effectiveSchema === 'bank_br_pix' || effectiveSchema === 'bank_brazil'
+                : effectiveSchema === 'bank_au'
                   ? {
-                      schema: effectiveSchema,
+                      schema: 'bank_au',
                       ...ownerFields,
-                      pixKey: account.trim(),
-                    }
-                  : {
-                      schema: effectiveSchema,
-                      ...ownerFields,
+                      bsb: routing.trim(),
                       accountNumber: account.trim(),
-                      ...(routing.trim() ? { bankCode: routing.trim() } : {}),
                     }
+                  : effectiveSchema === 'bank_mexico'
+                    ? {
+                        schema: 'bank_mexico',
+                        clabe: account.trim(),
+                        beneficiaryName: displayName,
+                      }
+                    : effectiveSchema === 'bank_br_pix' || effectiveSchema === 'bank_brazil'
+                      ? {
+                          schema: effectiveSchema,
+                          ...ownerFields,
+                          pixKey: account.trim(),
+                        }
+                      : {
+                          schema: effectiveSchema,
+                          ...ownerFields,
+                          accountNumber: account.trim(),
+                          ...(routing.trim() ? { bankCode: routing.trim() } : {}),
+                        }
 
     setBusy(true)
     try {
@@ -240,19 +279,21 @@ export function RecipientForm({
           }
         />
       </div>
-      {effectiveSchema && !effectiveSchema.startsWith('bank_') ? (
+      {effectiveSchema && CRYPTO_SCHEMAS.has(effectiveSchema) ? (
         <div className="space-y-2.5">
           <TextInput
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Wallet label (e.g. Treasury Base Wallet)"
+            placeholder="Wallet label (e.g. Treasury Wallet)"
             className="bg-paper"
           />
           <TextInput
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder={
-              effectiveSchema === 'evm' ? '0x… EVM wallet address' : 'Solana wallet address'
+              effectiveSchema === 'evm'
+                ? '0x… EVM wallet address'
+                : `${effectiveSchema.toUpperCase()} wallet address`
             }
             className="bg-paper font-mono"
           />
@@ -283,53 +324,43 @@ export function RecipientForm({
             />
           )}
           {effectiveSchema === 'bank_us' ? (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <TextInput
-                  value={routing}
-                  onChange={(e) => setRouting(e.target.value)}
-                  placeholder="Routing number (9 digits)"
-                  className="bg-paper"
-                />
-                <TextInput
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  placeholder="Account number"
-                  className="bg-paper"
-                />
-              </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <TextInput
-                value={street}
-                onChange={(e) => setStreet(e.target.value)}
-                placeholder="Street address (e.g. 123 Main St)"
+                value={routing}
+                onChange={(e) => setRouting(e.target.value)}
+                placeholder="Routing number (9 digits)"
                 className="bg-paper"
               />
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <TextInput
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="City"
-                  className="bg-paper"
-                />
-                <TextInput
-                  value={stateCode}
-                  onChange={(e) => setStateCode(e.target.value)}
-                  placeholder="State (e.g. US-NY)"
-                  className="bg-paper"
-                />
-                <TextInput
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="ZIP / Postal"
-                  className="bg-paper"
-                />
-                <TextInput
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="Country (USA)"
-                  className="bg-paper"
-                />
-              </div>
+              <TextInput
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                placeholder="Account number"
+                className="bg-paper"
+              />
+            </div>
+          ) : effectiveSchema === 'bank_swift' ? (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <TextInput
+                value={swiftCode}
+                onChange={(e) => setSwiftCode(e.target.value)}
+                placeholder="SWIFT / BIC code"
+                className="bg-paper font-mono"
+              />
+              <TextInput
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                placeholder="Account number / IBAN"
+                className="bg-paper"
+              />
+              <Select
+                value={currency}
+                onChange={setCurrency}
+                options={[
+                  { value: 'USD', label: 'USD' },
+                  { value: 'EUR', label: 'EUR' },
+                  { value: 'GBP', label: 'GBP' },
+                ]}
+              />
             </div>
           ) : effectiveSchema === 'bank_sepa' ||
             effectiveSchema === 'bank_ae' ||
@@ -380,6 +411,44 @@ export function RecipientForm({
                 placeholder="Bank / Sort / Routing code (optional)"
                 className="bg-paper"
               />
+            </div>
+          )}
+          {(effectiveSchema === 'bank_us' ||
+            effectiveSchema === 'bank_swift' ||
+            effectiveSchema === 'bank_mena') && (
+            <div className="space-y-2.5">
+              <TextInput
+                value={street}
+                onChange={(e) => setStreet(e.target.value)}
+                placeholder="Street address (e.g. 123 Main St)"
+                className="bg-paper"
+              />
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <TextInput
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="City"
+                  className="bg-paper"
+                />
+                <TextInput
+                  value={stateCode}
+                  onChange={(e) => setStateCode(e.target.value)}
+                  placeholder="State (e.g. US-NY)"
+                  className="bg-paper"
+                />
+                <TextInput
+                  value={postalCode}
+                  onChange={(e) => setPostalCode(e.target.value)}
+                  placeholder="ZIP / Postal"
+                  className="bg-paper"
+                />
+                <TextInput
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  placeholder="Country (USA)"
+                  className="bg-paper"
+                />
+              </div>
             </div>
           )}
         </>

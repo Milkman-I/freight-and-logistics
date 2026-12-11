@@ -92,7 +92,7 @@ const RAIL_META: Record<string, RailMeta> = {
     shortTitle: 'International SWIFT',
     title: 'International SWIFT (USD)',
     railLabel: 'SWIFT',
-    subtitle: 'Global SWIFT wire · settles to Base USDC',
+    subtitle: 'Global SWIFT wire',
     rails: ['SWIFT'],
   },
   bank_ch: {

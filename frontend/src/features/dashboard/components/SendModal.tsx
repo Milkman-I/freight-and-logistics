@@ -30,6 +30,8 @@ import type {
 } from '../../../types/money'
 import { RecipientForm } from './RecipientForm'
 
+const CRYPTO_SCHEMAS = new Set(['evm', 'solana', 'starknet', 'tron'])
+
 export function SendModal({
   wallets,
   recipients,
@@ -101,8 +103,17 @@ export function SendModal({
 
   const selectedRecipient = recipients.find((r) => r.id === recipientId) ?? null
   const recSchemaValue = selectedRecipient?.schema || ''
-  const isCryptoRecipient = Boolean(recSchemaValue) && !recSchemaValue.startsWith('bank_')
-  const matchedWithdrawal = quoteRails.find((r) => r.schemas?.includes(recSchemaValue)) ?? null
+  const recCurrency =
+    typeof selectedRecipient?.details?.currency === 'string'
+      ? selectedRecipient.details.currency.toUpperCase()
+      : ''
+  const isCryptoRecipient = CRYPTO_SCHEMAS.has(recSchemaValue)
+  const matchedWithdrawal =
+    quoteRails.find(
+      (r) => r.schemas?.includes(recSchemaValue) && (!recCurrency || r.currency === recCurrency),
+    ) ??
+    quoteRails.find((r) => r.schemas?.includes(recSchemaValue)) ??
+    null
   const matchedBank = bankChannels.find((c) => c.schema_in === recSchemaValue) ?? null
 
   const bankRailSet = useMemo(() => {
@@ -116,13 +127,14 @@ export function SendModal({
   }, [bankChannels, sourceRails, quoteRails])
 
   const cryptoTokenOptions = useMemo(() => {
+    const targetRail = recSchemaValue === 'evm' ? settlementRail : recSchemaValue
     const railTokens = quoteRails
       .filter((r) =>
-        recSchemaValue === 'solana' ? r.rail === 'solana' : !bankRailSet.has(r.rail),
+        isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail),
       )
       .map((r) => r.currency)
     return Array.from(new Set(railTokens)).map((t) => ({ value: t, label: t }))
-  }, [quoteRails, recSchemaValue, bankRailSet])
+  }, [quoteRails, recSchemaValue, settlementRail, isCryptoRecipient, bankRailSet])
 
   const effectiveCryptoToken =
     cryptoToken && cryptoTokenOptions.some((o) => o.value === cryptoToken)
