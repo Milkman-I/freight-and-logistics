@@ -52,6 +52,10 @@ export function KycStrip({
   const needsTasks = openTasksCount > 0
   const needsAccounts = kyc === 'approved' && !needsTos && !accountsReady
 
+  if (kyc === 'approved' && !needsTos && !needsTasks && !needsAccounts) {
+    return null
+  }
+
   let message = s.text
   let ctaLabel = s.action
 
