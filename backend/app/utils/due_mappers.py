@@ -82,7 +82,12 @@ def extract_va_fields(virtual_account: dict[str, Any], *, wallet_row: dict[str, 
         "rail_out": virtual_account.get("railOut"),
         "currency_out": virtual_account.get("currencyOut"),
         "reference": virtual_account.get("reference"),
-        "routing_number": details.get("routingNumber"),
+        "routing_number": (
+            details.get("routingNumber")
+            or details.get("routingNumberACH")
+            or details.get("routingNumberWire")
+            or details.get("routingNumberRTP")
+        ),
         "account_number": details.get("accountNumber"),
         "iban": details.get("IBAN") or details.get("iban"),
         "bank_name": details.get("bankName"),

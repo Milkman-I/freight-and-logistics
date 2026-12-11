@@ -96,6 +96,27 @@ export function AccountDetails({
             const clabe = strDetail('clabe') || strDetail('CLABE')
             const pixKey = strDetail('pixKey') || strDetail('key')
             const bic = strDetail('bic') || strDetail('swiftCode') || strDetail('BIC')
+            const routingAch = strDetail('routingNumberACH')
+            const routingWire = strDetail('routingNumberWire')
+            const routingRtp = strDetail('routingNumberRTP')
+            const bankAddress = strDetail('bankAddress')
+            const rawBenAddr =
+              details.beneficiaryAddress && typeof details.beneficiaryAddress === 'object'
+                ? (details.beneficiaryAddress as Record<string, unknown>)
+                : null
+            const benAddressText = rawBenAddr
+              ? [
+                  rawBenAddr.street_line_1,
+                  rawBenAddr.street_line_2,
+                  rawBenAddr.city,
+                  rawBenAddr.state,
+                  rawBenAddr.postal_code,
+                  rawBenAddr.country,
+                ]
+                  .filter((p) => typeof p === 'string' && p.trim())
+                  .join(', ')
+              : null
+            const hasDedicatedUsRoutings = Boolean(routingAch || routingWire || routingRtp)
             const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
             return (
               <div key={acc.id} className="rounded-2xl border border-line bg-fog/50 p-4">
@@ -123,13 +144,38 @@ export function AccountDetails({
                   </div>
                 </div>
 
-                {(acc.routing_number || acc.account_number) && (
-                  <div className="mt-3 flex gap-2">
-                    {acc.routing_number && (
+                {(acc.routing_number || acc.account_number || hasDedicatedUsRoutings) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {!hasDedicatedUsRoutings && acc.routing_number && (
                       <CopyField
                         label="Routing"
                         rawValue={acc.routing_number}
                         displayValue={mask(acc.routing_number)}
+                      />
+                    )}
+                    {routingAch && (
+                      <CopyField
+                        label="ACH Routing"
+                        rawValue={routingAch}
+                        displayValue={mask(routingAch)}
+                      />
+                    )}
+                    {routingWire && (
+                      <CopyField
+                        label={
+                          routingRtp && routingRtp === routingWire
+                            ? 'Wire / RTP Routing'
+                            : 'Wire Routing'
+                        }
+                        rawValue={routingWire}
+                        displayValue={mask(routingWire)}
+                      />
+                    )}
+                    {routingRtp && routingRtp !== routingWire && (
+                      <CopyField
+                        label="RTP Routing"
+                        rawValue={routingRtp}
+                        displayValue={mask(routingRtp)}
                       />
                     )}
                     {acc.account_number && (
@@ -170,12 +216,14 @@ export function AccountDetails({
                   </div>
                 )}
 
-                {(acc.beneficiary_name || acc.bank_name) && (
+                {(acc.beneficiary_name || acc.bank_name || bankAddress) && (
                   <p className="mt-2.5 truncate text-[11px] text-muted">
-                    {acc.bank_name ?? ''}
-                    {acc.beneficiary_name
-                      ? `${acc.bank_name ? ' · ' : ''}${acc.beneficiary_name}`
-                      : ''}
+                    {[acc.bank_name, bankAddress, acc.beneficiary_name].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+                {showDetails && benAddressText && (
+                  <p className="mt-1 truncate text-[11px] text-muted">
+                    Beneficiary address: {benAddressText}
                   </p>
                 )}
 
