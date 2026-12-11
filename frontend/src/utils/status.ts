@@ -13,8 +13,19 @@ export const PENDING_ENDORSEMENT_STATUSES = new Set([
   'awaiting_approval',
 ])
 
+export const FAILED_ENDORSEMENT_STATUSES = new Set([
+  'processing_error',
+  'rejected',
+  'failed',
+  'revoked',
+])
+
 export function isEndorsementPending(status: string): boolean {
   return PENDING_ENDORSEMENT_STATUSES.has(status.toLowerCase())
+}
+
+export function isEndorsementFailed(status: string): boolean {
+  return FAILED_ENDORSEMENT_STATUSES.has(status.toLowerCase())
 }
 
 export function statusTone(status: string): Tone {

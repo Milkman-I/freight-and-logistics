@@ -19,7 +19,7 @@ import type {
   WalletRow,
 } from '../../../types/money'
 import { bankRailInfo } from '../../../utils/accounts'
-import { isEndorsementPending, statusTone } from '../../../utils/status'
+import { isEndorsementFailed, isEndorsementPending, statusTone } from '../../../utils/status'
 
 export function BankAccountsSection({
   wallets,
@@ -164,6 +164,10 @@ export function BankAccountsSection({
                   (e) =>
                     rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
                 )
+                const failedEndorsement = endorsements.find(
+                  (e) =>
+                    rail.endorsements_required.includes(e.code) && isEndorsementFailed(e.status),
+                )
                 const openTask = tasks.find(
                   (t) =>
                     t.preset_code &&
@@ -195,9 +199,11 @@ export function BankAccountsSection({
                           {meta.railLabel} → {rail.currency_out}
                           {openTask
                             ? ' · Action required'
-                            : !isApproved && !isPendingReview
-                              ? ' · Extra verification'
-                              : ''}
+                            : failedEndorsement
+                              ? ` · ${failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}`
+                              : !isApproved && !isPendingReview
+                                ? ' · Extra verification'
+                                : ''}
                         </p>
                       </div>
                     </div>
@@ -213,6 +219,10 @@ export function BankAccountsSection({
                       </button>
                     ) : isPendingReview ? (
                       <StatusPill tone="warn">In review</StatusPill>
+                    ) : failedEndorsement ? (
+                      <StatusPill tone="bad">
+                        {failedEndorsement.status.replace(/_/g, ' ')}
+                      </StatusPill>
                     ) : (
                       <button
                         type="button"
