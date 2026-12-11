@@ -149,7 +149,12 @@ def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[
 
     for rfi in rfis:
         due_rfi_id = rfi.get("due_rfi_id")
-        if not due_rfi_id or due_rfi_id in matched_rfi_ids or rfi.get("status") != "requested":
+        if (
+            not due_rfi_id
+            or due_rfi_id in matched_rfi_ids
+            or rfi.get("status") != "requested"
+            or rfi.get("active_submission_id")
+        ):
             continue
         tasks.append(
             ComplianceTask(
@@ -326,11 +331,20 @@ async def get_rfi_hosted_link(user: CurrentUser, rfi_id: str, *, due: DueClient 
     if not rfi_row:
         raise DueAPIError(404, "rfi_not_found", "Information request not found.")
 
-    res = await due.post(
-        f"/v1/information_requests/{rfi_id}/session",
-        account_id=due_account_id,
-        json_body={},
-    )
+    try:
+        res = await due.post(
+            f"/v1/information_requests/{rfi_id}/session",
+            account_id=due_account_id,
+            json_body={},
+        )
+    except DueAPIError as exc:
+        if "submission must be open" in exc.message.lower():
+            raise DueAPIError(
+                409,
+                "submission_not_open",
+                "This verification step has already been submitted and is currently under review.",
+            ) from exc
+        raise
     url = res.get("url") or res.get("link")
     if not url and res.get("token") and rfi_row.get("active_submission_id"):
         sub_id = rfi_row["active_submission_id"]
