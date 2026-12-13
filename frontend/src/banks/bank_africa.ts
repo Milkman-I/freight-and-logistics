@@ -8,6 +8,17 @@ export const bankAfricaRail: BankRailDefinition = {
   asyncProvisioning: false,
   firstPartyOnly: false,
   requiresInstitutionLookup: true,
+  defaultInstitutionCountry: 'NG',
+  institutionCountryOptions: [
+    { value: 'NG', label: 'Nigeria (NG)' },
+    { value: 'KE', label: 'Kenya (KE)' },
+    { value: 'GH', label: 'Ghana (GH)' },
+    { value: 'ZA', label: 'South Africa (ZA)' },
+    { value: 'UG', label: 'Uganda (UG)' },
+    { value: 'TZ', label: 'Tanzania (TZ)' },
+    { value: 'SN', label: 'Senegal (SN)' },
+    { value: 'CM', label: 'Cameroon (CM)' },
+  ],
   needsBeneficiaryAddress: false,
   knownEndorsements: [],
   complianceNotes: [

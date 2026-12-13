@@ -56,8 +56,12 @@ class BankMexicoRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("clabe", "SPEI CLABE (18 digits)", required=True, placeholder="18-digit CLABE"),
-            RecipientFieldSpec("beneficiaryName", "Beneficiary Name", required=True, placeholder="Full legal name"),
+            RecipientFieldSpec(
+                "clabe", "SPEI CLABE (18 digits)", required=True, placeholder="18-digit CLABE"
+            ),
+            RecipientFieldSpec(
+                "beneficiaryName", "Beneficiary Name", required=True, placeholder="Full legal name"
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:

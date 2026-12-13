@@ -153,8 +153,18 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                   </div>
                   <div className="divide-y divide-[#E6EAE4]">
                     {[
-                      { flag: '/flags/us.svg', asset: 'USDC', sub: 'Base Mainnet', bal: '12,980.00' },
-                      { flag: '/flags/eu.svg', asset: 'EURC', sub: 'Base Mainnet', bal: '3,200.00' },
+                      {
+                        flag: '/flags/us.svg',
+                        asset: 'USDC',
+                        sub: 'Base Mainnet',
+                        bal: '12,980.00',
+                      },
+                      {
+                        flag: '/flags/eu.svg',
+                        asset: 'EURC',
+                        sub: 'Base Mainnet',
+                        bal: '3,200.00',
+                      },
                       {
                         flag: '/flags/us.svg',
                         asset: 'USD',

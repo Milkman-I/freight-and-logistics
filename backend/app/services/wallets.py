@@ -21,7 +21,9 @@ from app.schemas.wallets import LinkExternalWalletRequest
 from app.utils.validation import normalize_wallet_address
 
 
-async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_address: str) -> dict[str, Any]:
+async def _link_wallet_on_due(
+    due: DueClient, due_account_id: str, prefixed_address: str
+) -> dict[str, Any]:
     """Link a wallet on Due, recovering an existing linked wallet on duplicate/409."""
     try:
         return await due.post(
@@ -44,7 +46,9 @@ async def _link_wallet_on_due(due: DueClient, due_account_id: str, prefixed_addr
         return recovered
 
 
-async def list_wallets(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
+async def list_wallets(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> list[dict[str, Any]]:
     """List all wallets owned by the current user, optionally syncing from Due."""
     if sync:
         due = due or get_due_client()
@@ -88,7 +92,9 @@ async def get_owned_wallet(user_id: str, wallet_id: str) -> dict[str, Any]:
     return row
 
 
-async def create_vault_wallet(user: CurrentUser, *, due: DueClient | None = None, vault_client: VaultClient | None = None) -> dict[str, Any]:
+async def create_vault_wallet(
+    user: CurrentUser, *, due: DueClient | None = None, vault_client: VaultClient | None = None
+) -> dict[str, Any]:
     """Idempotently create a Due MPC Vault and link it to the user's Due account."""
     due = due or get_due_client()
     vault_client = vault_client or VaultClient(due=due)
@@ -128,7 +134,9 @@ async def create_vault_wallet(user: CurrentUser, *, due: DueClient | None = None
         raise
 
 
-async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletRequest, *, due: DueClient | None = None) -> dict[str, Any]:
+async def link_external_wallet(
+    user: CurrentUser, payload: LinkExternalWalletRequest, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Link a user-owned external Base/EVM or Starknet wallet to their Due account."""
     due = due or get_due_client()
     _, due_account_id = await require_verified_user(user)
@@ -168,7 +176,9 @@ async def link_external_wallet(user: CurrentUser, payload: LinkExternalWalletReq
         raise
 
 
-async def get_wallet_balance(user: CurrentUser, wallet_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def get_wallet_balance(
+    user: CurrentUser, wallet_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Fetch token balances for a linked Due wallet."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)

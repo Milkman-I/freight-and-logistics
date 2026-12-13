@@ -109,16 +109,41 @@ def test_account_and_verification_guards(env) -> None:
     env.set_user("user-1", "jane@example.com")
     account_route = respx.get("https://api.sandbox.due.network/v1/accounts/acct_due_1").mock(
         side_effect=[
-            httpx.Response(200, json={"status": "onboarding", "kyc": {"status": "manual_review"}, "tos": {"status": "pending"}}),
-            httpx.Response(200, json={"status": "active", "kyc": {"status": "passed"}, "tos": {"status": "pending"}}),
-            httpx.Response(200, json={"status": "active", "kyc": {"status": "passed"}, "tos": {"status": "accepted"}}),
+            httpx.Response(
+                200,
+                json={
+                    "status": "onboarding",
+                    "kyc": {"status": "manual_review"},
+                    "tos": {"status": "pending"},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "status": "active",
+                    "kyc": {"status": "passed"},
+                    "tos": {"status": "pending"},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "status": "active",
+                    "kyc": {"status": "passed"},
+                    "tos": {"status": "accepted"},
+                },
+            ),
         ]
     )
     respx.post("https://api.sandbox.due.network/v1/vaults").mock(
-        return_value=httpx.Response(200, json={"id": "key_1", "address": "0x1111111111111111111111111111111111111111"})
+        return_value=httpx.Response(
+            200, json={"id": "key_1", "address": "0x1111111111111111111111111111111111111111"}
+        )
     )
     respx.post("https://api.sandbox.due.network/v1/wallets").mock(
-        return_value=httpx.Response(200, json={"id": "wlt_1", "address": "evm:0x1111111111111111111111111111111111111111"})
+        return_value=httpx.Response(
+            200, json={"id": "wlt_1", "address": "evm:0x1111111111111111111111111111111111111111"}
+        )
     )
 
     with TestClient(app) as client:

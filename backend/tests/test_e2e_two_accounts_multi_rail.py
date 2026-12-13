@@ -194,7 +194,9 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             json={
                 "items": [
                     {"code": c, "status": "approved"}
-                    for c in sorted(approved_endorsements.get(req.headers.get("Due-Account-Id", ""), set()))
+                    for c in sorted(
+                        approved_endorsements.get(req.headers.get("Due-Account-Id", ""), set())
+                    )
                 ]
             },
         )

@@ -39,4 +39,10 @@ export function getBankRail(schema: string): BankRailDefinition {
   return REGISTRY.get(key) ?? createGenericBankRail(schema)
 }
 
-export type { BankRailDefinition, DepositField, DisplayMeta, RecipientFieldSpec, RecipientInput } from './types'
+export type {
+  BankRailDefinition,
+  DepositField,
+  DisplayMeta,
+  RecipientFieldSpec,
+  RecipientInput,
+} from './types'

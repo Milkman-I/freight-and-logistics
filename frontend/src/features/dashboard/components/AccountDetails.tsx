@@ -51,6 +51,7 @@ export function AccountDetails({
   onToggle,
   onOpenKyc,
   onRefresh,
+  onCheckMicroDeposits,
 }: {
   accounts: VirtualAccountRow[]
   kyc: KycStatus | null
@@ -58,6 +59,7 @@ export function AccountDetails({
   onToggle: () => void
   onOpenKyc: () => void
   onRefresh?: (accountId: string) => void
+  onCheckMicroDeposits?: (accountId: string) => void
 }) {
   const visibleAccounts = accounts.filter((a) => a.status !== 'deactivated')
   const hasAccounts = visibleAccounts.length > 0
@@ -133,6 +135,15 @@ export function AccountDetails({
                         className="text-[11px] font-bold text-moss underline underline-offset-2 dark:text-lime"
                       >
                         Refresh
+                      </button>
+                    )}
+                    {showDetails && acc.status === 'active' && onCheckMicroDeposits && (
+                      <button
+                        type="button"
+                        onClick={() => onCheckMicroDeposits(acc.id)}
+                        className="text-[11px] font-bold text-muted underline underline-offset-2 hover:text-ink"
+                      >
+                        Deposits
                       </button>
                     )}
                     <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>

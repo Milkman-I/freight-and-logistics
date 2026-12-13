@@ -22,7 +22,12 @@ import {
 } from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
-import { getOnboardingStatus, getRuntimeConfig, getVirtualAccount } from '../../services/api'
+import {
+  getOnboardingStatus,
+  getRuntimeConfig,
+  getVirtualAccount,
+  getVirtualAccountMicroDeposits,
+} from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import { fetchDashboardMoney } from '../../services/money'
 import { fetchProfile } from '../../services/profiles'
@@ -142,6 +147,30 @@ export function Dashboard({ session }: { session: Session }) {
       setNotice({
         kind: 'error',
         message: err instanceof Error ? err.message : 'Could not refresh virtual account.',
+      })
+    }
+  }
+
+  async function handleCheckMicroDeposits(accountId: string) {
+    setNotice(null)
+    try {
+      const items = await getVirtualAccountMicroDeposits(accountId)
+      if (items.length === 0) {
+        setNotice({ kind: 'info', message: 'No micro-deposits received on this account yet.' })
+      } else {
+        const latest = items[0]
+        const amount = latest.amount
+          ? `${String(latest.amount)} ${String(latest.currency || '')}`.trim()
+          : 'received'
+        setNotice({
+          kind: 'success',
+          message: `Found ${items.length} virtual account transaction(s) (latest: ${amount}).`,
+        })
+      }
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Could not check micro-deposits.',
       })
     }
   }
@@ -379,6 +408,7 @@ export function Dashboard({ session }: { session: Session }) {
               onToggle={() => setShowDetails(!showDetails)}
               onOpenKyc={openKyc}
               onRefresh={(id) => void handleRefreshAccount(id)}
+              onCheckMicroDeposits={(id) => void handleCheckMicroDeposits(id)}
             />
 
             <SectionCard

@@ -347,7 +347,11 @@ def test_create_virtual_account_syncs_approved_endorsement_from_due(env) -> None
                 "currencyIn": "USD",
                 "railOut": "base-sepolia",
                 "currencyOut": "USDC",
-                "details": {"routingNumber": "123456789", "accountNumber": "987654321", "bankName": "Zenus"},
+                "details": {
+                    "routingNumber": "123456789",
+                    "accountNumber": "987654321",
+                    "bankName": "Zenus",
+                },
             },
         )
     )

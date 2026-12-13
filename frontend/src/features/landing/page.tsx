@@ -88,10 +88,7 @@ export function Landing({ session }: { session: Session | null }) {
                   className="h-5 w-5 rounded-full object-cover ring-1 ring-[#E6EAE4]"
                 />
               ) : (
-                <Icon
-                  d={ICONS[pill.icon ?? 'check']}
-                  className="h-4 w-4 shrink-0 text-[#5B8A1E]"
-                />
+                <Icon d={ICONS[pill.icon ?? 'check']} className="h-4 w-4 shrink-0 text-[#5B8A1E]" />
               )}
               <span>{pill.label}</span>
             </div>
@@ -515,7 +512,9 @@ export function Landing({ session }: { session: Session | null }) {
                         : 'border-[#E6EAE4] bg-[#FDFDFC]'
                   }`}
                 >
-                  {completed && !active && <Icon d={ICONS.check} className="h-3 w-3 text-[#9FE870]" />}
+                  {completed && !active && (
+                    <Icon d={ICONS.check} className="h-3 w-3 text-[#9FE870]" />
+                  )}
                 </span>
                 <span className="mt-4 font-mono text-xs font-bold text-[#5B8A1E]">{step.step}</span>
                 <h3

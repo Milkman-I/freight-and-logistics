@@ -58,9 +58,5 @@ export function fmtDate(iso: string): string {
 }
 
 export function isSettled(t: TransferRow): boolean {
-  return (
-    t.status === 'settled' ||
-    t.status === 'completed' ||
-    t.status === 'payment_processed'
-  )
+  return t.status === 'settled' || t.status === 'completed' || t.status === 'payment_processed'
 }

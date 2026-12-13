@@ -22,7 +22,9 @@ from app.services.wallets import get_owned_wallet
 from app.utils.due_mappers import extract_va_fields as _extract_va_fields
 
 
-def _extract_matching_channels(channels_raw: Any, schema_in: str, currency_in: str, account_type: str | None) -> list[dict[str, Any]]:
+def _extract_matching_channels(
+    channels_raw: Any, schema_in: str, currency_in: str, account_type: str | None
+) -> list[dict[str, Any]]:
     channels = extract_items(channels_raw, key="channels")
     return [
         channel
@@ -34,7 +36,14 @@ def _extract_matching_channels(channels_raw: Any, schema_in: str, currency_in: s
     ]
 
 
-async def _check_channel_available(due_account_id: str, schema_in: str, currency_in: str, due: DueClient, *, account_type: str | None = None) -> set[str]:
+async def _check_channel_available(
+    due_account_id: str,
+    schema_in: str,
+    currency_in: str,
+    due: DueClient,
+    *,
+    account_type: str | None = None,
+) -> set[str]:
     """Ensure the requested static_deposit channel exists and return required endorsements."""
     avail_raw = await due.get(
         "/v1/channels",
@@ -61,7 +70,9 @@ async def _check_channel_available(due_account_id: str, schema_in: str, currency
     }
 
 
-async def _check_endorsements_approved(user: CurrentUser, required_codes: set[str], due: DueClient) -> None:
+async def _check_endorsements_approved(
+    user: CurrentUser, required_codes: set[str], due: DueClient
+) -> None:
     """Verify all required endorsements are approved, syncing from Due if missing locally."""
     if not required_codes:
         return
@@ -81,7 +92,9 @@ async def _check_endorsements_approved(user: CurrentUser, required_codes: set[st
         )
 
 
-async def upsert_virtual_account(user_id: str, virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None) -> dict[str, Any]:
+async def upsert_virtual_account(
+    user_id: str, virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Upsert a Due virtual account into Supabase."""
     row = {"user_id": user_id, **_extract_va_fields(virtual_account, wallet_row=wallet_row)}
     if not row.get("wallet_id") and virtual_account.get("destination"):
@@ -92,20 +105,30 @@ async def upsert_virtual_account(user_id: str, virtual_account: dict[str, Any], 
     return await save_virtual_account(row)
 
 
-async def list_virtual_accounts(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
+async def list_virtual_accounts(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> list[dict[str, Any]]:
     """List the user's virtual accounts, optionally syncing from Due."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
 
     if sync:
-        for virtual_account in await due.paginate_items("/v1/virtual_accounts/list", account_id=due_account_id):
+        for virtual_account in await due.paginate_items(
+            "/v1/virtual_accounts/list", account_id=due_account_id
+        ):
             if virtual_account.get("key"):
                 await upsert_virtual_account(user.id, virtual_account)
 
     return await list_user_virtual_accounts(user.id)
 
 
-async def create_virtual_account(user: CurrentUser, payload: CreateVirtualAccountRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def create_virtual_account(
+    user: CurrentUser,
+    payload: CreateVirtualAccountRequest,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Create (or return existing) static virtual account linked to a wallet."""
     due = due or get_due_client()
     settings = settings or get_settings()
@@ -195,7 +218,13 @@ async def create_virtual_account(user: CurrentUser, payload: CreateVirtualAccoun
     return await upsert_virtual_account(user.id, virtual_account, wallet_row=wallet)
 
 
-async def get_virtual_account(user: CurrentUser, virtual_account_id: str, *, refresh: bool = False, due: DueClient | None = None) -> dict[str, Any]:
+async def get_virtual_account(
+    user: CurrentUser,
+    virtual_account_id: str,
+    *,
+    refresh: bool = False,
+    due: DueClient | None = None,
+) -> dict[str, Any]:
     """Fetch a virtual account by ID, refreshing from Due when pending or requested."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -214,7 +243,9 @@ async def get_virtual_account(user: CurrentUser, virtual_account_id: str, *, ref
     return row
 
 
-async def delete_virtual_account(user: CurrentUser, virtual_account_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def delete_virtual_account(
+    user: CurrentUser, virtual_account_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Deactivate a virtual account on Due and mark it deactivated locally."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -231,7 +262,9 @@ async def delete_virtual_account(user: CurrentUser, virtual_account_id: str, *, 
     return updated[0]
 
 
-async def get_micro_deposits(user: CurrentUser, virtual_account_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def get_micro_deposits(
+    user: CurrentUser, virtual_account_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Fetch micro-deposit verification transactions for a virtual account."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)

@@ -115,71 +115,71 @@ function AppRoutes() {
     <>
       <PageLoader visible={transitioning} routeKey={location.pathname} />
       <Routes>
-      <Route
-        path="/"
-        element={
-          <PublicOnly session={session}>
-            <Landing session={session} />
-          </PublicOnly>
-        }
-      />
-      <Route
-        path="/login"
-        element={
-          <PublicOnly session={session}>
-            <AuthPage key="signin" mode="signin" />
-          </PublicOnly>
-        }
-      />
-      <Route
-        path="/signup"
-        element={
-          <PublicOnly session={session}>
-            <AuthPage key="signup" mode="signup" />
-          </PublicOnly>
-        }
-      />
-      <Route
-        path="/forgot-password"
-        element={
-          <PublicOnly session={session}>
-            <AuthPage key="forgot" mode="forgot" />
-          </PublicOnly>
-        }
-      />
-      <Route
-        path="/reset-password"
-        element={<AuthPage key="reset" mode="reset" session={session} />}
-      />
-      <Route
-        path="/app"
-        element={
-          <RequireSession session={session}>
-            <Dashboard key={session?.user.id} session={session!} />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/activity"
-        element={
-          <RequireSession session={session}>
-            <ActivityPage key={session?.user.id} session={session!} />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/kyc"
-        element={
-          <RequireSession session={session}>
-            <KycPage key={session?.user.id} session={session!} />
-          </RequireSession>
-        }
-      />
-      <Route path="/kyc/done" element={<Navigate to="/kyc" replace />} />
-      <Route path="/terms" element={<LegalPage kind="terms" />} />
-      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route
+          path="/"
+          element={
+            <PublicOnly session={session}>
+              <Landing session={session} />
+            </PublicOnly>
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <PublicOnly session={session}>
+              <AuthPage key="signin" mode="signin" />
+            </PublicOnly>
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <PublicOnly session={session}>
+              <AuthPage key="signup" mode="signup" />
+            </PublicOnly>
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <PublicOnly session={session}>
+              <AuthPage key="forgot" mode="forgot" />
+            </PublicOnly>
+          }
+        />
+        <Route
+          path="/reset-password"
+          element={<AuthPage key="reset" mode="reset" session={session} />}
+        />
+        <Route
+          path="/app"
+          element={
+            <RequireSession session={session}>
+              <Dashboard key={session?.user.id} session={session!} />
+            </RequireSession>
+          }
+        />
+        <Route
+          path="/activity"
+          element={
+            <RequireSession session={session}>
+              <ActivityPage key={session?.user.id} session={session!} />
+            </RequireSession>
+          }
+        />
+        <Route
+          path="/kyc"
+          element={
+            <RequireSession session={session}>
+              <KycPage key={session?.user.id} session={session!} />
+            </RequireSession>
+          }
+        />
+        <Route path="/kyc/done" element={<Navigate to="/kyc" replace />} />
+        <Route path="/terms" element={<LegalPage kind="terms" />} />
+        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   )
 }

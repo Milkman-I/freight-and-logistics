@@ -17,7 +17,9 @@ from app.utils.due_mappers import extract_account_updates
 _bearer = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> CurrentUser:
+async def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> CurrentUser:
     """Validate the Bearer JWT against Supabase Auth and return the current user."""
     if credentials is None or not credentials.credentials:
         raise DueAPIError(
@@ -52,7 +54,9 @@ async def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials |
     return CurrentUser(id=str(user.id), email=getattr(user, "email", None) or "")
 
 
-async def get_optional_due_account_id(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> str | None:
+async def get_optional_due_account_id(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> str | None:
     """Best-effort lookup of the authenticated user's Due account ID, or None."""
     if credentials is None or not credentials.credentials:
         return None
@@ -101,7 +105,9 @@ async def require_due_account(user: CurrentUser) -> tuple[dict[str, Any], str]:
     return profile, str(due_account_id)
 
 
-async def sync_profile_from_due(user_id: str, due_account_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def sync_profile_from_due(
+    user_id: str, due_account_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Fetch latest account state from Due and persist KYC/ToS/status updates into profiles."""
     account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
     updates = extract_account_updates(account)

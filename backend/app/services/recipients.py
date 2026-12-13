@@ -28,7 +28,9 @@ async def upsert_recipient(user_id: str, recipient: dict[str, Any]) -> dict[str,
     return await save_recipient(row)
 
 
-async def list_recipients(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
+async def list_recipients(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> list[dict[str, Any]]:
     """List active recipients for the current user, optionally syncing from Due."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -45,7 +47,9 @@ async def list_recipients(user: CurrentUser, *, sync: bool = False, due: DueClie
     return await list_active_recipients(user.id)
 
 
-async def create_recipient(user: CurrentUser, payload: CreateRecipientRequest, *, due: DueClient | None = None) -> dict[str, Any]:
+async def create_recipient(
+    user: CurrentUser, payload: CreateRecipientRequest, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Register a new payout recipient on Due and persist it locally."""
     due = due or get_due_client()
     _, due_account_id = await require_verified_user(user)
@@ -65,7 +69,9 @@ async def create_recipient(user: CurrentUser, payload: CreateRecipientRequest, *
     return await upsert_recipient(user.id, recipient)
 
 
-async def get_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def get_recipient(
+    user: CurrentUser, recipient_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Fetch and refresh a recipient by local ID."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -79,7 +85,9 @@ async def get_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient 
     return await upsert_recipient(user.id, due_recipient)
 
 
-async def delete_recipient(user: CurrentUser, recipient_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def delete_recipient(
+    user: CurrentUser, recipient_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Delete a recipient on Due and soft-deactivate it locally."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)

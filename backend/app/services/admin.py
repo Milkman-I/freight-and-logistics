@@ -34,7 +34,9 @@ def _format_user_fee_row(row: dict[str, Any], settings: Settings) -> dict[str, A
     }
 
 
-async def list_users_with_fees(*, search: str | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def list_users_with_fees(
+    *, search: str | None = None, settings: Settings | None = None
+) -> dict[str, Any]:
     """List all users from profiles along with their current and effective application fees."""
     settings = settings or get_settings()
     rows = await list_profiles(columns=_PROFILE_COLUMNS)
@@ -57,7 +59,9 @@ async def list_users_with_fees(*, search: str | None = None, settings: Settings 
     }
 
 
-async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, settings: Settings | None = None) -> dict[str, Any]:
+async def update_user_fees(
+    user_id: str, payload: UpdateUserFeesRequest, *, settings: Settings | None = None
+) -> dict[str, Any]:
     """Update per-user application fee overrides (pass null to reset to global default)."""
     settings = settings or get_settings()
     existing = await get_profile(user_id, columns=_PROFILE_COLUMNS)
@@ -88,7 +92,9 @@ async def update_user_fees(user_id: str, payload: UpdateUserFeesRequest, *, sett
     return {"user": _format_user_fee_row(row, settings)}
 
 
-async def update_user_status(user_id: str, payload: UpdateUserStatusRequest, *, settings: Settings | None = None) -> dict[str, Any]:
+async def update_user_status(
+    user_id: str, payload: UpdateUserStatusRequest, *, settings: Settings | None = None
+) -> dict[str, Any]:
     """Block or reactivate a user account by updating profiles.status."""
     settings = settings or get_settings()
     existing = await get_profile(user_id, columns=_PROFILE_COLUMNS)

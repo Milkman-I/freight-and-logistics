@@ -20,7 +20,9 @@ def map_due_kyc_status(raw_status: str | None) -> str:
     return DUE_KYC_STATUS_MAP.get(raw_status, "under_review")
 
 
-def build_tos_url(tos_link: str | None, settings: Settings, redirect_url: str | None = None) -> str | None:
+def build_tos_url(
+    tos_link: str | None, settings: Settings, redirect_url: str | None = None
+) -> str | None:
     """Build a full Due Terms of Service URL with optional redirect query parameter."""
     if not tos_link:
         return None
@@ -40,7 +42,9 @@ def find_video_id_check_id(submission: dict[str, Any]) -> str | None:
     return None
 
 
-def extract_va_fields(virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None) -> dict[str, Any]:
+def extract_va_fields(
+    virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Normalize a Due virtual account payload into Supabase virtual_accounts columns."""
     schema_in = str(virtual_account.get("schemaIn") or "")
     currency_in = str(virtual_account.get("currencyIn") or "").upper()

@@ -2,10 +2,10 @@
    RecipientForm — inline recipient builder for SendModal.
    ============================================================ */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getBankRail } from '../../../banks'
 import { type Notice, PillButton, Select, TextInput } from '../../../components/ui'
-import { createRecipient } from '../../../services/api'
+import { createRecipient, getMetaInstitutions } from '../../../services/api'
 import type { RecipientRow } from '../../../types/money'
 
 const CRYPTO_SCHEMAS = new Set(['evm', 'solana', 'starknet', 'tron'])
@@ -39,11 +39,46 @@ export function RecipientForm({
   const [stateCode, setStateCode] = useState('')
   const [postalCode, setPostalCode] = useState('')
   const [country, setCountry] = useState('USA')
+  const [instCountry, setInstCountry] = useState('')
+  const [instState, setInstState] = useState<{
+    key: string
+    items: { value: string; label: string }[]
+  }>({ key: '', items: [] })
 
   const effectiveSchema =
     selectedSchema && schemaOptions.some((s) => s.value === selectedSchema)
       ? selectedSchema
       : (schemaOptions[0]?.value ?? '')
+
+  const activeBankRail = getBankRail(effectiveSchema)
+  const effectiveInstCountry =
+    instCountry &&
+    (activeBankRail.institutionCountryOptions?.some((c) => c.value === instCountry) ?? true)
+      ? instCountry
+      : (activeBankRail.defaultInstitutionCountry ?? '')
+  const instLookupKey =
+    effectiveSchema &&
+    !CRYPTO_SCHEMAS.has(effectiveSchema) &&
+    activeBankRail.requiresInstitutionLookup &&
+    effectiveInstCountry
+      ? `${effectiveSchema}:${effectiveInstCountry}`
+      : ''
+  const institutions = instState.key === instLookupKey ? instState.items : []
+
+  useEffect(() => {
+    if (!instLookupKey) return
+    let cancelled = false
+    getMetaInstitutions(effectiveInstCountry, effectiveSchema)
+      .then((list) => {
+        if (!cancelled) setInstState({ key: instLookupKey, items: list })
+      })
+      .catch(() => {
+        if (!cancelled) setInstState({ key: instLookupKey, items: [] })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [instLookupKey, effectiveInstCountry, effectiveSchema])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -122,12 +157,16 @@ export function RecipientForm({
       street.trim() && city.trim() && stateCode.trim() && postalCode.trim() && country.trim(),
     )
 
-    const bankRail = getBankRail(effectiveSchema)
+    const bankRail = activeBankRail
+    const effectiveRouting =
+      bankRail.requiresInstitutionLookup && institutions.length > 0 && !routing.trim()
+        ? (institutions[0]?.value ?? '')
+        : routing
     const recipientInput = {
       schema: effectiveSchema,
       ownerFields,
       displayName,
-      routing,
+      routing: effectiveRouting,
       account,
       iban,
       swiftCode,
@@ -177,9 +216,7 @@ export function RecipientForm({
           value={effectiveSchema}
           onChange={setSelectedSchema}
           options={
-            schemaOptions.length > 0
-              ? schemaOptions
-              : [{ value: '', label: 'Loading schemas…' }]
+            schemaOptions.length > 0 ? schemaOptions : [{ value: '', label: 'Loading schemas…' }]
           }
         />
       </div>
@@ -228,7 +265,7 @@ export function RecipientForm({
             />
           )}
           {(() => {
-            const bankRail = getBankRail(effectiveSchema)
+            const bankRail = activeBankRail
             const fieldValues = {
               routing,
               account,
@@ -251,9 +288,35 @@ export function RecipientForm({
                   : 'grid-cols-1'
             return (
               <>
+                {bankRail.requiresInstitutionLookup &&
+                  bankRail.institutionCountryOptions &&
+                  bankRail.institutionCountryOptions.length > 1 && (
+                    <Select
+                      value={effectiveInstCountry}
+                      onChange={(v) => {
+                        setInstCountry(v)
+                        setRouting('')
+                      }}
+                      options={bankRail.institutionCountryOptions}
+                    />
+                  )}
                 <div className={`grid grid-cols-1 gap-2.5 ${gridCols}`}>
-                  {bankRail.recipientFields.map((spec) =>
-                    spec.options ? (
+                  {bankRail.recipientFields.map((spec) => {
+                    if (
+                      spec.key === 'routing' &&
+                      bankRail.requiresInstitutionLookup &&
+                      institutions.length > 0
+                    ) {
+                      return (
+                        <Select
+                          key={spec.key}
+                          value={routing || institutions[0]?.value || ''}
+                          onChange={setRouting}
+                          options={institutions}
+                        />
+                      )
+                    }
+                    return spec.options ? (
                       <Select
                         key={spec.key}
                         value={fieldValues[spec.key]}
@@ -268,8 +331,8 @@ export function RecipientForm({
                         placeholder={spec.placeholder}
                         className={spec.mono ? 'bg-paper font-mono' : 'bg-paper'}
                       />
-                    ),
-                  )}
+                    )
+                  })}
                 </div>
                 {bankRail.needsBeneficiaryAddress && (
                   <div className="space-y-2.5">

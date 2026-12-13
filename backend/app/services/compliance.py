@@ -26,7 +26,9 @@ from app.utils.due_mappers import find_video_id_check_id
 _SUBMISSION_STATUS_ORDER = {"open": 1, "processing": 2, "completed": 3}
 
 
-async def _sync_compliance_state(user: CurrentUser, due_account_id: str, due: DueClient) -> list[EndorsementSummary]:
+async def _sync_compliance_state(
+    user: CurrentUser, due_account_id: str, due: DueClient
+) -> list[EndorsementSummary]:
     for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
         await upsert_rfi(user.id, rfi)
 
@@ -36,7 +38,9 @@ async def _sync_compliance_state(user: CurrentUser, due_account_id: str, due: Du
     return await list_endorsements(user, due=due)
 
 
-async def upsert_submission(user_id: str, submission: dict[str, Any], *, due_rfi_id: str | None = None) -> None:
+async def upsert_submission(
+    user_id: str, submission: dict[str, Any], *, due_rfi_id: str | None = None
+) -> None:
     """Upsert a Due KYC/KYB submission monotonically (open -> processing -> completed)."""
     submission_id = submission.get("id")
     if not submission_id:
@@ -96,7 +100,9 @@ async def upsert_rfi(user_id: str, rfi: dict[str, Any]) -> None:
     await save_rfi(row)
 
 
-def build_open_compliance_tasks(profile: dict[str, Any], submissions: list[dict[str, Any]], rfis: list[dict[str, Any]]) -> list[ComplianceTask]:
+def build_open_compliance_tasks(
+    profile: dict[str, Any], submissions: list[dict[str, Any]], rfis: list[dict[str, Any]]
+) -> list[ComplianceTask]:
     """Build actionable open compliance tasks from local profile, submissions, and RFIs."""
     if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
         return []
@@ -176,7 +182,9 @@ async def count_open_compliance_tasks(user_id: str, profile: dict[str, Any]) -> 
     return len(build_open_compliance_tasks(profile, submissions, rfis))
 
 
-async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) -> list[EndorsementSummary]:
+async def list_endorsements(
+    user: CurrentUser, *, due: DueClient | None = None
+) -> list[EndorsementSummary]:
     """Fetch and persist all Due endorsements for the current user."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -198,7 +206,9 @@ async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) 
     return results
 
 
-async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | None = None) -> EndorsementRequestResponse:
+async def request_endorsement(
+    user: CurrentUser, code: str, *, due: DueClient | None = None
+) -> EndorsementRequestResponse:
     """Request a Due channel endorsement and persist any returned RFIs/submissions."""
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
@@ -216,7 +226,9 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
     except DueAPIError as exc:
         lower_msg = exc.message.lower()
         if "not available on any channel" in lower_msg:
-            friendly = "This currency account is not available for your account or region right now."
+            friendly = (
+                "This currency account is not available for your account or region right now."
+            )
         elif "already exists" in lower_msg:
             friendly = "Verification for this currency has already been requested. Please refresh to check its status."
         else:
@@ -251,7 +263,9 @@ async def request_endorsement(user: CurrentUser, code: str, *, due: DueClient | 
     )
 
 
-async def get_compliance_tasks(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> ComplianceTasksResponse:
+async def get_compliance_tasks(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> ComplianceTasksResponse:
     """Return open compliance tasks and endorsement statuses for the current user."""
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
@@ -273,7 +287,13 @@ async def get_compliance_tasks(user: CurrentUser, *, sync: bool = False, due: Du
     return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
 
-async def get_submission_hosted_link(user: CurrentUser, submission_id: str, *, due: DueClient | None = None, settings: Settings | None = None) -> HostedLinkResponse:
+async def get_submission_hosted_link(
+    user: CurrentUser,
+    submission_id: str,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> HostedLinkResponse:
     """Generate a hosted submission or Sumsub video-ID link for an open compliance task."""
     due = due or get_due_client()
     settings = settings or get_settings()
@@ -315,7 +335,13 @@ async def get_submission_hosted_link(user: CurrentUser, submission_id: str, *, d
     )
 
 
-async def get_rfi_hosted_link(user: CurrentUser, rfi_id: str, *, due: DueClient | None = None, settings: Settings | None = None) -> HostedLinkResponse:
+async def get_rfi_hosted_link(
+    user: CurrentUser,
+    rfi_id: str,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> HostedLinkResponse:
     """Generate a hosted RFI session link for an information request."""
     due = due or get_due_client()
     settings = settings or get_settings()

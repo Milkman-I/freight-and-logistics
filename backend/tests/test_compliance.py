@@ -10,7 +10,14 @@ def test_compliance_endorsements_rfis_submissions_and_links(env) -> None:
     env.set_user("user-1", "jane@example.com")
     env.seed_profile(due_account_id="acct_c1", kyc_status="under_review", tos_status="pending")
     respx.get("https://api.sandbox.due.network/v1/accounts/acct_c1").mock(
-        return_value=httpx.Response(200, json={"status": "onboarding", "kyc": {"status": "manual_review"}, "tos": {"status": "pending"}})
+        return_value=httpx.Response(
+            200,
+            json={
+                "status": "onboarding",
+                "kyc": {"status": "manual_review"},
+                "tos": {"status": "pending"},
+            },
+        )
     )
 
     with TestClient(app) as client:

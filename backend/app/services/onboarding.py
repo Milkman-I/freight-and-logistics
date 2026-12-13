@@ -32,7 +32,13 @@ async def _find_due_account_by_external_id(due: DueClient, user_id: str) -> dict
     return None
 
 
-async def get_onboarding_status(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None, settings: Settings | None = None) -> OnboardingStatusResponse:
+async def get_onboarding_status(
+    user: CurrentUser,
+    *,
+    sync: bool = False,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, ToS, and open compliance task counts."""
     settings = settings or get_settings()
     due = due or get_due_client()
@@ -55,7 +61,13 @@ async def get_onboarding_status(user: CurrentUser, *, sync: bool = False, due: D
     )
 
 
-async def create_onboarding_account(user: CurrentUser, payload: CreateOnboardingAccountRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> OnboardingAccountResponse:
+async def create_onboarding_account(
+    user: CurrentUser,
+    payload: CreateOnboardingAccountRequest,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> OnboardingAccountResponse:
     """Create or resume a user's Due onboarding account and return ToS/KYC links."""
     settings = settings or get_settings()
     due = due or get_due_client()
@@ -115,7 +127,13 @@ async def create_onboarding_account(user: CurrentUser, payload: CreateOnboarding
     )
 
 
-async def get_tos_link(user: CurrentUser, *, redirect_url: str | None = None, due: DueClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def get_tos_link(
+    user: CurrentUser,
+    *,
+    redirect_url: str | None = None,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Return the user's Terms of Service status and hosted acceptance URL."""
     settings = settings or get_settings()
     due = due or get_due_client()
@@ -129,7 +147,9 @@ async def get_tos_link(user: CurrentUser, *, redirect_url: str | None = None, du
     }
 
 
-async def get_kyc_link(user: CurrentUser, *, force: bool = False, due: DueClient | None = None) -> dict[str, Any]:
+async def get_kyc_link(
+    user: CurrentUser, *, force: bool = False, due: DueClient | None = None
+) -> dict[str, Any]:
     """Generate a hosted Sumsub KYC link for an unapproved onboarding account."""
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)

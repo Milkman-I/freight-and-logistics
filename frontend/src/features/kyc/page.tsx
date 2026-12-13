@@ -189,7 +189,8 @@ export function KycPage({ session }: { session: Session }) {
   const verified = kycApproved && tosAccepted
   const hasPendingRail =
     endorsements.some((e) => isEndorsementPending(e.status)) ||
-    accounts.some((a) => a.status === 'pending')
+    accounts.some((a) => a.status === 'pending') ||
+    tasks.length > 0
 
   const { run: reload } = useAutoSync(fetchSnapshot, {
     hasCache: Boolean(initialCache),
@@ -296,13 +297,23 @@ export function KycPage({ session }: { session: Session }) {
     await runAction(
       `task-${t.submission_id}`,
       async () => {
-        const res = t.information_request_id
-          ? await getRfiLink(t.information_request_id)
-          : await getSubmissionLink(t.submission_id)
-        if (openExternalUrl(res.url)) {
-          awaitingReturnRef.current = true
-        } else {
-          setNotice({ kind: 'error', message: 'Compliance task URL is invalid.' })
+        try {
+          const res =
+            t.is_video_id || !t.information_request_id
+              ? await getSubmissionLink(t.submission_id)
+              : await getRfiLink(t.information_request_id)
+          if (openExternalUrl(res.url)) {
+            awaitingReturnRef.current = true
+          } else {
+            setNotice({ kind: 'error', message: 'Compliance task URL is invalid.' })
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.code === 'submission_not_open') {
+            setNotice({ kind: 'info', message: err.message })
+            await reload(true, true)
+            return
+          }
+          throw err
         }
       },
       'Could not open compliance task.',
@@ -585,7 +596,10 @@ export function KycPage({ session }: { session: Session }) {
                   />
                 )}
 
-                <FxQuotesSection verified={verified} canEstimate={Boolean(status?.due_account_id)} />
+                <FxQuotesSection
+                  verified={verified}
+                  canEstimate={Boolean(status?.due_account_id)}
+                />
 
                 {verified && (
                   <BankAccountsSection

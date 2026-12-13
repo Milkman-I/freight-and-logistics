@@ -29,7 +29,12 @@ class FakeResult:
 class FakeQuery:
     """In-memory async mimic of Supabase PostgREST query builder."""
 
-    def __init__(self, store: dict[str, list[dict[str, Any]]], table: str, on_execute: Callable[[str, str], None] | None = None) -> None:
+    def __init__(
+        self,
+        store: dict[str, list[dict[str, Any]]],
+        table: str,
+        on_execute: Callable[[str, str], None] | None = None,
+    ) -> None:
         self._store = store
         self._table = table
         self._on_execute = on_execute

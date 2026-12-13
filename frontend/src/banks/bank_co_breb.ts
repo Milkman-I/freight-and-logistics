@@ -8,6 +8,8 @@ export const bankCoBrebRail: BankRailDefinition = {
   asyncProvisioning: true,
   firstPartyOnly: false,
   requiresInstitutionLookup: true,
+  defaultInstitutionCountry: 'CO',
+  institutionCountryOptions: [{ value: 'CO', label: 'Colombia (CO)' }],
   needsBeneficiaryAddress: false,
   knownEndorsements: [],
   complianceNotes: [

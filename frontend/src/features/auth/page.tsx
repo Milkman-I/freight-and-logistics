@@ -75,7 +75,10 @@ export function AuthPage({
 
     if (isForgot) {
       if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-        setNotice({ kind: 'error', message: 'That email doesn’t look right — check and try again.' })
+        setNotice({
+          kind: 'error',
+          message: 'That email doesn’t look right — check and try again.',
+        })
         return
       }
       setFormLoading(true)
@@ -106,7 +109,8 @@ export function AuthPage({
       if (!session) {
         setNotice({
           kind: 'error',
-          message: 'Your reset link is invalid or has expired. Please request a new password reset link.',
+          message:
+            'Your reset link is invalid or has expired. Please request a new password reset link.',
         })
         return
       }

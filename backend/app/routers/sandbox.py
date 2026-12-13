@@ -29,12 +29,16 @@ async def approve_kyc(user: Annotated[CurrentUser, Depends(get_current_user)]) -
 
 
 @router.post("/kyc/reject")
-async def reject_kyc(payload: SandboxRejectRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+async def reject_kyc(
+    payload: SandboxRejectRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
+) -> dict[str, Any]:
     """Simulate Sumsub KYC rejection or resubmission in sandbox."""
     return await svc.reject_kyc(user, payload)
 
 
 @router.post("/payin")
-async def simulate_payin(payload: SandboxPayinRequest, user: Annotated[CurrentUser, Depends(get_current_user)]) -> Any:
+async def simulate_payin(
+    payload: SandboxPayinRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
+) -> Any:
     """Simulate an incoming fiat pay-in in sandbox."""
     return await svc.simulate_payin(user, payload)

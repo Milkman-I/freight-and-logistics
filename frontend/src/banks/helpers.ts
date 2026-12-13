@@ -4,7 +4,10 @@ import type { BankRailDefinition, DepositField, RecipientInput } from './types'
 export const ADDRESS_REQUIRED_MSG =
   'Enter full beneficiary address (street, city, state, postal code, country).'
 
-export function readDetailString(details: Record<string, unknown> | null, key: string): string | null {
+export function readDetailString(
+  details: Record<string, unknown> | null,
+  key: string,
+): string | null {
   if (!details) return null
   const value = details[key]
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -25,7 +28,11 @@ export function defaultExtractDepositFields(acc: VirtualAccountRow): DepositFiel
 }
 
 export function createGenericBankRail(schema: string): BankRailDefinition {
-  const label = schema.replace(/^bank_/, '').replace(/_/g, ' ').toUpperCase() || 'BANK'
+  const label =
+    schema
+      .replace(/^bank_/, '')
+      .replace(/_/g, ' ')
+      .toUpperCase() || 'BANK'
   return {
     schema,
     aliases: [],

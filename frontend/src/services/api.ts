@@ -395,6 +395,15 @@ export async function getVirtualAccount(
   )
 }
 
+export async function getVirtualAccountMicroDeposits(
+  accountId: string,
+): Promise<Record<string, unknown>[]> {
+  const res = await apiRequest<unknown>(
+    `/api/virtual-accounts/${encodeURIComponent(accountId)}/micro-deposits`,
+  )
+  return extractList(res, 'items', 'transactions') as Record<string, unknown>[]
+}
+
 // ---------- Recipients & Transfers ----------
 
 export async function listRecipients(sync = false): Promise<RecipientRow[]> {
@@ -408,6 +417,12 @@ export async function createRecipient(payload: {
   details: Record<string, unknown>
 }): Promise<RecipientRow> {
   return apiRequest<RecipientRow>('/api/recipients', { method: 'POST', body: payload })
+}
+
+export async function deleteRecipient(recipientId: string): Promise<void> {
+  await apiRequest(`/api/recipients/${encodeURIComponent(recipientId)}`, {
+    method: 'DELETE',
+  })
 }
 
 export async function estimateTransfer(
@@ -447,6 +462,25 @@ export async function listTransfers(sync = false): Promise<TransferRow[]> {
 }
 
 // ---------- FX & Transfer Quote Channels ----------
+
+export async function getMetaInstitutions(
+  country: string,
+  schema: string,
+): Promise<{ value: string; label: string }[]> {
+  const res = await apiRequest<unknown>(
+    `/api/meta/institutions/${encodeURIComponent(country.toUpperCase())}/${encodeURIComponent(schema)}`,
+  )
+  const items = extractList(res, 'institutions', 'items', 'data')
+  return items
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null
+      const obj = item as Record<string, unknown>
+      const value = String(obj.code || obj.id || obj.institutionId || '').trim()
+      const label = String(obj.name || obj.label || value).trim()
+      return value ? { value, label } : null
+    })
+    .filter((x): x is { value: string; label: string } => Boolean(x))
+}
 
 export async function getMetaSchemas(): Promise<{ value: string; label: string }[]> {
   const res = await apiRequest<unknown>('/api/meta/schemas')

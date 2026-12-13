@@ -86,7 +86,9 @@ def test_recipient_validation_and_normalization() -> None:
     assert addr_exc.value.status_code == 422
 
     uk = get_bank_rail("bank_uk")
-    norm_uk = uk.validate_and_normalize_recipient({"sortCode": "04-00-75", "accountNumber": "1234 5678"})
+    norm_uk = uk.validate_and_normalize_recipient(
+        {"sortCode": "04-00-75", "accountNumber": "1234 5678"}
+    )
     assert norm_uk["sortCode"] == "040075"
     assert norm_uk["accountNumber"] == "12345678"
 
@@ -106,7 +108,13 @@ def test_eligibility_and_rfi_readiness() -> None:
 
     r_rfi = us.resolve_rfi_and_readiness(
         endorsements=[{"code": "usd_pr_bank_v1", "status": "requested"}],
-        tasks=[{"preset_code": "usd_pr_bank_v1", "information_request_id": "ir_1", "submission_id": "ksub_1"}],
+        tasks=[
+            {
+                "preset_code": "usd_pr_bank_v1",
+                "information_request_id": "ir_1",
+                "submission_id": "ksub_1",
+            }
+        ],
     )
     assert r_rfi.status == "rfi_action_required"
     assert r_rfi.open_rfi_ids == ("ir_1",)

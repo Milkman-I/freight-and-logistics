@@ -64,7 +64,13 @@ class DueClient:
             )
         return self._client
 
-    def _headers(self, *, account_id: str | None = None, delegated_user_id: str | None = None, with_auth: bool = True) -> dict[str, str]:
+    def _headers(
+        self,
+        *,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+        with_auth: bool = True,
+    ) -> dict[str, str]:
         headers: dict[str, str] = {"Accept": "application/json"}
         if with_auth:
             key = self._settings.due_api_key.strip()
@@ -158,9 +164,18 @@ class DueClient:
         try:
             return res.json()
         except ValueError as exc:
-            raise DueAPIError(502, "due_invalid_json", "Due API returned non-JSON response.") from exc
+            raise DueAPIError(
+                502, "due_invalid_json", "Due API returned non-JSON response."
+            ) from exc
 
-    async def get(self, path: str, *, params: dict[str, Any] | None = None, account_id: str | None = None, delegated_user_id: str | None = None) -> Any:
+    async def get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+        delegated_user_id: str | None = None,
+    ) -> Any:
         """Send an authenticated GET request to Due /v1."""
         return await self.request(
             "GET",

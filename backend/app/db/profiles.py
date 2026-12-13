@@ -10,7 +10,9 @@ async def get_profile(user_id: str, *, columns: str = "*") -> dict[str, Any] | N
 
 async def list_profiles(*, columns: str = "*") -> list[dict[str, Any]]:
     """List all profiles ordered newest first."""
-    return await get_supabase_client().fetch_many("profiles", {}, columns=columns, order_by="created_at", desc=True)
+    return await get_supabase_client().fetch_many(
+        "profiles", {}, columns=columns, order_by="created_at", desc=True
+    )
 
 
 async def update_profile(user_id: str, values: dict[str, Any]) -> list[dict[str, Any]]:

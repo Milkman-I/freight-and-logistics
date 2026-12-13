@@ -6,7 +6,9 @@ from app.core.errors import DueAPIError
 
 async def list_user_wallets(user_id: str, *, columns: str = "*") -> list[dict[str, Any]]:
     """List all wallets owned by a user ordered by creation time."""
-    return await get_supabase_client().fetch_many("wallets", {"user_id": user_id}, columns=columns, order_by="created_at")
+    return await get_supabase_client().fetch_many(
+        "wallets", {"user_id": user_id}, columns=columns, order_by="created_at"
+    )
 
 
 async def get_user_wallet(user_id: str, wallet_id: str) -> dict[str, Any] | None:
@@ -16,17 +18,25 @@ async def get_user_wallet(user_id: str, wallet_id: str) -> dict[str, Any] | None
 
 async def get_user_vault_wallet(user_id: str) -> dict[str, Any] | None:
     """Fetch the user's Due MPC Vault wallet if provisioned."""
-    return await get_supabase_client().fetch_one("wallets", {"user_id": user_id, "kind": "due_vault"})
+    return await get_supabase_client().fetch_one(
+        "wallets", {"user_id": user_id, "kind": "due_vault"}
+    )
 
 
 async def get_user_wallet_by_address(user_id: str, address: str) -> dict[str, Any] | None:
     """Fetch a user's wallet by normalized address."""
-    return await get_supabase_client().fetch_one("wallets", {"user_id": user_id, "address": address})
+    return await get_supabase_client().fetch_one(
+        "wallets", {"user_id": user_id, "address": address}
+    )
 
 
-async def get_user_wallet_by_due_id(user_id: str, due_wallet_id: str, *, columns: str = "id") -> dict[str, Any] | None:
+async def get_user_wallet_by_due_id(
+    user_id: str, due_wallet_id: str, *, columns: str = "id"
+) -> dict[str, Any] | None:
     """Fetch a user's wallet by its Due wallet ID."""
-    return await get_supabase_client().fetch_one("wallets", {"user_id": user_id, "due_wallet_id": due_wallet_id}, columns=columns)
+    return await get_supabase_client().fetch_one(
+        "wallets", {"user_id": user_id, "due_wallet_id": due_wallet_id}, columns=columns
+    )
 
 
 async def get_wallet_kind(wallet_id: str) -> str | None:
@@ -45,9 +55,13 @@ async def clear_primary_wallets(user_id: str) -> None:
     await get_supabase_client().update("wallets", {"is_primary": False}, {"user_id": user_id})
 
 
-async def set_wallet_primary(user_id: str, wallet_id: str, *, is_primary: bool = True) -> list[dict[str, Any]]:
+async def set_wallet_primary(
+    user_id: str, wallet_id: str, *, is_primary: bool = True
+) -> list[dict[str, Any]]:
     """Set is_primary on a specific user wallet."""
-    return await get_supabase_client().update("wallets", {"is_primary": is_primary}, {"id": wallet_id, "user_id": user_id})
+    return await get_supabase_client().update(
+        "wallets", {"is_primary": is_primary}, {"id": wallet_id, "user_id": user_id}
+    )
 
 
 async def promote_wallet_primary(user_id: str, wallet_id: str) -> dict[str, Any]:

@@ -44,7 +44,11 @@ export function VerificationTasks({
             </PillButton>
           )}
           {!kycApproved && showSandboxApprove && (
-            <PillButton variant="secondary" onClick={onSandboxApprove} disabled={busyAction !== null}>
+            <PillButton
+              variant="secondary"
+              onClick={onSandboxApprove}
+              disabled={busyAction !== null}
+            >
               {busyAction === 'sandbox-approve' ? 'Approving…' : 'Sandbox: Approve KYC'}
             </PillButton>
           )}

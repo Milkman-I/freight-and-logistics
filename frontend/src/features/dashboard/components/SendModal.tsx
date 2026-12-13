@@ -16,6 +16,7 @@ import {
 import { useCopy } from '../../../hooks/useCopy'
 import {
   createTransfer,
+  deleteRecipient,
   getAvailableBankChannels,
   getMetaSchemas,
   getQuoteRailOptions,
@@ -129,9 +130,7 @@ export function SendModal({
   const cryptoTokenOptions = useMemo(() => {
     const targetRail = recSchemaValue === 'evm' ? settlementRail : recSchemaValue
     const railTokens = quoteRails
-      .filter((r) =>
-        isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail),
-      )
+      .filter((r) => (isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail)))
       .map((r) => r.currency)
     return Array.from(new Set(railTokens)).map((t) => ({ value: t, label: t }))
   }, [quoteRails, recSchemaValue, settlementRail, isCryptoRecipient, bankRailSet])
@@ -254,9 +253,30 @@ export function SendModal({
     }
   }
 
+  async function handleDeleteRecipient() {
+    if (!recipientId) return
+    setNotice(null)
+    setBusy(true)
+    try {
+      await deleteRecipient(recipientId)
+      setSelectedRecipientId('')
+      resetQuote()
+      setNotice({ kind: 'success', message: 'Recipient removed.' })
+      await onCreated()
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete recipient.',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const quoteDst = quoteRes?.destination as Record<string, unknown> | undefined
   const quoteSrc = quoteRes?.source as Record<string, unknown> | undefined
-  const fundingAddress = result?.funding_address?.details?.address ?? result?.funding_address?.address
+  const fundingAddress =
+    result?.funding_address?.details?.address ?? result?.funding_address?.address
 
   return (
     <div
@@ -430,13 +450,25 @@ export function SendModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-xs font-bold text-ink">Recipient</span>
-                <button
-                  type="button"
-                  onClick={() => setShowNewRec((s) => !s)}
-                  className="text-xs font-bold text-moss underline underline-offset-2 dark:text-lime"
-                >
-                  {showNewRec ? 'Choose existing' : '+ Add recipient'}
-                </button>
+                <div className="flex items-center gap-3">
+                  {!showNewRec && recipientId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteRecipient()}
+                      className="text-xs font-bold text-danger underline underline-offset-2 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowNewRec((s) => !s)}
+                    className="text-xs font-bold text-moss underline underline-offset-2 dark:text-lime"
+                  >
+                    {showNewRec ? 'Choose existing' : '+ Add recipient'}
+                  </button>
+                </div>
               </div>
 
               {showNewRec ? (

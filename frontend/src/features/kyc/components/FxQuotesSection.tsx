@@ -107,9 +107,7 @@ export function FxQuotesSection({
         }
         if (defaultDst) {
           setDstCurrency((prev) =>
-            prev && data.destinations.some((c) => c.currency === prev)
-              ? prev
-              : defaultDst.currency,
+            prev && data.destinations.some((c) => c.currency === prev) ? prev : defaultDst.currency,
           )
         }
       } catch {
@@ -308,7 +306,8 @@ export function FxQuotesSection({
     >
       {!canEstimate && (
         <p className="mt-4 rounded-2xl border border-dashed border-line bg-fog/60 p-3.5 text-xs text-muted">
-          Showing live public FX rates. Complete onboarding above to see exact rail &amp; platform fees.
+          Showing live public FX rates. Complete onboarding above to see exact rail &amp; platform
+          fees.
         </p>
       )}
 

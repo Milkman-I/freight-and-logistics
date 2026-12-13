@@ -55,7 +55,9 @@ async def _check_transfer_limits(user_id: str, usd_amount: Decimal, settings: Se
         )
 
 
-async def _check_quote_limits(user_id: str, quote_token: str, due: DueClient, settings: Settings) -> Decimal | None:
+async def _check_quote_limits(
+    user_id: str, quote_token: str, due: DueClient, settings: Settings
+) -> Decimal | None:
     """Decode quote JWT claims and enforce USD limits before creating a transfer."""
     claims = decode_jwt_payload(quote_token)
     for leg_key in ("source", "destination"):
@@ -82,7 +84,9 @@ def _pick_transfer_amount(src: dict[str, Any], dst: dict[str, Any]) -> tuple[str
 # --- Due API & Funding Helpers ---
 
 
-async def _create_due_transfer(due: DueClient, due_account_id: str, body: dict[str, Any], external_id: str) -> dict[str, Any]:
+async def _create_due_transfer(
+    due: DueClient, due_account_id: str, body: dict[str, Any], external_id: str
+) -> dict[str, Any]:
     """Create a transfer on Due, recovering an existing one on duplicate externalId."""
     try:
         return await due.post("/v1/transfers", account_id=due_account_id, json_body=body)
@@ -90,7 +94,9 @@ async def _create_due_transfer(due: DueClient, due_account_id: str, body: dict[s
         if not is_due_conflict(exc, DueErrorCode.TRANSFER_EXTERNAL_ID_EXISTS):
             raise
         items = extract_items(
-            await due.get("/v1/transfers", params={"externalId": external_id}, account_id=due_account_id)
+            await due.get(
+                "/v1/transfers", params={"externalId": external_id}, account_id=due_account_id
+            )
         )
         recovered = next((t for t in items if t.get("externalId") == external_id), None)
         if not recovered:
@@ -98,7 +104,9 @@ async def _create_due_transfer(due: DueClient, due_account_id: str, body: dict[s
         return recovered
 
 
-async def _sign_and_submit_vault(due: DueClient, vault_client: VaultClient, due_account_id: str, due_tf_id: str, key_id: str) -> str | None:
+async def _sign_and_submit_vault(
+    due: DueClient, vault_client: VaultClient, due_account_id: str, due_tf_id: str, key_id: str
+) -> str | None:
     """Fetch transfer_intent, sign all signables with the MPC vault key, and submit."""
     intent = await due.post(
         f"/v1/transfers/{due_tf_id}/transfer_intent",
@@ -110,7 +118,9 @@ async def _sign_and_submit_vault(due: DueClient, vault_client: VaultClient, due_
             vault_key_id=key_id,
             hash_hex=str(signable["hash"]),
         )
-    submitted = await due.post("/v1/transfer_intents/submit", account_id=due_account_id, json_body=intent)
+    submitted = await due.post(
+        "/v1/transfer_intents/submit", account_id=due_account_id, json_body=intent
+    )
     return submitted.get("status") if isinstance(submitted, dict) else None
 
 
@@ -184,7 +194,9 @@ async def _replay_existing_transfer(
             "transfer_instructions": None,
         }
 
-    due_transfer = await due.get(f"/v1/transfers/{existing_tx['due_transfer_id']}", account_id=due_account_id)
+    due_transfer = await due.get(
+        f"/v1/transfers/{existing_tx['due_transfer_id']}", account_id=due_account_id
+    )
     if due_transfer.get("status") != "awaiting_funds":
         tx_row = await upsert_transfer(
             user_id,
@@ -202,7 +214,9 @@ async def _replay_existing_transfer(
         }
 
     stored_wallet_id = existing_tx.get("wallet_id")
-    funding_wallet = await get_owned_wallet(user_id, str(stored_wallet_id)) if stored_wallet_id else wallet
+    funding_wallet = (
+        await get_owned_wallet(user_id, str(stored_wallet_id)) if stored_wallet_id else wallet
+    )
     raw_usd = existing_tx.get("usd_equivalent")
     tx_row, execution_mode, funding_address = await _fund_transfer(
         user_id=user_id,
@@ -292,7 +306,13 @@ async def upsert_transfer(
 # --- Public Transfer Service ---
 
 
-async def estimate_transfer(user: CurrentUser, payload: TransferQuoteRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def estimate_transfer(
+    user: CurrentUser,
+    payload: TransferQuoteRequest,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Request an indicative transfer cost estimate from Due."""
     due = due or get_due_client()
     settings = settings or get_settings()
@@ -302,7 +322,13 @@ async def estimate_transfer(user: CurrentUser, payload: TransferQuoteRequest, *,
     return await due.post("/v1/transfers/estimate", account_id=due_account_id, json_body=body)
 
 
-async def quote_transfer(user: CurrentUser, payload: TransferQuoteRequest, *, due: DueClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def quote_transfer(
+    user: CurrentUser,
+    payload: TransferQuoteRequest,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Request a short-lived executable transfer quote token from Due."""
     due = due or get_due_client()
     settings = settings or get_settings()
@@ -312,14 +338,25 @@ async def quote_transfer(user: CurrentUser, payload: TransferQuoteRequest, *, du
     return await due.post("/v1/transfers/quote", account_id=due_account_id, json_body=body)
 
 
-async def create_transfer(user: CurrentUser, payload: CreateTransferRequest, *, due: DueClient | None = None, vault_client: VaultClient | None = None, settings: Settings | None = None) -> dict[str, Any]:
+async def create_transfer(
+    user: CurrentUser,
+    payload: CreateTransferRequest,
+    *,
+    due: DueClient | None = None,
+    vault_client: VaultClient | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Create and fund an outbound transfer idempotently using external_id."""
     due = due or get_due_client()
     settings = settings or get_settings()
     vault_client = vault_client or VaultClient(due=due, settings=settings)
     _, due_account_id = await require_verified_user(user)
 
-    wallet = await get_owned_wallet(user.id, payload.source_wallet_id) if payload.source_wallet_id else None
+    wallet = (
+        await get_owned_wallet(user.id, payload.source_wallet_id)
+        if payload.source_wallet_id
+        else None
+    )
     if wallet and wallet.get("kind") == "due_vault" and not wallet.get("due_vault_key_id"):
         raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
 
@@ -397,7 +434,9 @@ async def create_transfer(user: CurrentUser, payload: CreateTransferRequest, *, 
     }
 
 
-async def list_transfers(user: CurrentUser, *, sync: bool = False, due: DueClient | None = None) -> list[dict[str, Any]]:
+async def list_transfers(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> list[dict[str, Any]]:
     """List transfers for the user, optionally syncing latest states from Due."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -421,7 +460,9 @@ async def list_transfers(user: CurrentUser, *, sync: bool = False, due: DueClien
     return await list_user_transfers(user.id)
 
 
-async def get_transfer(user: CurrentUser, transfer_id: str, *, sync: bool = False, due: DueClient | None = None) -> dict[str, Any]:
+async def get_transfer(
+    user: CurrentUser, transfer_id: str, *, sync: bool = False, due: DueClient | None = None
+) -> dict[str, Any]:
     """Fetch a single transfer by ID, optionally refreshing from Due."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -439,7 +480,9 @@ async def get_transfer(user: CurrentUser, transfer_id: str, *, sync: bool = Fals
     return row
 
 
-async def get_funding_address(user: CurrentUser, transfer_id: str, *, due: DueClient | None = None) -> dict[str, Any]:
+async def get_funding_address(
+    user: CurrentUser, transfer_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
     """Request a one-time crypto funding address for an external-wallet transfer."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
@@ -447,4 +490,6 @@ async def get_funding_address(user: CurrentUser, transfer_id: str, *, due: DueCl
     due_tf_id = row.get("due_transfer_id")
     if not due_tf_id:
         raise DueAPIError(409, "missing_due_transfer_id", "Transfer has no Due ID.")
-    return await due.post(f"/v1/transfers/{due_tf_id}/funding_address", account_id=due_account_id, json_body={})
+    return await due.post(
+        f"/v1/transfers/{due_tf_id}/funding_address", account_id=due_account_id, json_body={}
+    )

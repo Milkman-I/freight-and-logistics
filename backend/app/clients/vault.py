@@ -30,7 +30,9 @@ class VaultClient:
             )
         return cred_id, load_ec_private_key(pem)
 
-    async def register_first_credential(self, *, name: str, private_key: Any, public_pem: str) -> dict[str, Any]:
+    async def register_first_credential(
+        self, *, name: str, private_key: Any, public_pem: str
+    ) -> dict[str, Any]:
         """Execute Pattern 1 direct JSON signing to register a new vault credential."""
         init = await self._due.post(
             "/v1/vaults/credentials/init",
@@ -53,7 +55,9 @@ class VaultClient:
             },
         )
 
-    async def _challenge_response(self, path: str, body: dict[str, Any], *, delegated_user_id: str | None = None) -> dict[str, Any]:
+    async def _challenge_response(
+        self, path: str, body: dict[str, Any], *, delegated_user_id: str | None = None
+    ) -> dict[str, Any]:
         """Execute Pattern 2 challenge-response flow against a /v1/vaults endpoint."""
         cred_id, private_key = self._require_signing_config()
         try:
@@ -107,7 +111,9 @@ class VaultClient:
             delegated_user_id=delegated_user_id,
         )
 
-    async def sign_hash(self, *, vault_key_id: str, hash_hex: str, delegated_user_id: str | None = None) -> str:
+    async def sign_hash(
+        self, *, vault_key_id: str, hash_hex: str, delegated_user_id: str | None = None
+    ) -> str:
         """Sign an intent signable hash using a Due MPC Vault key."""
         resp = await self._challenge_response(
             "/v1/vaults/sign",

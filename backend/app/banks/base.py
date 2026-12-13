@@ -133,7 +133,9 @@ class BaseBankRail:
         raw_details = virtual_account.get("details")
         details = raw_details if isinstance(raw_details, dict) else {}
         return {
-            "routing_number": details.get("routingNumber") or details.get("sortCode") or details.get("bsb"),
+            "routing_number": details.get("routingNumber")
+            or details.get("sortCode")
+            or details.get("bsb"),
             "account_number": details.get("accountNumber") or details.get("clabe"),
             "iban": details.get("IBAN") or details.get("iban"),
             "bank_name": details.get("bankName"),
@@ -253,7 +255,9 @@ class BaseBankRail:
         required_codes: set[str] | None = None,
     ) -> BankReadiness:
         """Compute readiness, missing endorsements, and open RFI/submission IDs for this rail."""
-        codes = tuple(sorted(required_codes)) if required_codes is not None else self.known_endorsements
+        codes = (
+            tuple(sorted(required_codes)) if required_codes is not None else self.known_endorsements
+        )
         by_code = {
             str(e.get("code") or ""): str(e.get("status") or "").lower()
             for e in endorsements

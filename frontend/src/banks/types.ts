@@ -45,6 +45,8 @@ export interface BankRailDefinition {
   asyncProvisioning: boolean
   firstPartyOnly: boolean
   requiresInstitutionLookup: boolean
+  defaultInstitutionCountry?: string
+  institutionCountryOptions?: { value: string; label: string }[]
   needsBeneficiaryAddress: boolean
   knownEndorsements: string[]
   complianceNotes: string[]

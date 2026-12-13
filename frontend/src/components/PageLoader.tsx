@@ -20,7 +20,10 @@ export function PageLoader({ visible, routeKey = '' }: { visible: boolean; route
         <span className="text-[#E9F5DF]">F</span>
         <span className="text-[#9FE870]">&amp;</span>
         <span className="text-[#E9F5DF]">L</span>
-        <span className="fl-dot-pulse ml-2.5 inline-block h-3 w-3 rounded-full bg-[#9FE870]" aria-hidden />
+        <span
+          className="fl-dot-pulse ml-2.5 inline-block h-3 w-3 rounded-full bg-[#9FE870]"
+          aria-hidden
+        />
       </div>
 
       <div className="mt-6 h-1 w-28 overflow-hidden rounded-full bg-[#33461F]">

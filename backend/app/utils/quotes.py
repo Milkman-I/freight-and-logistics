@@ -20,7 +20,13 @@ def build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
     return data
 
 
-def build_quote_body(payload: TransferQuoteRequest, settings: Settings, *, fee_bps: int | None = None, fee_amount: float | None = None) -> dict[str, Any]:
+def build_quote_body(
+    payload: TransferQuoteRequest,
+    settings: Settings,
+    *,
+    fee_bps: int | None = None,
+    fee_amount: float | None = None,
+) -> dict[str, Any]:
     """Build a Due transfer estimate/quote request body with application fees."""
     src = build_quote_side(payload.source)
     dst = build_quote_side(payload.destination)
@@ -37,7 +43,9 @@ def build_quote_body(payload: TransferQuoteRequest, settings: Settings, *, fee_b
     return {"source": src, "destination": dst}
 
 
-async def compute_usd_amount(amount: str | float | Decimal, currency: str, due: DueClient) -> Decimal:
+async def compute_usd_amount(
+    amount: str | float | Decimal, currency: str, due: DueClient
+) -> Decimal:
     """Convert an amount in any supported currency to a USD Decimal."""
     cur = currency.upper()
     if cur in {"USD", "USDC", "USDT"}:

@@ -18,7 +18,9 @@ def get_runtime_config(*, settings: Settings | None = None) -> dict[str, Any]:
     }
 
 
-async def list_categories(account_type: str, next_cursor: str | None = None, *, due: DueClient | None = None) -> Any:
+async def list_categories(
+    account_type: str, next_cursor: str | None = None, *, due: DueClient | None = None
+) -> Any:
     """List Due account categories for individual or business onboarding."""
     due = due or get_due_client()
     return await due.get(
@@ -39,7 +41,9 @@ async def list_country_subdivisions(country: str, *, due: DueClient | None = Non
     return await due.get(f"/v1/countries/subdivisions/{validate_country_code(country)}")
 
 
-async def list_channels(*, only_available: bool = False, due_account_id: str | None = None, due: DueClient | None = None) -> Any:
+async def list_channels(
+    *, only_available: bool = False, due_account_id: str | None = None, due: DueClient | None = None
+) -> Any:
     """List all payment channels directly from Due."""
     due = due or get_due_client()
     params = {"onlyAvailable": "true"} if (only_available and due_account_id) else None
@@ -52,7 +56,9 @@ async def list_schemas(*, due: DueClient | None = None) -> Any:
     return await due.get("/v1/schemas")
 
 
-async def list_institutions(user: CurrentUser, country: str, schema: str, *, due: DueClient | None = None) -> Any:
+async def list_institutions(
+    user: CurrentUser, country: str, schema: str, *, due: DueClient | None = None
+) -> Any:
     """List financial institutions for a country and schema using the user's Due account."""
     due = due or get_due_client()
     country_code = validate_country_code(country)

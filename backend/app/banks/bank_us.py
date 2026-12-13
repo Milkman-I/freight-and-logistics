@@ -68,9 +68,15 @@ class BankUSRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("routingNumber", "ABA Routing Number", required=True, placeholder="9-digit routing"),
-            RecipientFieldSpec("accountNumber", "Account Number", required=True, placeholder="Account number"),
-            RecipientFieldSpec("beneficiaryAddress", "Beneficiary Address", required=True, kind="address"),
+            RecipientFieldSpec(
+                "routingNumber", "ABA Routing Number", required=True, placeholder="9-digit routing"
+            ),
+            RecipientFieldSpec(
+                "accountNumber", "Account Number", required=True, placeholder="Account number"
+            ),
+            RecipientFieldSpec(
+                "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:

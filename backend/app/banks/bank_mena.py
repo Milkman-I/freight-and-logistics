@@ -65,7 +65,9 @@ class BankMenaRail(BaseBankRail):
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec("IBAN", "IBAN", required=True, placeholder="AE07 ..."),
-            RecipientFieldSpec("beneficiaryAddress", "Beneficiary Address", required=True, kind="address"),
+            RecipientFieldSpec(
+                "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:

@@ -58,7 +58,9 @@ class BankAURail(BaseBankRail):
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec("bsb", "BSB", required=True, placeholder="6-digit BSB"),
-            RecipientFieldSpec("accountNumber", "Account Number", required=True, placeholder="Account number"),
+            RecipientFieldSpec(
+                "accountNumber", "Account Number", required=True, placeholder="Account number"
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
@@ -67,5 +69,7 @@ class BankAURail(BaseBankRail):
         normalized["schema"] = self.schema
         normalized["accountNumber"] = account
         if details.get("bsb") is not None:
-            normalized["bsb"] = self._require_str(details, "bsb", "BSB").replace("-", "").replace(" ", "")
+            normalized["bsb"] = (
+                self._require_str(details, "bsb", "BSB").replace("-", "").replace(" ", "")
+            )
         return normalized

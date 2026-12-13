@@ -126,9 +126,7 @@ export function BankAccountsSection({
       )}
 
       <div className="mt-6 border-t border-line pt-5">
-        {notice && (
-          <NoticeBanner notice={notice} onDismiss={onDismissNotice} className="mb-4" />
-        )}
+        {notice && <NoticeBanner notice={notice} onDismiss={onDismissNotice} className="mb-4" />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             {opened.length > 0 ? 'Add another account' : 'Available currencies'}

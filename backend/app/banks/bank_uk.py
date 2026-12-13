@@ -58,8 +58,15 @@ class BankUKRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("sortCode", "Sort Code", required=True, placeholder="6-digit sort code"),
-            RecipientFieldSpec("accountNumber", "Account Number", required=True, placeholder="8-digit account number"),
+            RecipientFieldSpec(
+                "sortCode", "Sort Code", required=True, placeholder="6-digit sort code"
+            ),
+            RecipientFieldSpec(
+                "accountNumber",
+                "Account Number",
+                required=True,
+                placeholder="8-digit account number",
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
@@ -68,5 +75,9 @@ class BankUKRail(BaseBankRail):
         normalized["schema"] = self.schema
         normalized["accountNumber"] = account
         if details.get("sortCode") is not None:
-            normalized["sortCode"] = self._require_str(details, "sortCode", "Sort Code").replace("-", "").replace(" ", "")
+            normalized["sortCode"] = (
+                self._require_str(details, "sortCode", "Sort Code")
+                .replace("-", "")
+                .replace(" ", "")
+            )
         return normalized

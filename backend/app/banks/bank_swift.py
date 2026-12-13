@@ -60,10 +60,14 @@ class BankSwiftRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("swiftCode", "SWIFT / BIC Code", required=True, placeholder="BOFAUS3N"),
+            RecipientFieldSpec(
+                "swiftCode", "SWIFT / BIC Code", required=True, placeholder="BOFAUS3N"
+            ),
             RecipientFieldSpec("swiftAccountNumber", "Account Number / IBAN", required=True),
             RecipientFieldSpec("currency", "Currency", required=True, placeholder="USD"),
-            RecipientFieldSpec("beneficiaryAddress", "Beneficiary Address", required=True, kind="address"),
+            RecipientFieldSpec(
+                "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:

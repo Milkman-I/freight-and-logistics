@@ -59,7 +59,12 @@ class BankBrPixRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("pixKey", "PIX Key (CPF / email / phone / EVP)", required=True, placeholder="PIX key"),
+            RecipientFieldSpec(
+                "pixKey",
+                "PIX Key (CPF / email / phone / EVP)",
+                required=True,
+                placeholder="PIX key",
+            ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
