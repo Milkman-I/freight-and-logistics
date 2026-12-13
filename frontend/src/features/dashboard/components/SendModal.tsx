@@ -68,6 +68,7 @@ export function SendModal({
   const [bankChannels, setBankChannels] = useState<AvailableBankChannel[]>([])
   const [showNewRec, setShowNewRec] = useState(false)
   const [cryptoToken, setCryptoToken] = useState('')
+  const [purposeCode, setPurposeCode] = useState('')
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -116,6 +117,11 @@ export function SendModal({
     quoteRails.find((r) => r.schemas?.includes(recSchemaValue)) ??
     null
   const matchedBank = bankChannels.find((c) => c.schema_in === recSchemaValue) ?? null
+  const purposeCodeOptions = matchedWithdrawal?.purposeCodes ?? []
+  const effectivePurposeCode =
+    purposeCode && purposeCodeOptions.includes(purposeCode)
+      ? purposeCode
+      : (purposeCodeOptions[0] ?? '')
 
   const bankRailSet = useMemo(() => {
     const rails = new Set(bankChannels.map((b) => b.rail))
@@ -127,13 +133,14 @@ export function SendModal({
     return rails
   }, [bankChannels, sourceRails, quoteRails])
 
-  const cryptoTokenOptions = useMemo(() => {
-    const targetRail = recSchemaValue === 'evm' ? settlementRail : recSchemaValue
-    const railTokens = quoteRails
-      .filter((r) => (isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail)))
-      .map((r) => r.currency)
-    return Array.from(new Set(railTokens)).map((t) => ({ value: t, label: t }))
-  }, [quoteRails, recSchemaValue, settlementRail, isCryptoRecipient, bankRailSet])
+  const targetRail = recSchemaValue === 'evm' ? settlementRail : recSchemaValue
+  const cryptoTokenOptions = Array.from(
+    new Set(
+      quoteRails
+        .filter((r) => (isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail)))
+        .map((r) => r.currency),
+    ),
+  ).map((t) => ({ value: t, label: t }))
 
   const effectiveCryptoToken =
     cryptoToken && cryptoTokenOptions.some((o) => o.value === cryptoToken)
@@ -235,6 +242,7 @@ export function SendModal({
         recipient_id: recipientId,
         source_wallet_id: isFiatSource || !effectiveSourceValue ? null : effectiveSourceValue,
         memo: memo.trim() || null,
+        purpose_code: effectivePurposeCode || null,
         external_id: extId,
       })
       setResult(res)
@@ -559,6 +567,20 @@ export function SendModal({
                 />
               </div>
             </div>
+
+            {purposeCodeOptions.length > 0 && (
+              <div>
+                <FieldLabel>Purpose code</FieldLabel>
+                <Select
+                  value={effectivePurposeCode}
+                  onChange={setPurposeCode}
+                  options={purposeCodeOptions.map((code) => ({
+                    value: code,
+                    label: code.replace(/_/g, ' '),
+                  }))}
+                />
+              </div>
+            )}
 
             {quoteRes && (
               <div className="rounded-2xl border border-moss/25 bg-spring/60 p-4 text-xs">

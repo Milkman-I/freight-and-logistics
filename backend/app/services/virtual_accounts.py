@@ -8,7 +8,6 @@ from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueAPIError
 from app.db.compliance import list_user_endorsements
 from app.db.virtual_accounts import (
-    deactivate_virtual_account,
     find_active_virtual_account,
     get_user_virtual_account,
     list_user_virtual_accounts,
@@ -241,25 +240,6 @@ async def get_virtual_account(
         )
         row = await upsert_virtual_account(user.id, virtual_account)
     return row
-
-
-async def delete_virtual_account(
-    user: CurrentUser, virtual_account_id: str, *, due: DueClient | None = None
-) -> dict[str, Any]:
-    """Deactivate a virtual account on Due and mark it deactivated locally."""
-    due = due or get_due_client()
-    _, due_account_id = await require_due_account(user)
-    row = await get_user_virtual_account(user.id, virtual_account_id)
-    if not row:
-        raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
-    if not row.get("due_va_key"):
-        raise DueAPIError(409, "missing_va_key", "Virtual account cannot be deactivated.")
-
-    await due.delete(f"/v1/virtual_accounts/{row['due_va_key']}", account_id=due_account_id)
-    updated = await deactivate_virtual_account(user.id, virtual_account_id)
-    if not updated:
-        raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
-    return updated[0]
 
 
 async def get_micro_deposits(

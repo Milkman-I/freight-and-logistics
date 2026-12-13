@@ -41,10 +41,3 @@ async def find_active_virtual_account(filters: dict[str, Any]) -> dict[str, Any]
 async def save_virtual_account(row: dict[str, Any]) -> dict[str, Any]:
     """Upsert a virtual account on due_va_key."""
     return await get_supabase_client().upsert_one("virtual_accounts", row, on_conflict="due_va_key")
-
-
-async def deactivate_virtual_account(user_id: str, va_id: str) -> list[dict[str, Any]]:
-    """Mark a user's virtual account as deactivated."""
-    return await get_supabase_client().update(
-        "virtual_accounts", {"status": "deactivated"}, {"id": va_id, "user_id": user_id}
-    )

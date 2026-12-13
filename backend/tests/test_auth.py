@@ -205,7 +205,7 @@ def test_cross_user_idor_protection_across_resources(env) -> None:
     with TestClient(app) as client:
         assert client.get("/api/wallets/w_u1/balance").status_code == 404
         assert client.get("/api/virtual-accounts/va_u1").status_code == 404
-        assert client.delete("/api/virtual-accounts/va_u1").status_code == 404
+        assert client.delete("/api/virtual-accounts/va_u1").status_code == 405
         assert client.get("/api/virtual-accounts/va_u1/micro-deposits").status_code == 404
         assert client.get("/api/recipients/rcp_u1").status_code == 404
         assert client.delete("/api/recipients/rcp_u1").status_code == 404

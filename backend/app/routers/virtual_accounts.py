@@ -35,14 +35,6 @@ async def get_virtual_account(
     return await svc.get_virtual_account(user, account_id, refresh=refresh)
 
 
-@router.delete("/{account_id}")
-async def delete_virtual_account(
-    account_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> dict[str, Any]:
-    """Deactivate a virtual account."""
-    return await svc.delete_virtual_account(user, account_id)
-
-
 @router.get("/{account_id}/micro-deposits")
 async def list_micro_deposits(
     account_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]

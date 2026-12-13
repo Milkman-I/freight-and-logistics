@@ -448,6 +448,7 @@ export async function createTransfer(payload: {
   recipient_id: string
   source_wallet_id?: string | null
   memo?: string | null
+  purpose_code?: string | null
   external_id: string
 }): Promise<CreateTransferResponse> {
   return apiRequest<CreateTransferResponse>('/api/transfers', {
@@ -558,6 +559,9 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
     const schemas = Array.isArray(rs.schemas)
       ? rs.schemas.map((s) => String(s)).filter(Boolean)
       : []
+    const purposeCodes = Array.isArray(ch.purposeCodes)
+      ? ch.purposeCodes.map((p) => String(p)).filter(Boolean)
+      : []
     const speedRank =
       typeof ch.speedRank === 'number' && Number.isFinite(ch.speedRank) ? ch.speedRank : 9
     const railDisplayName =
@@ -574,6 +578,7 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
       speed,
       speedRank,
       schemas,
+      purposeCodes,
     }
 
     const targetMap = type === 'withdrawal' ? dstMap : srcMap
@@ -615,6 +620,7 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
         currency: cur.currency,
         label: `${cur.currency} · ${c.railDisplayName}`,
         schemas: c.schemas,
+        purposeCodes: c.purposeCodes,
       })),
     )
   return { sources: flatten(sources), destinations: flatten(destinations) }

@@ -11,19 +11,26 @@
   · signed-out + /app        → /login
 */
 
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { PageLoader } from '../components/PageLoader'
 import { clearUserCache } from '../services/cache'
 import { setCachedRailProfile } from '../services/profiles'
 import { supabase } from '../services/supabase'
-import { Landing } from '../features/landing/page'
-import { AuthPage } from '../features/auth/page'
-import { Dashboard } from '../features/dashboard/page'
-import { ActivityPage } from '../features/activity/page'
-import { LegalPage } from '../features/legal/page'
-import { KycPage } from '../features/kyc/page'
+
+const Landing = lazy(() => import('../features/landing/page').then((m) => ({ default: m.Landing })))
+const AuthPage = lazy(() => import('../features/auth/page').then((m) => ({ default: m.AuthPage })))
+const Dashboard = lazy(() =>
+  import('../features/dashboard/page').then((m) => ({ default: m.Dashboard })),
+)
+const ActivityPage = lazy(() =>
+  import('../features/activity/page').then((m) => ({ default: m.ActivityPage })),
+)
+const LegalPage = lazy(() =>
+  import('../features/legal/page').then((m) => ({ default: m.LegalPage })),
+)
+const KycPage = lazy(() => import('../features/kyc/page').then((m) => ({ default: m.KycPage })))
 
 function RequireSession({
   session,
@@ -114,72 +121,74 @@ function AppRoutes() {
   return (
     <>
       <PageLoader visible={transitioning} routeKey={location.pathname} />
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <PublicOnly session={session}>
-              <Landing session={session} />
-            </PublicOnly>
-          }
-        />
-        <Route
-          path="/login"
-          element={
-            <PublicOnly session={session}>
-              <AuthPage key="signin" mode="signin" />
-            </PublicOnly>
-          }
-        />
-        <Route
-          path="/signup"
-          element={
-            <PublicOnly session={session}>
-              <AuthPage key="signup" mode="signup" />
-            </PublicOnly>
-          }
-        />
-        <Route
-          path="/forgot-password"
-          element={
-            <PublicOnly session={session}>
-              <AuthPage key="forgot" mode="forgot" />
-            </PublicOnly>
-          }
-        />
-        <Route
-          path="/reset-password"
-          element={<AuthPage key="reset" mode="reset" session={session} />}
-        />
-        <Route
-          path="/app"
-          element={
-            <RequireSession session={session}>
-              <Dashboard key={session?.user.id} session={session!} />
-            </RequireSession>
-          }
-        />
-        <Route
-          path="/activity"
-          element={
-            <RequireSession session={session}>
-              <ActivityPage key={session?.user.id} session={session!} />
-            </RequireSession>
-          }
-        />
-        <Route
-          path="/kyc"
-          element={
-            <RequireSession session={session}>
-              <KycPage key={session?.user.id} session={session!} />
-            </RequireSession>
-          }
-        />
-        <Route path="/kyc/done" element={<Navigate to="/kyc" replace />} />
-        <Route path="/terms" element={<LegalPage kind="terms" />} />
-        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<PageLoader visible />}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PublicOnly session={session}>
+                <Landing session={session} />
+              </PublicOnly>
+            }
+          />
+          <Route
+            path="/login"
+            element={
+              <PublicOnly session={session}>
+                <AuthPage key="signin" mode="signin" />
+              </PublicOnly>
+            }
+          />
+          <Route
+            path="/signup"
+            element={
+              <PublicOnly session={session}>
+                <AuthPage key="signup" mode="signup" />
+              </PublicOnly>
+            }
+          />
+          <Route
+            path="/forgot-password"
+            element={
+              <PublicOnly session={session}>
+                <AuthPage key="forgot" mode="forgot" />
+              </PublicOnly>
+            }
+          />
+          <Route
+            path="/reset-password"
+            element={<AuthPage key="reset" mode="reset" session={session} />}
+          />
+          <Route
+            path="/app"
+            element={
+              <RequireSession session={session}>
+                <Dashboard key={session?.user.id} session={session!} />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/activity"
+            element={
+              <RequireSession session={session}>
+                <ActivityPage key={session?.user.id} session={session!} />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/kyc"
+            element={
+              <RequireSession session={session}>
+                <KycPage key={session?.user.id} session={session!} />
+              </RequireSession>
+            }
+          />
+          <Route path="/kyc/done" element={<Navigate to="/kyc" replace />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </>
   )
 }

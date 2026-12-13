@@ -143,14 +143,6 @@ def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
             "items": []
         }
 
-        # Deleting a pending VA should NOT trigger an extra Due GET
-        respx.delete(
-            "https://api.sandbox.due.network/v1/virtual_accounts/wlt_v1/bank_us/USD/base-sepolia/USDC/ref_usd"
-        ).mock(return_value=httpx.Response(204))
-        del_usd = client.delete(f"/api/virtual-accounts/{usd_va.json()['id']}")
-        assert del_usd.status_code == 200
-        assert del_usd.json()["status"] == "deactivated"
-
         # Named EUR VA
         eur_va = client.post(
             "/api/virtual-accounts",
@@ -212,12 +204,6 @@ def test_virtual_accounts_endorsements_named_async_sync_and_delete(env) -> None:
         synced = client.get("/api/virtual-accounts?sync=true").json()["accounts"]
         pooled = next(a for a in synced if a.get("due_va_id") == "va_pooled")
         assert pooled["is_named"] is False
-
-        # Missing due_va_key on delete -> 409
-        env.store["virtual_accounts"].append(
-            {"id": "va_nokey", "user_id": "user-1", "due_va_key": "", "status": "pending"}
-        )
-        assert client.delete("/api/virtual-accounts/va_nokey").status_code == 409
 
         # 409 recovery on create_virtual_account
         respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
