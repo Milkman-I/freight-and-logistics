@@ -1,5 +1,6 @@
 from typing import Any
 
+from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client, require_field
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
 from app.core.errors import DueAPIError
@@ -48,13 +49,17 @@ async def create_recipient(user: CurrentUser, payload: CreateRecipientRequest, *
     """Register a new payout recipient on Due and persist it locally."""
     due = due or get_due_client()
     _, due_account_id = await require_verified_user(user)
+    details = payload.details
+    schema = str(details.get("schema") or "") if isinstance(details, dict) else ""
+    if schema.startswith("bank_"):
+        details = get_bank_rail(schema).validate_and_normalize_recipient(details)
     recipient = await due.post(
         "/v1/recipients",
         account_id=due_account_id,
         json_body={
             "name": payload.name.strip(),
             "isExternal": payload.is_external,
-            "details": payload.details,
+            "details": details,
         },
     )
     return await upsert_recipient(user.id, recipient)

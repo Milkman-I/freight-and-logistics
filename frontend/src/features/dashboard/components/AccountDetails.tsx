@@ -5,6 +5,7 @@
 
 import { useCopy } from '../../../hooks/useCopy'
 import { CurrencyIcon, PillButton, SectionCard, StatusPill } from '../../../components/ui'
+import { getBankRail } from '../../../banks'
 import type { VirtualAccountRow } from '../../../types/money'
 import type { KycStatus } from '../../../types/user'
 import { accountName, accountRails, bankRailInfo } from '../../../utils/accounts'
@@ -89,17 +90,10 @@ export function AccountDetails({
             const mask = (v: string) => (showDetails ? v : `•••• ${v.slice(-4)}`)
             const rails = accountRails(acc)
             const details = acc.details ?? {}
-            const strDetail = (k: string) =>
-              typeof details[k] === 'string' && details[k] ? (details[k] as string) : null
-            const sortCode = strDetail('sortCode')
-            const bsb = strDetail('bsb')
-            const clabe = strDetail('clabe') || strDetail('CLABE')
-            const pixKey = strDetail('pixKey') || strDetail('key')
-            const bic = strDetail('bic') || strDetail('swiftCode') || strDetail('BIC')
-            const routingAch = strDetail('routingNumberACH')
-            const routingWire = strDetail('routingNumberWire')
-            const routingRtp = strDetail('routingNumberRTP')
-            const bankAddress = strDetail('bankAddress')
+            const bankAddress =
+              typeof details.bankAddress === 'string' && details.bankAddress
+                ? details.bankAddress
+                : null
             const rawBenAddr =
               details.beneficiaryAddress && typeof details.beneficiaryAddress === 'object'
                 ? (details.beneficiaryAddress as Record<string, unknown>)
@@ -116,8 +110,9 @@ export function AccountDetails({
                   .filter((p) => typeof p === 'string' && p.trim())
                   .join(', ')
               : null
-            const hasDedicatedUsRoutings = Boolean(routingAch || routingWire || routingRtp)
+            const bankRail = getBankRail(acc.schema_in)
             const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
+            const depositFields = bankRail.extractDepositFields(acc)
             return (
               <div key={acc.id} className="rounded-2xl border border-line bg-fog/50 p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -144,75 +139,16 @@ export function AccountDetails({
                   </div>
                 </div>
 
-                {(acc.routing_number || acc.account_number || hasDedicatedUsRoutings) && (
+                {depositFields.length > 0 && (
                   <div className="mt-3 grid grid-cols-1 gap-2">
-                    {!hasDedicatedUsRoutings && acc.routing_number && (
+                    {depositFields.map((field) => (
                       <CopyField
-                        label="Routing"
-                        rawValue={acc.routing_number}
-                        displayValue={mask(acc.routing_number)}
+                        key={field.key}
+                        label={field.label}
+                        rawValue={field.value}
+                        displayValue={field.mask ? mask(field.value) : field.value}
                       />
-                    )}
-                    {routingAch && (
-                      <CopyField
-                        label="ACH Routing"
-                        rawValue={routingAch}
-                        displayValue={mask(routingAch)}
-                      />
-                    )}
-                    {routingWire && (
-                      <CopyField
-                        label={
-                          routingRtp && routingRtp === routingWire
-                            ? 'Wire / RTP Routing'
-                            : 'Wire Routing'
-                        }
-                        rawValue={routingWire}
-                        displayValue={mask(routingWire)}
-                      />
-                    )}
-                    {routingRtp && routingRtp !== routingWire && (
-                      <CopyField
-                        label="RTP Routing"
-                        rawValue={routingRtp}
-                        displayValue={mask(routingRtp)}
-                      />
-                    )}
-                    {acc.account_number && (
-                      <CopyField
-                        label="Account"
-                        rawValue={acc.account_number}
-                        displayValue={mask(acc.account_number)}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {acc.iban && (
-                  <div className="mt-3">
-                    <CopyField label="IBAN" rawValue={acc.iban} displayValue={mask(acc.iban)} />
-                  </div>
-                )}
-
-                {(sortCode || bsb || clabe || pixKey || bic) && (
-                  <div className="mt-3 grid grid-cols-1 gap-2">
-                    {sortCode && (
-                      <CopyField
-                        label="Sort Code"
-                        rawValue={sortCode}
-                        displayValue={mask(sortCode)}
-                      />
-                    )}
-                    {bsb && <CopyField label="BSB" rawValue={bsb} displayValue={mask(bsb)} />}
-                    {clabe && (
-                      <CopyField label="CLABE" rawValue={clabe} displayValue={mask(clabe)} />
-                    )}
-                    {pixKey && (
-                      <CopyField label="PIX Key" rawValue={pixKey} displayValue={mask(pixKey)} />
-                    )}
-                    {bic && (
-                      <CopyField label="BIC / SWIFT" rawValue={bic} displayValue={mask(bic)} />
-                    )}
+                    ))}
                   </div>
                 )}
 

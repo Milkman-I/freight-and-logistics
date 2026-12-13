@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Any
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
@@ -28,9 +27,8 @@ _SUBMISSION_STATUS_ORDER = {"open": 1, "processing": 2, "completed": 3}
 
 
 async def _sync_compliance_state(user: CurrentUser, due_account_id: str, due: DueClient) -> list[EndorsementSummary]:
-    synced_at = datetime.now(UTC).isoformat()
     for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
-        await upsert_rfi(user.id, rfi, last_event_at=synced_at)
+        await upsert_rfi(user.id, rfi)
 
     for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
         await upsert_submission(user.id, submission)
@@ -68,7 +66,7 @@ async def upsert_submission(user_id: str, submission: dict[str, Any], *, due_rfi
     await save_submission(row)
 
 
-async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | None = None) -> None:
+async def upsert_rfi(user_id: str, rfi: dict[str, Any]) -> None:
     """Upsert an information request and any nested submission."""
     rfi_id = rfi.get("id")
     if not rfi_id:
@@ -95,8 +93,6 @@ async def upsert_rfi(user_id: str, rfi: dict[str, Any], *, last_event_at: str | 
         "attempt_count": attempt_count,
         "status": rfi.get("status") or "requested",
     }
-    if last_event_at is not None:
-        row["last_event_at"] = last_event_at
     await save_rfi(row)
 
 
@@ -185,7 +181,6 @@ async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) 
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
     raw = await due.get("/v1/kyc/endorsements", account_id=due_account_id)
-    synced_at = datetime.now(UTC).isoformat()
     results: list[EndorsementSummary] = []
     for item in extract_items(raw):
         code = str(item.get("code") or "")
@@ -197,7 +192,6 @@ async def list_endorsements(user: CurrentUser, *, due: DueClient | None = None) 
                 "user_id": user.id,
                 "code": code,
                 "status": endorsement_status,
-                "last_event_at": synced_at,
             }
         )
         results.append(EndorsementSummary(code=code, status=endorsement_status))

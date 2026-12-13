@@ -287,7 +287,7 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
         assert r_daily.status_code == 429
         assert r_daily.json()["detail"]["code"] == "daily_transfer_limit_exceeded"
 
-        # list_transfers(sync=True) resolves inbound external_sweep + stamps last_event_at
+        # list_transfers(sync=True) resolves inbound external_sweep
         env.store["virtual_accounts"].append(
             {
                 "id": "va_ext_sync",
@@ -325,7 +325,6 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
         assert in_row["direction"] == "in"
         assert in_row["wallet_id"] == "w_ext"
         assert in_row["category"] == "external_sweep"
-        assert in_row["last_event_at"] is not None
 
 
 @respx.mock

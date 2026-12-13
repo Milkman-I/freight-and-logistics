@@ -1,18 +1,11 @@
 from typing import Any
 
+from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client
 from app.core.auth import CurrentUser, require_due_account
 from app.core.errors import DueAPIError
 from app.db.virtual_accounts import get_user_virtual_account
 from app.schemas.sandbox import SandboxPayinRequest, SandboxRejectRequest
-
-_SCHEMA_TO_DEFAULT_RAIL: dict[str, str] = {
-    "bank_sepa": "sepa",
-    "bank_us": "ach",
-    "bank_uk": "fp",
-    "bank_mexico": "spei",
-    "bank_brazil": "brl_pix",
-}
 
 
 async def approve_kyc(user: CurrentUser, *, due: DueClient | None = None) -> dict[str, Any]:
@@ -66,7 +59,7 @@ async def simulate_payin(user: CurrentUser, payload: SandboxPayinRequest, *, due
         recipient = row["details"]
         currency = str(row.get("currency_in") or currency).upper()
         if "rail" not in payload.model_fields_set:
-            rail = _SCHEMA_TO_DEFAULT_RAIL.get(str(row.get("schema_in") or ""), rail)
+            rail = get_bank_rail(str(row.get("schema_in") or "")).default_sandbox_rail or rail
 
     body: dict[str, Any] = {"currency": currency, "rail": rail, "amount": payload.amount}
     if payload.reference:

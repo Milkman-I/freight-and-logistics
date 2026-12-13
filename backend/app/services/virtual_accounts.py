@@ -1,5 +1,6 @@
 from typing import Any
 
+from app.banks import get_bank_rail
 from app.clients.due import DueClient, extract_items, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
@@ -80,40 +81,6 @@ async def _check_endorsements_approved(user: CurrentUser, required_codes: set[st
         )
 
 
-def _build_va_payload(
-    user_id: str,
-    due_wallet_id: str,
-    payload: CreateVirtualAccountRequest,
-    *,
-    rail_out: str,
-    currency_in: str,
-    currency_out: str,
-    settings: Settings,
-    fee_bps: int | None = None,
-    fee_amount: float | None = None,
-) -> dict[str, Any]:
-    reference = payload.reference or f"fl-{user_id[:8]}-{due_wallet_id[-6:]}-{payload.schema_in}-{currency_in.lower()}-{rail_out}"
-    eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
-    eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
-    body: dict[str, Any] = {
-        "destination": due_wallet_id,
-        "schemaIn": payload.schema_in,
-        "currencyIn": currency_in,
-        "railOut": rail_out,
-        "currencyOut": currency_out,
-        "reference": reference,
-    }
-    if eff_bps != 0:
-        body["applicationFeeBps"] = eff_bps
-    if eff_amt != 0:
-        body["applicationFeeAmount"] = str(eff_amt)
-    if payload.destination_purpose_code:
-        body["destinationPurposeCode"] = payload.destination_purpose_code
-    if payload.destination_memo:
-        body["destinationMemo"] = payload.destination_memo
-    return body
-
-
 async def upsert_virtual_account(user_id: str, virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None) -> dict[str, Any]:
     """Upsert a Due virtual account into Supabase."""
     row = {"user_id": user_id, **_extract_va_fields(virtual_account, wallet_row=wallet_row)}
@@ -152,6 +119,7 @@ async def create_virtual_account(user: CurrentUser, payload: CreateVirtualAccoun
     rail_out = payload.rail_out or settings.default_settlement_rail
     currency_in = payload.currency_in.upper()
     currency_out = payload.currency_out.upper()
+    bank_rail = get_bank_rail(payload.schema_in)
 
     existing_va = await find_active_virtual_account(
         {
@@ -166,6 +134,15 @@ async def create_virtual_account(user: CurrentUser, payload: CreateVirtualAccoun
     if existing_va:
         return existing_va
 
+    eligibility = bank_rail.check_eligibility(profile)
+    if not eligibility.eligible:
+        raise DueAPIError(
+            403,
+            "rail_ineligible",
+            eligibility.reason or "Your account is not eligible for this bank rail.",
+            fields={"requirements": list(eligibility.requirements)},
+        )
+
     required_codes = await _check_channel_available(
         due_account_id,
         payload.schema_in,
@@ -176,7 +153,7 @@ async def create_virtual_account(user: CurrentUser, payload: CreateVirtualAccoun
     await _check_endorsements_approved(user, required_codes, due)
 
     fee_bps, fee_amount = await get_user_fee(user.id, settings)
-    body = _build_va_payload(
+    body = bank_rail.build_va_payload(
         user.id,
         due_wallet_id,
         payload,

@@ -1,24 +1,7 @@
 import base64
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-
-def verify_due_webhook_signature(raw_body: bytes, signature_hex: str, public_key_pem: str) -> bool:
-    """Verify Due's Ed25519 X-Webhook-Signature header over exact raw request bytes."""
-    if not signature_hex or not public_key_pem.strip():
-        return False
-    try:
-        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
-        if not isinstance(key, Ed25519PublicKey):
-            return False
-        signature = bytes.fromhex(signature_hex.strip())
-        key.verify(signature, raw_body)
-        return True
-    except (ValueError, TypeError, InvalidSignature):
-        return False
 
 
 def generate_ec_p256_keypair() -> tuple[ec.EllipticCurvePrivateKey, str, str]:

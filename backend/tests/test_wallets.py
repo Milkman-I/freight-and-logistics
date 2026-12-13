@@ -1,3 +1,5 @@
+import contextlib
+
 import httpx
 import respx
 from fastapi.testclient import TestClient
@@ -150,7 +152,7 @@ async def test_vault_23505_race_and_primary_rollback(env) -> None:
     respx.post("https://api.sandbox.due.network/v1/wallets").mock(
         return_value=httpx.Response(200, json={"id": "wlt_fail"})
     )
-    try:
+    with contextlib.suppress(RuntimeError):
         await link_external_wallet(
             user,
             LinkExternalWalletRequest(
@@ -159,6 +161,4 @@ async def test_vault_23505_race_and_primary_rollback(env) -> None:
                 set_primary=True,
             ),
         )
-    except RuntimeError:
-        pass
     assert env.store["wallets"][0]["is_primary"] is True

@@ -40,21 +40,15 @@ class Settings(BaseSettings):
 
     due_vault_credential_id: str = ""
     due_vault_private_key_pem: str = ""
-    due_webhook_public_key_pem: str = ""
-    due_webhook_public_url: str = ""
 
     # Optional separate dev (sandbox) and live (production) credentials
     due_dev_api_key: str = ""
     due_dev_vault_credential_id: str = ""
     due_dev_vault_private_key_pem: str = ""
-    due_dev_webhook_public_key_pem: str = ""
-    due_dev_webhook_public_url: str = ""
 
     due_live_api_key: str = ""
     due_live_vault_credential_id: str = ""
     due_live_vault_private_key_pem: str = ""
-    due_live_webhook_public_key_pem: str = ""
-    due_live_webhook_public_url: str = ""
 
     default_settlement_rail: str = ""
     default_app_fee_bps: int = 250
@@ -96,8 +90,6 @@ class Settings(BaseSettings):
             "due_api_key",
             "due_vault_credential_id",
             "due_vault_private_key_pem",
-            "due_webhook_public_key_pem",
-            "due_webhook_public_url",
         ):
             if getattr(self, field).strip():
                 continue
@@ -106,9 +98,6 @@ class Settings(BaseSettings):
                 setattr(self, field, scoped)
 
         self.due_vault_private_key_pem = self.due_vault_private_key_pem.replace("\\n", "\n").strip()
-        self.due_webhook_public_key_pem = self.due_webhook_public_key_pem.replace(
-            "\\n", "\n"
-        ).strip()
 
         if live:
             self.enable_sandbox_tools = False

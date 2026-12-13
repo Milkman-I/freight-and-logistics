@@ -45,6 +45,18 @@ async def list_schemas() -> Any:
     return await svc.list_schemas()
 
 
+@router.get("/api/meta/banks")
+async def list_banks() -> list[dict[str, Any]]:
+    """List all 11 supported bank rail definitions."""
+    return svc.list_banks()
+
+
+@router.get("/api/meta/banks/{schema}")
+async def get_bank(schema: str) -> dict[str, Any]:
+    """Get a single bank rail definition by schema or alias."""
+    return svc.get_bank(schema)
+
+
 @router.get("/api/meta/institutions/{country}/{schema}")
 async def list_institutions(country: str, schema: str, user: Annotated[CurrentUser, Depends(get_current_user)]) -> Any:
     """List financial institutions for a country and schema."""

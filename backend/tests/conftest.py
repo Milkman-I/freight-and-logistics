@@ -7,8 +7,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthApiError
 
@@ -195,18 +193,9 @@ class FakeSupabase:
         return FakeQuery(self._store, name, on_execute=self.on_execute)
 
 
-def make_test_settings(**overrides: Any) -> tuple[Settings, Ed25519PrivateKey]:
-    """Create isolated Settings plus an Ed25519 webhook signing key."""
+def make_test_settings(**overrides: Any) -> Settings:
+    """Create isolated Settings for backend tests."""
     _, priv_pem, _ = generate_ec_p256_keypair()
-    wh_priv = Ed25519PrivateKey.generate()
-    wh_pub_pem = (
-        wh_priv.public_key()
-        .public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        .decode("utf-8")
-    )
     defaults: dict[str, Any] = {
         "_env_file": None,
         "app_env": "test",
@@ -218,20 +207,13 @@ def make_test_settings(**overrides: Any) -> tuple[Settings, Ed25519PrivateKey]:
         "due_api_key": "dk_test_123",
         "due_vault_credential_id": "passkey_test_1",
         "due_vault_private_key_pem": priv_pem,
-        "due_webhook_public_key_pem": wh_pub_pem,
         "default_settlement_rail": "base-sepolia",
         "max_transfer_usd": 1000.0,
         "daily_transfer_limit_usd": 1500.0,
         "enable_sandbox_tools": True,
     }
     defaults.update(overrides)
-    return Settings(**defaults), wh_priv
-
-
-def sign_webhook(wh_priv: Ed25519PrivateKey, event: dict[str, Any]) -> tuple[bytes, str]:
-    """Serialize event JSON and sign with Ed25519 private key."""
-    raw = json.dumps(event).encode("utf-8")
-    return raw, wh_priv.sign(raw).hex()
+    return Settings(**defaults)
 
 
 def make_quote_jwt(amount: str, currency: str = "USDC", rail: str = "base-sepolia") -> str:
@@ -252,7 +234,6 @@ class TestEnv:
     fake_db: FakeSupabase
     sb_client: SupabaseClient
     due_client: DueClient
-    wh_priv: Ed25519PrivateKey
     settings: Settings
     _monkeypatch: Any = field(repr=False)
 
@@ -304,7 +285,7 @@ class TestEnv:
 @pytest.fixture()
 def env(monkeypatch: pytest.MonkeyPatch):
     """Provide isolated in-memory Supabase and DueClient mocks across all app modules."""
-    test_settings, wh_priv = make_test_settings()
+    test_settings = make_test_settings()
     store: dict[str, list[dict[str, Any]]] = {
         "profiles": [
             {
@@ -324,7 +305,6 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "virtual_accounts": [],
         "recipients": [],
         "transfers": [],
-        "webhook_events": [],
     }
     fake_db = FakeSupabase(store)
     sb_client = SupabaseClient(test_settings, client=fake_db)  # type: ignore[arg-type]
@@ -342,7 +322,6 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.db.transfers",
         "app.db.virtual_accounts",
         "app.db.wallets",
-        "app.db.webhooks",
         "app.routers.meta",
         "app.routers.sandbox",
         "app.services.meta",
@@ -355,7 +334,6 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "app.services.virtual_accounts",
         "app.services.recipients",
         "app.services.transfers",
-        "app.services.webhooks",
     ):
         module = __import__(mod, fromlist=["*"])
         if hasattr(module, "get_settings"):
@@ -371,7 +349,6 @@ def env(monkeypatch: pytest.MonkeyPatch):
         fake_db=fake_db,
         sb_client=sb_client,
         due_client=due_client,
-        wh_priv=wh_priv,
         settings=test_settings,
         _monkeypatch=monkeypatch,
     )

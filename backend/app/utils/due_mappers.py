@@ -1,6 +1,7 @@
 from typing import Any
 from urllib.parse import quote
 
+from app.banks import get_bank_rail
 from app.config import Settings
 
 DUE_KYC_STATUS_MAP: dict[str, str] = {
@@ -73,6 +74,7 @@ def extract_va_fields(virtual_account: dict[str, Any], *, wallet_row: dict[str, 
         status = "active"
 
     is_named = bool(beneficiary and beneficiary != "Due Network S.L.")
+    bank_fields = get_bank_rail(schema_in).extract_va_details(virtual_account)
 
     row: dict[str, Any] = {
         "due_va_id": virtual_account.get("id"),
@@ -82,15 +84,10 @@ def extract_va_fields(virtual_account: dict[str, Any], *, wallet_row: dict[str, 
         "rail_out": virtual_account.get("railOut"),
         "currency_out": virtual_account.get("currencyOut"),
         "reference": virtual_account.get("reference"),
-        "routing_number": (
-            details.get("routingNumber")
-            or details.get("routingNumberACH")
-            or details.get("routingNumberWire")
-            or details.get("routingNumberRTP")
-        ),
-        "account_number": details.get("accountNumber"),
-        "iban": details.get("IBAN") or details.get("iban"),
-        "bank_name": details.get("bankName"),
+        "routing_number": bank_fields.get("routing_number"),
+        "account_number": bank_fields.get("account_number"),
+        "iban": bank_fields.get("iban"),
+        "bank_name": bank_fields.get("bank_name"),
         "beneficiary_name": beneficiary,
         "details": raw_details,
         "is_named": is_named,

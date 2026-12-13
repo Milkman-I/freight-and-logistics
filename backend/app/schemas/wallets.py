@@ -36,17 +36,3 @@ class LinkExternalWalletRequest(BaseModel):
             raise ValueError("Invalid Starknet address.")
         self.address = addr.lower()
         return self
-
-
-class WalletResponse(BaseModel):
-    """Serialized wallet record."""
-
-    id: str
-    user_id: str
-    kind: Literal["due_vault", "external"]
-    due_wallet_id: str | None = None
-    due_vault_key_id: str | None = None
-    address: str
-    network_family: str
-    is_primary: bool = False
-    created_at: str | None = None

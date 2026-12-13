@@ -6,7 +6,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import make_quote_jwt, sign_webhook
+from tests.conftest import make_quote_jwt
 
 BANK_RAILS: list[dict[str, Any]] = [
     {
@@ -170,6 +170,35 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     respx.post(url__regex=r"https://api\.sandbox\.due\.network/v1/kyc/endorsements/.*").mock(
         side_effect=handle_endorsement
     )
+    respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/accounts/[^/]+$").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json={
+                "id": req.url.path.rsplit("/", 1)[-1],
+                "status": "active",
+                "kyc": {"status": "passed"},
+                "tos": {"status": "accepted", "acceptedAt": "2026-12-06T10:00:00Z"},
+            },
+        )
+    )
+    respx.get("https://api.sandbox.due.network/v1/information_requests").mock(
+        return_value=httpx.Response(200, json={"items": []})
+    )
+    respx.get("https://api.sandbox.due.network/v1/kyc/submissions").mock(
+        return_value=httpx.Response(200, json={"items": []})
+    )
+    approved_endorsements: dict[str, set[str]] = {}
+    respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json={
+                "items": [
+                    {"code": c, "status": "approved"}
+                    for c in sorted(approved_endorsements.get(req.headers.get("Due-Account-Id", ""), set()))
+                ]
+            },
+        )
+    )
 
     # Vaults & Wallets
     def handle_create_vault(_request: httpx.Request) -> httpx.Response:
@@ -235,6 +264,19 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         side_effect=lambda req: httpx.Response(
             200,
             json={"items": vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])},
+        )
+    )
+    respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/virtual_accounts/.+").mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json=next(
+                (
+                    va
+                    for va in vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])
+                    if req.url.path.endswith(va["key"])
+                ),
+                {},
+            ),
         )
     )
     respx.post("https://api.sandbox.due.network/dev/payin").mock(
@@ -352,32 +394,15 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         assert onb_b.status_code == 200 and onb_b.json()["due_account_id"] == "acct_ind_b"
         assert client.post("/api/dev/kyc/approve").status_code == 200
 
-        # 2. Deliver signed KYC + ToS webhooks for both accounts
-        for idx, due_acct in enumerate(("acct_biz_a", "acct_ind_b"), start=1):
-            for etype, data in [
-                ("bp.kyc.status_changed", {"id": due_acct, "kyc": {"status": "passed"}}),
-                (
-                    "bp.tos_accepted",
-                    {
-                        "id": due_acct,
-                        "tos": {"status": "accepted", "acceptedAt": "2026-12-06T10:00:00Z"},
-                    },
-                ),
-            ]:
-                raw, sig = sign_webhook(
-                    env.wh_priv,
-                    {"id": f"whe_{etype}_{idx}", "type": etype, "data": data},
-                )
-                assert (
-                    client.post(
-                        "/api/webhooks/due",
-                        content=raw,
-                        headers={"X-Webhook-Signature": sig},
-                    ).status_code
-                    == 200
-                )
+        # 2. Sync KYC + ToS status for both accounts via polling (?sync=true)
+        for uid, email in (("user-a", "alpha@freight.io"), ("user-b", "beta@logistics.io")):
+            env.set_user(uid, email)
+            status_res = client.get("/api/onboarding/status?sync=true")
+            assert status_res.status_code == 200
+            assert status_res.json()["kyc_status"] == "approved"
+            assert status_res.json()["tos_status"] == "accepted"
 
-        # 3. Request & approve all required endorsements for both accounts
+        # 3. Request & sync all required endorsements for both accounts
         endorsement_codes = sorted({r["endorsement"] for r in BANK_RAILS if r["endorsement"]})
         for uid, email, due_acct in (
             ("user-a", "alpha@freight.io", "acct_biz_a"),
@@ -386,28 +411,10 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             env.set_user(uid, email)
             for code in endorsement_codes:
                 assert client.post(f"/api/compliance/endorsements/{code}").status_code == 200
-                raw, sig = sign_webhook(
-                    env.wh_priv,
-                    {
-                        "id": f"whe_end_{due_acct}_{code}",
-                        "type": "endorsement.status_changed",
-                        "data": {
-                            "endorsement": {
-                                "ownerId": due_acct,
-                                "code": code,
-                                "status": "approved",
-                            }
-                        },
-                    },
-                )
-                assert (
-                    client.post(
-                        "/api/webhooks/due",
-                        content=raw,
-                        headers={"X-Webhook-Signature": sig},
-                    ).status_code
-                    == 200
-                )
+                approved_endorsements.setdefault(due_acct, set()).add(code)
+            tasks_res = client.get("/api/compliance/tasks?sync=true")
+            assert tasks_res.status_code == 200
+            assert all(e["status"] == "approved" for e in tasks_res.json()["endorsements"])
 
         # 4. Provision MPC Vault + External wallet for both accounts
         wallets: dict[str, dict[str, str]] = {}
@@ -453,32 +460,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
                     for va_item in vas_by_account.get(due_acct, []):
                         if va_item["id"] == va_row["due_va_id"]:
                             va_item["details"] = va_details
-                    raw, sig = sign_webhook(
-                        env.wh_priv,
-                        {
-                            "id": f"whe_va_{due_acct}_{rail_cfg['schema_in']}",
-                            "type": "virtual_account.updated",
-                            "data": {
-                                "id": va_row["due_va_id"],
-                                "key": va_row["due_va_key"],
-                                "ownerId": due_acct,
-                                "schemaIn": rail_cfg["schema_in"],
-                                "currencyIn": rail_cfg["currency_in"],
-                                "railOut": "base-sepolia",
-                                "currencyOut": rail_cfg["currency_out"],
-                                "details": va_details,
-                            },
-                        },
-                    )
-                    assert (
-                        client.post(
-                            "/api/webhooks/due",
-                            content=raw,
-                            headers={"X-Webhook-Signature": sig},
-                        ).status_code
-                        == 200
-                    )
-                    va_row = client.get(f"/api/virtual-accounts/{va_row['id']}").json()
+                    va_row = client.get(f"/api/virtual-accounts/{va_row['id']}?refresh=true").json()
                 assert va_row["status"] == "active"
                 vas_by_user[uid][rail_cfg["schema_in"]] = va_row
 
@@ -576,37 +558,16 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             assert t_ba.status_code == 201
             assert t_ba.json()["execution_mode"] == "vault_submitted"
 
-            # Deliver settlement webhooks for both transfers + inbound VA credit
-            for due_acct, tf_id in (
-                ("acct_biz_a", t_ab.json()["transfer"]["due_transfer_id"]),
-                ("acct_ind_b", t_ba.json()["transfer"]["due_transfer_id"]),
+            # Mark transfers as settled on Due for polling sync
+            for tf_id in (
+                t_ab.json()["transfer"]["due_transfer_id"],
+                t_ba.json()["transfer"]["due_transfer_id"],
             ):
                 transfers_by_id[tf_id]["status"] = "payment_processed"
-                raw_settle, sig_settle = sign_webhook(
-                    env.wh_priv,
-                    {
-                        "id": f"whe_settle_{tf_id}",
-                        "type": "transfer.status_changed",
-                        "occurredAt": "2026-12-06T10:30:00Z",
-                        "data": {
-                            **transfers_by_id[tf_id],
-                            "ownerId": due_acct,
-                            "status": "payment_processed",
-                        },
-                    },
-                )
-                assert (
-                    client.post(
-                        "/api/webhooks/due",
-                        content=raw_settle,
-                        headers={"X-Webhook-Signature": sig_settle},
-                    ).status_code
-                    == 200
-                )
 
-        # 8. Verify final state & strict cross-account isolation
+        # 8. Verify final state via ?sync=true polling & strict cross-account isolation
         env.set_user("user-a", "alpha@freight.io")
-        a_transfers = client.get("/api/transfers").json()["transfers"]
+        a_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
         assert len(a_transfers) == len(BANK_RAILS)
         assert all(t["status"] == "payment_processed" for t in a_transfers)
         # Account A cannot access Account B's VA, recipient, or wallet
@@ -615,6 +576,6 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         assert client.get(f"/api/wallets/{wallets['user-b']['vault']}/balance").status_code == 404
 
         env.set_user("user-b", "beta@logistics.io")
-        b_transfers = client.get("/api/transfers").json()["transfers"]
+        b_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
         assert len(b_transfers) == len(BANK_RAILS)
         assert all(t["status"] == "payment_processed" for t in b_transfers)

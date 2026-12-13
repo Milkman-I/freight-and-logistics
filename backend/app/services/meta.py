@@ -1,5 +1,6 @@
 from typing import Any
 
+from app.banks import get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account
@@ -81,3 +82,13 @@ async def create_fx_quote(payload: FxQuoteRequest, *, due: DueClient | None = No
     if payload.amount_out is not None:
         body["amountOut"] = payload.amount_out
     return await due.fx_post("/quote", json_body=body)
+
+
+def list_banks() -> list[dict[str, Any]]:
+    """Return metadata, recipient field specs, and compliance notes for all 11 bank rails."""
+    return [bank.to_metadata_dict() for bank in list_bank_rails()]
+
+
+def get_bank(schema: str) -> dict[str, Any]:
+    """Return metadata, recipient field specs, and compliance notes for a bank schema."""
+    return get_bank_rail(validate_schema_name(schema)).to_metadata_dict()

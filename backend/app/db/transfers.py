@@ -36,8 +36,3 @@ async def get_transfer_by_due_id(due_transfer_id: str, *, columns: str = "*") ->
 async def save_transfer(row: dict[str, Any]) -> dict[str, Any]:
     """Upsert a transfer on due_transfer_id."""
     return await get_supabase_client().upsert_one("transfers", row, on_conflict="due_transfer_id")
-
-
-async def update_transfer_event_time(row_id: str, occurred_at: str) -> None:
-    """Update last_event_at on a transfer row."""
-    await get_supabase_client().update("transfers", {"last_event_at": occurred_at}, {"id": row_id})

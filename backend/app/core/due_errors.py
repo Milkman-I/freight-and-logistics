@@ -47,12 +47,6 @@ class DueErrorCode(StrEnum):
     PURPOSE_REQUIRED = "err_purpose_required"
     AML_RISK_SCORE_HIT = "err_aml_risk_score_hit"
 
-    # Webhooks
-    WEBHOOK_ENDPOINT_INVALID_URL = "err_webhook_endpoint_invalid_url"
-    WEBHOOK_ENDPOINT_ALREADY_EXISTS = "err_webhook_endpoint_already_exists"
-    WEBHOOK_ENDPOINT_LIMIT_REACHED = "err_webhook_endpoint_limit_reached"
-    ACCOUNT_NOT_VERIFIED_BUSINESS = "err_account_not_verified_business"
-
     # MPC Vaults
     ACTION_SIGNATURE_REQUIRED = "ACTION_SIGNATURE_REQUIRED"
 

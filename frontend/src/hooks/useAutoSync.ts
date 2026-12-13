@@ -15,7 +15,7 @@ type Options = {
 
 export function useAutoSync(
   loadFn: (sync: boolean) => Promise<void>,
-  { hasCache = false, intervalMs = 25_000, pollEnabled = true, cooldownMs = 5_000 }: Options = {},
+  { hasCache = false, intervalMs = 10_000, pollEnabled = true, cooldownMs = 5_000 }: Options = {},
 ) {
   const [syncing, setSyncing] = useState(false)
   const mountedRef = useRef(true)

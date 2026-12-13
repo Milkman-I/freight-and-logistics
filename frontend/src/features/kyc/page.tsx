@@ -193,7 +193,7 @@ export function KycPage({ session }: { session: Session }) {
 
   const { run: reload } = useAutoSync(fetchSnapshot, {
     hasCache: Boolean(initialCache),
-    intervalMs: 8_000,
+    intervalMs: 10_000,
     pollEnabled: hasDueAccount && (!verified || hasPendingRail),
   })
 

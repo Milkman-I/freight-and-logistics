@@ -250,7 +250,6 @@ async def upsert_transfer(
     external_id: str | None = None,
     usd_equivalent: Decimal | str | float | None = None,
     category: str | None = None,
-    last_event_at: str | None = None,
 ) -> dict[str, Any]:
     """Upsert a Due transfer record into Supabase without overwriting unset metadata."""
     due_transfer_id = str(require_field(transfer, "id", context="transfer"))
@@ -286,8 +285,6 @@ async def upsert_transfer(
         row["external_id"] = external_id or transfer.get("externalId")
     if usd_equivalent is not None:
         row["usd_equivalent"] = format_decimal(parse_amount(usd_equivalent))
-    if last_event_at is not None:
-        row["last_event_at"] = last_event_at
 
     return await save_transfer(row)
 
@@ -406,7 +403,6 @@ async def list_transfers(user: CurrentUser, *, sync: bool = False, due: DueClien
     _, due_account_id = await require_due_account(user)
 
     if sync:
-        synced_at = datetime.now(UTC).isoformat()
         for transfer in await due.paginate_items("/v1/transfers", account_id=due_account_id):
             if not transfer.get("id"):
                 continue
@@ -420,7 +416,6 @@ async def list_transfers(user: CurrentUser, *, sync: bool = False, due: DueClien
                 direction=direction,
                 wallet_id=wallet_id,
                 category=category or None,
-                last_event_at=synced_at,
             )
 
     return await list_user_transfers(user.id)
@@ -440,7 +435,6 @@ async def get_transfer(user: CurrentUser, transfer_id: str, *, sync: bool = Fals
             user.id,
             transfer,
             direction=row["direction"],
-            last_event_at=datetime.now(UTC).isoformat(),
         )
     return row
 
