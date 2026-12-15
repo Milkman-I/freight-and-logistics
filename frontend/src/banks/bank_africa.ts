@@ -35,15 +35,18 @@ export const bankAfricaRail: BankRailDefinition = {
   },
   recipientFields: [
     { key: 'account', placeholder: 'Account number' },
-    { key: 'routing', placeholder: 'Bank / Institution code (optional)' },
+    { key: 'routing', placeholder: 'Bank / Institution ID' },
   ],
-  validateRecipient: (input) =>
-    input.account.trim() ? null : 'Enter the recipient account number.',
+  validateRecipient: (input) => {
+    if (!input.routing.trim()) return 'Select or enter a bank / financial institution.'
+    if (!input.account.trim()) return 'Enter the recipient account number.'
+    return null
+  },
   buildRecipientDetails: (input) => ({
     schema: input.schema,
-    ...input.ownerFields,
+    financialInstitutionId: input.routing.trim(),
     accountNumber: input.account.trim(),
-    ...(input.routing.trim() ? { bankCode: input.routing.trim() } : {}),
+    accountName: input.displayName,
   }),
   extractDepositFields: defaultExtractDepositFields,
 }

@@ -16,6 +16,7 @@ class BankAURail(BaseBankRail):
     default_sandbox_rail = None
     async_provisioning = False
     first_party_only = True
+    needs_beneficiary_address = True
     known_endorsements = ("aud_bank_v1",)
     compliance_notes = (
         "Requires aud_bank_v1 endorsement (34-country allowlist).",
@@ -34,7 +35,7 @@ class BankAURail(BaseBankRail):
         raw_details = virtual_account.get("details")
         details = raw_details if isinstance(raw_details, dict) else {}
         return {
-            "routing_number": details.get("bsb"),
+            "routing_number": details.get("bsbCode") or details.get("bsb"),
             "account_number": details.get("accountNumber"),
             "iban": None,
             "bank_name": details.get("bankName"),
@@ -47,6 +48,7 @@ class BankAURail(BaseBankRail):
         for key, label, mask in (
             ("bankName", "Bank Name", False),
             ("accountName", "Account Name", False),
+            ("bsbCode", "BSB", True),
             ("bsb", "BSB", True),
             ("accountNumber", "Account Number", True),
         ):
@@ -57,19 +59,29 @@ class BankAURail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("bsb", "BSB", required=True, placeholder="6-digit BSB"),
+            RecipientFieldSpec("bsbCode", "BSB Code", required=True, placeholder="6-digit BSB"),
             RecipientFieldSpec(
                 "accountNumber", "Account Number", required=True, placeholder="Account number"
+            ),
+            RecipientFieldSpec(
+                "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
             ),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
+        if "beneficiaryAddress" in details:
+            self._require_beneficiary_address(details)
         normalized = dict(details)
         normalized["schema"] = self.schema
         normalized["accountNumber"] = account
-        if details.get("bsb") is not None:
-            normalized["bsb"] = (
-                self._require_str(details, "bsb", "BSB").replace("-", "").replace(" ", "")
-            )
+        raw_bsb = (
+            details.get("bsbCode") if details.get("bsbCode") is not None else details.get("bsb")
+        )
+        if raw_bsb is not None:
+            bsb = str(raw_bsb).strip().replace("-", "").replace(" ", "")
+            if not bsb:
+                self._require_str(details, "bsbCode", "BSB Code")
+            normalized["bsbCode"] = bsb
+            normalized.pop("bsb", None)
         return normalized

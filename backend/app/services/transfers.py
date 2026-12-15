@@ -446,7 +446,8 @@ async def list_transfers(
             if not transfer.get("id"):
                 continue
             src = transfer.get("source") or {}
-            va_id = src.get("virtualAccountId")
+            dst = transfer.get("destination") or {}
+            va_id = src.get("virtualAccountId") or dst.get("virtualAccountId")
             direction = "in" if va_id else "out"
             wallet_id, category = await resolve_inbound_sweep(va_id, direction)
             await upsert_transfer(

@@ -316,7 +316,22 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
                             "currency": "USDC",
                             "amount": "75.00",
                         },
-                    }
+                    },
+                    {
+                        "id": "tf_in_dst_va",
+                        "status": "approved",
+                        "source": {
+                            "rail": "wire",
+                            "currency": "USD",
+                            "amount": "5500",
+                        },
+                        "destination": {
+                            "virtualAccountId": "va_due_sync",
+                            "rail": "bnb",
+                            "currency": "USDT",
+                            "amount": "5472.85",
+                        },
+                    },
                 ],
             )
         )
@@ -325,6 +340,11 @@ def test_transfers_fees_limits_vault_external_fiat_and_replay(env) -> None:
         assert in_row["direction"] == "in"
         assert in_row["wallet_id"] == "w_ext"
         assert in_row["category"] == "external_sweep"
+
+        dst_va_row = next(t for t in synced_tfs if t["due_transfer_id"] == "tf_in_dst_va")
+        assert dst_va_row["direction"] == "in"
+        assert dst_va_row["wallet_id"] == "w_ext"
+        assert dst_va_row["category"] == "external_sweep"
 
 
 @respx.mock

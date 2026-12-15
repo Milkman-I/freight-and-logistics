@@ -92,6 +92,22 @@ def test_recipient_validation_and_normalization() -> None:
     assert norm_uk["sortCode"] == "040075"
     assert norm_uk["accountNumber"] == "12345678"
 
+    au = get_bank_rail("bank_au")
+    norm_au = au.validate_and_normalize_recipient({"bsb": "062-000", "accountNumber": "1234 5678"})
+    assert norm_au["bsbCode"] == "062000"
+    assert "bsb" not in norm_au
+
+    africa = get_bank_rail("bank_africa")
+    norm_af = africa.validate_and_normalize_recipient(
+        {"bankCode": "inst_1", "accountNumber": "0123456789", "accountName": "Ada"}
+    )
+    assert norm_af["financialInstitutionId"] == "inst_1"
+    assert "bankCode" not in norm_af
+
+    breb = get_bank_rail("bank_co_breb")
+    norm_br = breb.validate_and_normalize_recipient({"name": "Carlos", "key": "@carlos"})
+    assert norm_br["key"] == "@carlos"
+
 
 def test_eligibility_and_rfi_readiness() -> None:
     us = get_bank_rail("bank_us")

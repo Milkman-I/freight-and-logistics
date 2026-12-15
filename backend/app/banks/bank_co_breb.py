@@ -16,11 +16,10 @@ class BankCoBrebRail(BaseBankRail):
     default_sandbox_rail = None
     async_provisioning = True
     first_party_only = False
-    requires_institution_lookup = True
+    requires_institution_lookup = False
     known_endorsements = ()
     compliance_notes = (
         "Virtual accounts provision asynchronously; check GET /v1/channels for COP availability.",
-        "Institution IDs can be discovered via /api/meta/institutions/CO/bank_co_breb.",
     )
     display_meta = DisplayMeta(
         symbol="COL$",
@@ -48,13 +47,16 @@ class BankCoBrebRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("accountNumber", "Account Number / Bre-B Key", required=True),
-            RecipientFieldSpec("bankCode", "Bank / Institution Code", required=False),
+            RecipientFieldSpec("name", "Beneficiary Name", required=True),
+            RecipientFieldSpec("key", "Bre-B Key", required=True),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        account = self._require_str(details, "accountNumber", "Account Number")
+        raw_key = details.get("key") or details.get("accountNumber")
+        if not str(raw_key or "").strip():
+            self._require_str(details, "key", "Bre-B Key")
         normalized = dict(details)
         normalized["schema"] = self.schema
-        normalized["accountNumber"] = account
+        normalized["key"] = str(raw_key).strip()
+        normalized.pop("accountNumber", None)
         return normalized

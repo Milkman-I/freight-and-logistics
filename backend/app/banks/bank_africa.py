@@ -59,8 +59,9 @@ class BankAfricaRail(BaseBankRail):
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
+            RecipientFieldSpec("financialInstitutionId", "Bank / Institution", required=True),
             RecipientFieldSpec("accountNumber", "Account Number", required=True),
-            RecipientFieldSpec("bankCode", "Bank / Institution Code", required=False),
+            RecipientFieldSpec("accountName", "Account Holder Name", required=True),
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
@@ -68,4 +69,14 @@ class BankAfricaRail(BaseBankRail):
         normalized = dict(details)
         normalized["schema"] = str(details.get("schema") or self.schema)
         normalized["accountNumber"] = account
+        raw_inst = (
+            details.get("financialInstitutionId")
+            if details.get("financialInstitutionId") is not None
+            else details.get("bankCode")
+        )
+        if raw_inst is not None:
+            inst = str(raw_inst).strip()
+            if inst:
+                normalized["financialInstitutionId"] = inst
+            normalized.pop("bankCode", None)
         return normalized

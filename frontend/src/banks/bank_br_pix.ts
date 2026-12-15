@@ -27,7 +27,6 @@ export const bankBrPixRail: BankRailDefinition = {
   validateRecipient: (input) => (input.account.trim() ? null : 'Enter a valid PIX key.'),
   buildRecipientDetails: (input) => ({
     schema: input.schema,
-    ...input.ownerFields,
     pixKey: input.account.trim(),
   }),
   extractDepositFields: (acc) => {

@@ -1,4 +1,4 @@
-import { defaultExtractDepositFields, readDetailString } from './helpers'
+import { ADDRESS_REQUIRED_MSG, defaultExtractDepositFields, readDetailString } from './helpers'
 import type { BankRailDefinition } from './types'
 
 export const bankAuRail: BankRailDefinition = {
@@ -8,7 +8,7 @@ export const bankAuRail: BankRailDefinition = {
   asyncProvisioning: false,
   firstPartyOnly: true,
   requiresInstitutionLookup: false,
-  needsBeneficiaryAddress: false,
+  needsBeneficiaryAddress: true,
   knownEndorsements: ['aud_bank_v1'],
   complianceNotes: [
     'Requires aud_bank_v1 endorsement (34-country allowlist).',
@@ -23,22 +23,27 @@ export const bankAuRail: BankRailDefinition = {
     rails: ['AUD Local'],
   },
   recipientFields: [
-    { key: 'routing', placeholder: 'BSB (6 digits)' },
+    { key: 'routing', placeholder: 'BSB code (6 digits)' },
     { key: 'account', placeholder: 'Account number' },
   ],
-  validateRecipient: (input) =>
-    input.account.trim() && input.routing.trim()
-      ? null
-      : 'Enter BSB and account number for Australian NPP.',
+  validateRecipient: (input) => {
+    if (!input.addressComplete) return ADDRESS_REQUIRED_MSG
+    if (!input.account.trim() || !input.routing.trim()) {
+      return 'Enter BSB code and account number for Australian NPP.'
+    }
+    return null
+  },
   buildRecipientDetails: (input) => ({
     schema: 'bank_au',
     ...input.ownerFields,
-    bsb: input.routing.trim(),
+    bsbCode: input.routing.trim().replace(/[-\s]+/g, ''),
     accountNumber: input.account.trim(),
+    beneficiaryAddress: input.addressPayload,
   }),
   extractDepositFields: (acc) => {
     const details = acc.details as Record<string, unknown> | null
-    const bsb = acc.routing_number || readDetailString(details, 'bsb')
+    const bsb =
+      acc.routing_number || readDetailString(details, 'bsbCode') || readDetailString(details, 'bsb')
     const account = acc.account_number || readDetailString(details, 'accountNumber')
     if (!bsb && !account) return defaultExtractDepositFields(acc)
     return [
