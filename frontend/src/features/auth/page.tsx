@@ -4,28 +4,18 @@
  * meter, ToS consent, and error mapping.
  */
 
-import { useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Link, useNavigate } from 'react-router-dom'
-import emeraldMoonrise from '../../assets/emerald-moonrise.png'
-import { Icon } from '../../components/icons'
-import { ICONS } from '../../components/iconPaths'
+import { Icon, ICONS } from '../../components/icons'
 import { Logo } from '../../components/Logo'
 import { type Notice, NoticeBanner } from '../../components/ui'
 import { supabase } from '../../services/supabase'
-
-const PANEL_BULLETS = [
-  'US ACH, Fedwire & Named EUR SEPA IBAN',
-  'Due MPC Vault or self-custody 0x / Starknet',
-  'Transparent FX quotes · 0% F&L markup',
-] as const
-
-const PANEL_METRICS = [
-  { value: '2 min', label: 'Setup' },
-  { value: '<60s', label: 'KYC / KYB' },
-  { value: '0%', label: 'FX markup' },
-] as const
+import { type AuthMode, isValidEmail, mapAuthError, mapSignupError } from './authErrors'
+import { AuthBrandPanel } from './components/AuthBrandPanel'
+import { AuthInput } from './components/AuthInput'
+import { PasswordStrengthMeter } from './components/PasswordStrengthMeter'
 
 function clearPostSignupFlag(): void {
   try {
@@ -35,13 +25,7 @@ function clearPostSignupFlag(): void {
   }
 }
 
-export function AuthPage({
-  mode,
-  session,
-}: {
-  mode: 'signin' | 'signup' | 'forgot' | 'reset'
-  session?: Session | null
-}) {
+export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session | null }) {
   const isSignup = mode === 'signup'
   const isForgot = mode === 'forgot'
   const isReset = mode === 'reset'
@@ -59,22 +43,23 @@ export function AuthPage({
   const [resetDone, setResetDone] = useState(false)
   const [formLoading, setFormLoading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const resetTimerRef = useRef<number | null>(null)
 
-  const pwScore =
-    password.length === 0
-      ? 0
-      : password.length >= 12 && /[A-Z]/.test(password) && /[0-9]/.test(password)
-        ? 3
-        : password.length >= 8
-          ? 2
-          : 1
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current)
+      }
+    }
+  }, [])
 
   async function submitEmail(e: FormEvent) {
     e.preventDefault()
     setNotice(null)
+    const trimmedEmail = email.trim()
 
     if (isForgot) {
-      if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      if (!isValidEmail(trimmedEmail)) {
         setNotice({
           kind: 'error',
           message: 'That email doesn’t look right — check and try again.',
@@ -83,7 +68,7 @@ export function AuthPage({
       }
       setFormLoading(true)
       try {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
           redirectTo: `${window.location.origin}/reset-password`,
         })
         if (error) {
@@ -133,7 +118,10 @@ export function AuthPage({
             kind: 'success',
             message: 'Password updated! Taking you to your dashboard…',
           })
-          window.setTimeout(() => navigate('/app', { replace: true }), 1400)
+          if (resetTimerRef.current !== null) {
+            window.clearTimeout(resetTimerRef.current)
+          }
+          resetTimerRef.current = window.setTimeout(() => navigate('/app', { replace: true }), 1400)
         }
       } catch (err) {
         setNotice({
@@ -159,7 +147,7 @@ export function AuthPage({
         return
       }
     }
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    if (!isValidEmail(trimmedEmail)) {
       setNotice({ kind: 'error', message: 'That email doesn’t look right — check and try again.' })
       return
     }
@@ -173,7 +161,7 @@ export function AuthPage({
           // Ignore storage access restrictions
         }
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: trimmedEmail,
           password,
           options: {
             data: {
@@ -183,14 +171,7 @@ export function AuthPage({
         })
         if (error) {
           clearPostSignupFlag()
-          const lower = error.message.toLowerCase()
-          const msg =
-            lower.includes('database error saving new user') ||
-            lower.includes('already registered') ||
-            lower.includes('duplicate')
-              ? 'An account with this email already exists. Please sign in instead.'
-              : error.message
-          setNotice({ kind: 'error', message: msg })
+          setNotice({ kind: 'error', message: mapSignupError(error.message) })
         } else if (
           data.user &&
           Array.isArray(data.user.identities) &&
@@ -212,7 +193,7 @@ export function AuthPage({
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: trimmedEmail,
           password,
         })
         if (error) setNotice({ kind: 'error', message: mapAuthError(error.message) })
@@ -236,87 +217,9 @@ export function AuthPage({
         : 'Sign in'
 
   return (
-    <main className="page-enter grid min-h-screen w-full grid-cols-1 bg-[#FDFDFC] text-[#163300] lg:grid-cols-2">
+    <main className="grid min-h-screen w-full grid-cols-1 bg-[#FDFDFC] text-[#163300] lg:grid-cols-2">
       {/* Left Full-Bleed Deep-Forest Brand Panel */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#12260A] p-12 text-[#F4FAEB] lg:flex xl:p-16">
-        <img
-          src={emeraldMoonrise}
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(75% 60% at 20% 0%, rgba(159,232,112,0.18) 0%, rgba(14,31,3,0) 70%), linear-gradient(180deg, rgba(14,31,3,0.72) 0%, rgba(18,38,10,0.94) 100%)',
-          }}
-        />
-
-        <div className="relative flex items-center justify-between gap-4">
-          <Link to="/" aria-label="F&L home">
-            <Logo variant="light" />
-          </Link>
-          <span className="rounded-full border border-[#33461F] bg-[#1A2E0E] px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#9FE870]">
-            USD · EUR · BASE
-          </span>
-        </div>
-
-        <div className="relative max-w-lg py-10">
-          <h2 className="text-5xl font-black uppercase leading-[0.94] tracking-[-0.04em] text-[#F4FAEB] xl:text-6xl">
-            {isSignup ? (
-              <>
-                ONE PLATFORM.
-                <br />
-                <span className="text-[#9FE870]">GLOBAL RAILS.</span>
-              </>
-            ) : isForgot || isReset ? (
-              <>
-                ACCOUNT RECOVERY.
-                <br />
-                <span className="text-[#9FE870]">SECURE ACCESS.</span>
-              </>
-            ) : (
-              <>
-                YOUR TREASURY.
-                <br />
-                <span className="text-[#9FE870]">ALWAYS LIVE.</span>
-              </>
-            )}
-          </h2>
-
-          <p className="mt-6 text-base leading-relaxed text-[#C9E3AE]">
-            {isSignup
-              ? 'Open named USD checking and European IBAN accounts built for global earners and freight teams.'
-              : isForgot || isReset
-                ? 'Recover your credentials securely and get back to managing your global USD, EUR, and Base accounts.'
-                : 'Manage virtual accounts, live FX quotes, custodial vaults, and worldwide payouts from one ledger.'}
-          </p>
-
-          <ul className="mt-8 space-y-4 text-sm text-[#E9F5DF]">
-            {PANEL_BULLETS.map((item) => (
-              <li key={item} className="flex items-center gap-3">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#9FE870] text-[10px] font-black text-[#163300]">
-                  ✓
-                </span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="relative grid max-w-lg grid-cols-3 gap-6 border-t border-[#33461F] pt-7">
-          {PANEL_METRICS.map((m) => (
-            <div key={m.label}>
-              <p className="font-mono text-2xl font-extrabold tracking-tight text-[#9FE870] tabular-nums sm:text-3xl">
-                {m.value}
-              </p>
-              <p className="mt-1 text-xs font-medium text-[#A9BCA0]">{m.label}</p>
-            </div>
-          ))}
-        </div>
-      </aside>
+      <AuthBrandPanel mode={mode} />
 
       {/* Right Full-Height Crisp Form Workspace */}
       <section className="flex min-h-screen flex-col justify-between px-4 py-4 sm:px-10 sm:py-6 lg:px-14 xl:px-20">
@@ -459,29 +362,7 @@ export function AuthPage({
                   onToggleVisibility={() => setShowPassword((s) => !s)}
                   reveal={showPassword}
                 />
-                {(isSignup || isReset) && password.length > 0 && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <div className="flex flex-1 gap-1.5">
-                      {[1, 2, 3].map((lvl) => (
-                        <span
-                          key={lvl}
-                          className={`h-1.5 flex-1 rounded-full transition-colors ${
-                            pwScore >= lvl
-                              ? pwScore === 1
-                                ? 'bg-[#F5A623]'
-                                : pwScore === 2
-                                  ? 'bg-[#5B8A1E]'
-                                  : 'bg-[#163300]'
-                              : 'bg-[#E6EAE4]'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#45553B]">
-                      {pwScore === 1 ? 'At least 8 chars' : pwScore === 2 ? 'Good' : 'Strong'}
-                    </span>
-                  </div>
-                )}
+                {(isSignup || isReset) && <PasswordStrengthMeter password={password} />}
               </div>
             )}
 
@@ -591,105 +472,4 @@ export function AuthPage({
       </section>
     </main>
   )
-}
-
-function AuthInput({
-  label,
-  labelRight,
-  placeholder,
-  value,
-  onChange,
-  type = 'text',
-  autoComplete,
-  onToggleVisibility,
-  reveal,
-}: {
-  label: string
-  labelRight?: ReactNode
-  placeholder: string
-  value: string
-  onChange: (v: string) => void
-  type?: string
-  autoComplete?: string
-  onToggleVisibility?: () => void
-  reveal?: boolean
-}) {
-  const isPassword = type === 'password'
-  const shown = isPassword && reveal ? 'text' : type
-  return (
-    <label className="block">
-      <span className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-[#163300]">{label}</span>
-        {labelRight}
-      </span>
-      <span className="relative block">
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          type={shown}
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          className="h-12 w-full rounded-2xl border border-[#E6EAE4] bg-[#F3F5F0]/75 px-4 text-[15px] text-[#163300] placeholder:text-[#45553B]/55 outline-none transition-all duration-150 focus:border-[#5B8A1E] focus:bg-[#FDFDFC] focus:ring-4 focus:ring-[#9FE870]/30"
-        />
-        {isPassword && onToggleVisibility && (
-          <button
-            type="button"
-            onClick={onToggleVisibility}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#45553B] transition-colors hover:text-[#163300]"
-            aria-label={reveal ? 'Hide password' : 'Show password'}
-          >
-            {reveal ? <EyeOffIcon /> : <EyeIcon />}
-          </button>
-        )}
-      </span>
-    </label>
-  )
-}
-
-function EyeIcon() {
-  return (
-    <svg
-      width="19"
-      height="19"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  )
-}
-
-function EyeOffIcon() {
-  return (
-    <svg
-      width="19"
-      height="19"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.4 17.4 0 0 1-2.3 3.2M6.1 6.1A17 17 0 0 0 2 12s3.5 7 10 7a9.9 9.9 0 0 0 5.9-1.9" />
-      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-      <path d="m3 3 18 18" />
-    </svg>
-  )
-}
-
-function mapAuthError(msg: string): string {
-  if (/invalid login credentials/i.test(msg))
-    return 'Email or password is incorrect. Try again or reset your password.'
-  if (/email not confirmed/i.test(msg))
-    return 'Confirm your email first — check your inbox for the F&L confirmation link.'
-  if (/rate limit/i.test(msg)) return 'Too many attempts. Wait a minute and try again.'
-  return msg
 }

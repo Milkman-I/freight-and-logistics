@@ -13,6 +13,25 @@ export function readDetailString(
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+export function normalizeIban(raw: string): string {
+  return raw.trim().replace(/\s+/g, '').toUpperCase()
+}
+
+export function extractIbanSwiftDepositFields(
+  acc: VirtualAccountRow,
+  fallbackLabels?: { iban?: string; swift?: string },
+): DepositField[] {
+  const details = (acc.details ?? null) as Record<string, unknown> | null
+  const fields: DepositField[] = []
+  const iban = acc.iban || readDetailString(details, 'IBAN') || readDetailString(details, 'iban')
+  const swift = readDetailString(details, 'swiftCode')
+  if (iban)
+    fields.push({ key: 'iban', label: fallbackLabels?.iban ?? 'IBAN', value: iban, mask: true })
+  if (swift)
+    fields.push({ key: 'swiftCode', label: fallbackLabels?.swift ?? 'SWIFT / BIC', value: swift })
+  return fields
+}
+
 export function defaultExtractDepositFields(acc: VirtualAccountRow): DepositField[] {
   const details = acc.details as Record<string, unknown> | null
   const fields: DepositField[] = []
@@ -36,12 +55,10 @@ export function createGenericBankRail(schema: string): BankRailDefinition {
   return {
     schema,
     currencies: [],
-    asyncProvisioning: false,
-    firstPartyOnly: false,
+    isGeneric: true,
     requiresInstitutionLookup: false,
     needsBeneficiaryAddress: false,
     knownEndorsements: [],
-    complianceNotes: [],
     display: {
       symbol: '$',
       shortTitle: `${label} Account`,

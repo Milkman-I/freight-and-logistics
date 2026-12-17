@@ -9,7 +9,7 @@ import { isEndorsementFailed, isEndorsementPending } from './status'
 
 export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut = 'USDT') {
   const rail = getBankRail(schemaIn)
-  if (rail.currencies.length > 0 || !schemaIn.trim()) {
+  if (!rail.isGeneric || !schemaIn.trim()) {
     return rail.display
   }
   const cur = currencyIn.toUpperCase()

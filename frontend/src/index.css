@@ -48,13 +48,6 @@ body {
   }
 }
 
-/* ============================================================
-   F&L motion — page-level transitions (DS §7: ≤250ms)
-   ============================================================ */
-.page-enter {
-  animation: none;
-}
-
 /* Modal — centered dialog */
 @keyframes dialog-in {
   from {

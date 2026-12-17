@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { PillButton, SectionCard, Select, StatusPill, TextInput } from '../../../components/ui'
 import { useCopy } from '../../../hooks/useCopy'
 import type { WalletRow } from '../../../types/money'
+import { formatWalletLabel } from '../../../utils/format'
 
 export function WalletsSection({
   wallets,
@@ -114,9 +115,7 @@ export function WalletsSection({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <p className="text-xs font-bold uppercase text-ink">
-                    {w.kind === 'due_vault' ? 'Due MPC Vault' : `External (${w.network_family})`}
-                  </p>
+                  <p className="text-xs font-bold uppercase text-ink">{formatWalletLabel(w)}</p>
                   {w.is_primary && <StatusPill tone="ok">Primary</StatusPill>}
                 </div>
                 <p className="mt-0.5 truncate font-mono text-xs text-muted">{w.address}</p>

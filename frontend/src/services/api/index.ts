@@ -1,0 +1,52 @@
+/* ============================================================
+   F&L services — FastAPI Backend Client barrel (src/services/api/index.ts)
+   ============================================================ */
+
+export {
+  ApiError,
+  apiRequest,
+  buildRequestHeaders,
+  extractList,
+  isOnboardingNotStartedError,
+  parseApiError,
+} from './client'
+export {
+  getCategories,
+  getCountries,
+  getMetaInstitutions,
+  getMetaSchemas,
+  getRuntimeConfig,
+} from './meta'
+export {
+  extractChannelList,
+  getAvailableBankChannels,
+  getChannelsBundle,
+  getQuoteCurrencyOptions,
+  getQuoteRailOptions,
+  pickDefaultStable,
+} from './channels'
+export {
+  createOnboardingAccount,
+  getKycLink,
+  getOnboardingStatus,
+  getTosLink,
+  sandboxApproveKyc,
+} from './onboarding'
+export { getComplianceTasks, getRfiLink, getSubmissionLink, requestEndorsement } from './compliance'
+export { createVaultWallet, getWalletBalance, linkExternalWallet, listWallets } from './wallets'
+export {
+  createVirtualAccount,
+  getVirtualAccount,
+  getVirtualAccountMicroDeposits,
+  listVirtualAccounts,
+} from './virtualAccounts'
+export {
+  createRecipient,
+  createTransfer,
+  deleteRecipient,
+  estimateTransfer,
+  listRecipients,
+  listTransfers,
+  quoteTransfer,
+} from './transfers'
+export { getFxMarkets, getFxQuote } from './fx'

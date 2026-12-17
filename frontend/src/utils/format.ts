@@ -3,7 +3,7 @@
    Money display, date display, and lifecycle predicates.
    ============================================================ */
 
-import type { TransferRow } from '../types/money'
+import type { TransferRow, WalletRow } from '../types/money'
 
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'BIF',
@@ -49,14 +49,86 @@ export function money(amount: number | string, currency: string): string {
 }
 
 export function fmtDate(iso: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(new Date(iso))
+  }).format(d)
 }
 
 export function isSettled(t: TransferRow): boolean {
   return t.status === 'settled' || t.status === 'completed' || t.status === 'payment_processed'
+}
+
+export function monthKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}`
+}
+
+export function sumSettledUsd(
+  transactions: readonly TransferRow[],
+  direction?: 'in' | 'out',
+  sinceIso?: string,
+): number {
+  let total = 0
+  for (const t of transactions) {
+    if (!isSettled(t)) continue
+    if (direction && t.direction !== direction) continue
+    if (sinceIso && t.created_at < sinceIso) continue
+    total += usdMajor(t)
+  }
+  return total
+}
+
+export type MonthlyCashflowSlot = {
+  key: string
+  label: string
+  year: number
+  major: number
+}
+
+export function buildMonthlyCashflow(
+  transactions: readonly TransferRow[],
+  anchorTs: number,
+  months = 12,
+): { slots: MonthlyCashflowSlot[]; max: number } {
+  const fmt = new Intl.DateTimeFormat('en', { month: 'short' })
+  const now = new Date(anchorTs)
+  const year = now.getFullYear()
+  const slots: MonthlyCashflowSlot[] = Array.from({ length: months }, (_, i) => {
+    const d = new Date(year, now.getMonth() - (months - 1 - i), 1)
+    return {
+      key: monthKey(d),
+      label: fmt.format(d),
+      year: d.getFullYear(),
+      major: 0,
+    }
+  })
+  const idx = new Map(slots.map((s, i) => [s.key, i]))
+  for (const t of transactions) {
+    if (!isSettled(t)) continue
+    const d = new Date(t.created_at)
+    if (Number.isNaN(d.getTime())) continue
+    const i = idx.get(monthKey(d))
+    if (i !== undefined) {
+      slots[i].major += (t.direction === 'in' ? 1 : -1) * usdMajor(t)
+    }
+  }
+  const max = Math.max(...slots.map((s) => Math.abs(s.major)), 0)
+  return { slots, max }
+}
+
+export function formatWalletLabel(
+  wallet: Pick<WalletRow, 'kind' | 'network_family' | 'address'>,
+  options?: { includeAddress?: boolean; compact?: boolean },
+): string {
+  if (options?.compact) {
+    const label = wallet.kind === 'due_vault' ? 'MPC Vault' : wallet.network_family.toUpperCase()
+    return options.includeAddress ? `${label} (${wallet.address.slice(0, 8)}…)` : label
+  }
+  const base = wallet.kind === 'due_vault' ? 'Due MPC Vault' : `External (${wallet.network_family})`
+  return options?.includeAddress ? `${base} · ${wallet.address.slice(0, 8)}…` : base
 }

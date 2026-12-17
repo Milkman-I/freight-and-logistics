@@ -3,133 +3,65 @@
   with instant cache hydration and background auto-sync.
 */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AppRail } from '../../components/AppRail'
-import { ICONS } from '../../components/iconPaths'
-import { Icon } from '../../components/icons'
+import { Icon, ICONS } from '../../components/icons'
+import { AppRail } from '../../components/layout/AppRail'
 import {
   BlockedAccountCard,
+  InlinePageLoader,
   Kicker,
   LivePill,
-  type Notice,
   NoticeBanner,
-  PageLoader,
   PillButton,
-  SectionCard,
-  StatusPill,
 } from '../../components/ui'
-import { useAutoSync } from '../../hooks/useAutoSync'
-import { useCopy } from '../../hooks/useCopy'
-import {
-  getOnboardingStatus,
-  getRuntimeConfig,
-  getVirtualAccount,
-  getVirtualAccountMicroDeposits,
-} from '../../services/api'
-import { readCache, writeCache } from '../../services/cache'
-import { fetchDashboardMoney } from '../../services/money'
-import { fetchProfile } from '../../services/profiles'
-import type {
-  OnboardingStatus,
-  RecipientRow,
-  RuntimeConfig,
-  TransferRow,
-  VirtualAccountRow,
-  WalletRow,
-} from '../../types/money'
-import type { UserProfile } from '../../types/user'
-import { isSettled, money, usdMajor } from '../../utils/format'
+import { SendModal } from '../transfers/components/SendModal'
 import { AccountDetails } from './components/AccountDetails'
+import { BalanceHeroCard } from './components/BalanceHeroCard'
 import { Cashflow } from './components/Cashflow'
 import { History, type TypeFilter } from './components/History'
 import { KycStrip } from './components/KycStrip'
-import { SendModal } from './components/SendModal'
 import { StatCard } from './components/StatCard'
-
-type DashboardCache = {
-  profile: UserProfile | null
-  onboarding: OnboardingStatus | null
-  runtimeConfig: RuntimeConfig | null
-  wallets: WalletRow[]
-  accounts: VirtualAccountRow[]
-  txns: TransferRow[]
-  recipients: RecipientRow[]
-  balances: Record<string, number>
-}
+import { WalletsSummaryCard } from './components/WalletsSummaryCard'
+import { useDashboardData } from './useDashboardData'
 
 export function Dashboard({ session }: { session: Session }) {
   const navigate = useNavigate()
   const location = useLocation()
   const user = session.user
   const fullName = (user.user_metadata?.full_name as string) ?? user.email ?? 'F&L User'
-  const [anchorTs] = useState(() => Date.now())
-  const [initialCache] = useState(() => readCache<DashboardCache>(user.id, 'dashboard'))
 
-  const [profile, setProfile] = useState<UserProfile | null>(initialCache?.profile ?? null)
-  const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(
-    initialCache?.onboarding ?? null,
-  )
-  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig | null>(
-    initialCache?.runtimeConfig ?? null,
-  )
-  const [wallets, setWallets] = useState<WalletRow[]>(initialCache?.wallets ?? [])
-  const [accounts, setAccounts] = useState<VirtualAccountRow[]>(initialCache?.accounts ?? [])
-  const [txns, setTxns] = useState<TransferRow[]>(initialCache?.txns ?? [])
-  const [recipients, setRecipients] = useState<RecipientRow[]>(initialCache?.recipients ?? [])
-  const [balances, setBalances] = useState<Record<string, number>>(initialCache?.balances ?? {})
-  const [loading, setLoading] = useState(!initialCache)
   const [showDetails, setShowDetails] = useState(false)
   const [showSend, setShowSend] = useState(false)
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const { isCopied, copy } = useCopy()
 
-  const load = useCallback(
-    async (sync: boolean) => {
-      try {
-        const prof = await fetchProfile(user.id).catch(() => null)
-        setProfile(prof)
-        if (prof?.status === 'blocked' || prof?.status === 'deactivated') {
-          return
-        }
-        const [onb, cfg, moneyData] = await Promise.all([
-          getOnboardingStatus(sync).catch(() => null),
-          getRuntimeConfig().catch(() => null),
-          fetchDashboardMoney(sync),
-        ])
-        setOnboarding(onb)
-        if (cfg) setRuntimeConfig(cfg)
-        setWallets(moneyData.wallets)
-        setAccounts(moneyData.accounts)
-        setTxns(moneyData.transfers)
-        setRecipients(moneyData.recipients)
-        setBalances(moneyData.balanceMap)
-        writeCache<DashboardCache>(user.id, 'dashboard', {
-          profile: prof,
-          onboarding: onb,
-          runtimeConfig: cfg,
-          wallets: moneyData.wallets,
-          accounts: moneyData.accounts,
-          txns: moneyData.transfers,
-          recipients: moneyData.recipients,
-          balances: moneyData.balanceMap,
-        })
-      } catch (err) {
-        setNotice({
-          kind: 'error',
-          message: err instanceof Error ? err.message : 'Could not load dashboard data.',
-        })
-      } finally {
-        setLoading(false)
-      }
-    },
-    [user.id],
-  )
-
-  const { run: reload, syncing } = useAutoSync(load, { hasCache: Boolean(initialCache) })
+  const {
+    profile,
+    onboarding,
+    wallets,
+    accounts,
+    txns,
+    recipients,
+    loading,
+    syncing,
+    notice,
+    setNotice,
+    reload,
+    handleRefreshAccount,
+    handleCheckMicroDeposits,
+    inflowYearUsd,
+    outflowYearUsd,
+    balanceEntries,
+    totalBalance,
+    chip,
+    isBlocked,
+    kyc,
+    tosStatus,
+    isVerified,
+    settlementRail,
+  } = useDashboardData(user.id)
 
   useEffect(() => {
     const h = location.hash
@@ -137,79 +69,6 @@ export function Dashboard({ session }: { session: Session }) {
     const el = document.getElementById(h.slice(1))
     if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth' }))
   }, [loading, location.hash])
-
-  async function handleRefreshAccount(accountId: string) {
-    setNotice(null)
-    try {
-      const updated = await getVirtualAccount(accountId, true)
-      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
-    } catch (err) {
-      setNotice({
-        kind: 'error',
-        message: err instanceof Error ? err.message : 'Could not refresh virtual account.',
-      })
-    }
-  }
-
-  async function handleCheckMicroDeposits(accountId: string) {
-    setNotice(null)
-    try {
-      const items = await getVirtualAccountMicroDeposits(accountId)
-      if (items.length === 0) {
-        setNotice({ kind: 'info', message: 'No micro-deposits received on this account yet.' })
-      } else {
-        const latest = items[0]
-        const amount = latest.amount
-          ? `${String(latest.amount)} ${String(latest.currency || '')}`.trim()
-          : 'received'
-        setNotice({
-          kind: 'success',
-          message: `Found ${items.length} virtual account transaction(s) (latest: ${amount}).`,
-        })
-      }
-    } catch (err) {
-      setNotice({
-        kind: 'error',
-        message: err instanceof Error ? err.message : 'Could not check micro-deposits.',
-      })
-    }
-  }
-
-  const yearAgo = useMemo(() => new Date(anchorTs - 365 * 864e5).toISOString(), [anchorTs])
-  const settled = useMemo(() => txns.filter(isSettled), [txns])
-  const depositYear = settled.filter((t) => t.direction === 'in' && t.created_at >= yearAgo)
-  const sendYear = settled.filter((t) => t.direction === 'out' && t.created_at >= yearAgo)
-
-  const balanceEntries = Object.entries(balances)
-  const primaryCurrency =
-    balances.USDC !== undefined
-      ? 'USDC'
-      : balances.EURC !== undefined
-        ? 'EURC'
-        : balances.USD !== undefined
-          ? 'USD'
-          : (balanceEntries[0]?.[0] ?? 'USDC')
-  const totalBalance = money(balances[primaryCurrency] ?? 0, primaryCurrency)
-
-  const chip = useMemo(() => {
-    const now = new Date(anchorTs)
-    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const thisMonth = `${now.getFullYear()}-${now.getMonth()}`
-    const prevMonth = `${prevDate.getFullYear()}-${prevDate.getMonth()}`
-    const [cur, prev] = [thisMonth, prevMonth].map((k) =>
-      settled
-        .filter((t) => {
-          const d = new Date(t.created_at)
-          return t.direction === 'in' && `${d.getFullYear()}-${d.getMonth()}` === k
-        })
-        .reduce((a, t) => a + usdMajor(t), 0),
-    )
-    if (cur > 0 && prev > 0) {
-      const pct = Math.round(((cur - prev) / prev) * 100)
-      return `${pct >= 0 ? '+' : ''}${pct}%`
-    }
-    return null
-  }, [settled, anchorTs])
 
   const q = query.trim().toLowerCase()
   const visible = txns
@@ -224,24 +83,19 @@ export function Dashboard({ session }: { session: Session }) {
     })
     .slice(0, 8)
 
-  const isBlocked = profile?.status === 'blocked' || profile?.status === 'deactivated'
-  const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
-  const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
-  const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
   const openKyc = () => navigate('/kyc')
-  const settlementRail = accounts[0]?.rail_out || runtimeConfig?.default_settlement_rail || 'bnb'
 
   if (loading) {
     return (
       <div className="min-h-screen bg-paper pb-24 text-ink md:pb-14">
         <AppRail active="home" />
-        <PageLoader />
+        <InlinePageLoader />
       </div>
     )
   }
 
   return (
-    <div className="page-enter min-h-screen bg-paper pb-24 text-ink md:pb-14">
+    <div className="min-h-screen bg-paper pb-24 text-ink md:pb-14">
       <AppRail active="home" />
 
       <div className="mx-auto max-w-7xl px-5 pt-8 md:px-8">
@@ -265,18 +119,11 @@ export function Dashboard({ session }: { session: Session }) {
             <LivePill syncing={syncing} />
 
             <div className="relative hidden sm:block">
-              <svg
-                viewBox="0 0 24 24"
-                className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                fill="none"
-                stroke="currentColor"
+              <Icon
+                d={ICONS.search}
                 strokeWidth={2}
-                strokeLinecap="round"
-                aria-hidden
-              >
-                <circle cx={11} cy={11} r={7} />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
+                className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -308,80 +155,25 @@ export function Dashboard({ session }: { session: Session }) {
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_390px]">
           <main className="min-w-0">
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.25fr_1fr]">
-              <div className="relative overflow-hidden rounded-[32px] border border-[#33461F] bg-[#163300] p-7 text-[#F4FAEB]">
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(60% 70% at 95% 0%, rgba(159,232,112,0.2) 0%, rgba(22,51,0,0) 70%)',
-                  }}
-                />
-                <div className="relative">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#C9E3AE]">
-                      Total Wallet Balance
-                    </span>
-                    <span className="rounded-full bg-[#244711] px-3 py-1 text-[11px] font-bold text-[#9FE870]">
-                      {settlementRail}
-                    </span>
-                  </div>
-                  <p className="mt-3 font-mono text-3xl font-extrabold tracking-tight text-[#F4FAEB] tabular-nums sm:text-4xl">
-                    {totalBalance}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs text-[#C9E3AE]">
-                    {balanceEntries.length === 0 ? (
-                      <span>No settled wallet balances yet</span>
-                    ) : (
-                      balanceEntries.map(([c, amt]) => (
-                        <span
-                          key={c}
-                          className="rounded-full border border-[#33461F] bg-[#12260A] px-3 py-1 font-mono font-semibold"
-                        >
-                          {money(amt, c)}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                  <div className="mt-6 flex flex-wrap gap-2.5">
-                    <PillButton
-                      variant="lime"
-                      size="sm"
-                      onClick={() => (isVerified ? setShowSend(true) : openKyc())}
-                    >
-                      {isVerified ? 'Send money' : 'Complete verification'}
-                    </PillButton>
-                    <button
-                      type="button"
-                      onClick={openKyc}
-                      className="inline-flex h-9 items-center rounded-full border border-[#33461F] bg-[#12260A] px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:border-[#9FE870]/60"
-                    >
-                      Add money / Setup
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <BalanceHeroCard
+                settlementRail={settlementRail}
+                totalBalance={totalBalance}
+                balanceEntries={balanceEntries}
+                isVerified={isVerified}
+                onSendMoney={() => setShowSend(true)}
+                onOpenKyc={openKyc}
+              />
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <StatCard
                   title="Received (12m)"
-                  value={
-                    '$' +
-                    depositYear
-                      .reduce((a, t) => a + usdMajor(t), 0)
-                      .toLocaleString('en-US', { maximumFractionDigits: 2 })
-                  }
+                  value={'$' + inflowYearUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                   sub="Settled incoming rails (USD eq.)"
                   icon={<Icon d={ICONS.inArrow} className="h-4 w-4" />}
                 />
                 <StatCard
                   title="Sent out (12m)"
-                  value={
-                    '$' +
-                    sendYear
-                      .reduce((a, t) => a + usdMajor(t), 0)
-                      .toLocaleString('en-US', { maximumFractionDigits: 2 })
-                  }
+                  value={'$' + outflowYearUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                   sub="Settled global payouts (USD eq.)"
                   icon={<Icon d={ICONS.outArrow} className="h-4 w-4" />}
                 />
@@ -411,51 +203,7 @@ export function Dashboard({ session }: { session: Session }) {
               onCheckMicroDeposits={(id) => void handleCheckMicroDeposits(id)}
             />
 
-            <SectionCard
-              title="Linked Wallets"
-              action={
-                <PillButton variant="secondary" size="sm" onClick={openKyc}>
-                  Manage
-                </PillButton>
-              }
-            >
-              {wallets.length === 0 ? (
-                <p className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs leading-relaxed text-muted">
-                  No settlement wallet yet — create a 1-click Due MPC Vault or connect your 0x
-                  address on Setup.
-                </p>
-              ) : (
-                <div className="mt-5 space-y-2.5">
-                  {wallets.map((w) => (
-                    <div
-                      key={w.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 px-4 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-ink">
-                            {w.kind === 'due_vault'
-                              ? 'Due MPC Vault'
-                              : `External (${w.network_family})`}
-                          </span>
-                          {w.is_primary && <StatusPill tone="ok">Primary</StatusPill>}
-                        </div>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                          {w.address}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void copy(w.address, w.id)}
-                        className="rounded-full border border-line bg-paper px-3 py-1 text-[11px] font-bold text-ink transition-colors hover:bg-spring"
-                      >
-                        {isCopied(w.id) ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
+            <WalletsSummaryCard wallets={wallets} onOpenKyc={openKyc} />
           </aside>
         </div>
       </div>

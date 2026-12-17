@@ -4,15 +4,15 @@
 */
 
 import { Link } from 'react-router-dom'
-import { SiteFooter } from '../../components/SiteFooter'
-import { SiteHeader } from '../../components/SiteHeader'
+import { SiteFooter } from '../../components/layout/SiteFooter'
+import { SiteHeader } from '../../components/layout/SiteHeader'
 import { PRIVACY, TERMS } from '../../constants/legal'
 
 export function LegalPage({ kind }: { kind: 'terms' | 'privacy' }) {
   const doc = kind === 'terms' ? TERMS : PRIVACY
 
   return (
-    <main className="page-enter min-h-screen bg-[#FDFDFC] text-[#163300]">
+    <main className="min-h-screen bg-[#FDFDFC] text-[#163300]">
       <SiteHeader anchorPrefix="/" />
 
       <div className="bg-[#12260A]">

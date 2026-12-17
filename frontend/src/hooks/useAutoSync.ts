@@ -63,12 +63,7 @@ export function useAutoSync(
   )
 
   useEffect(() => {
-    let cancelled = false
-    const bootstrap = async () => {
-      if (!hasCache) await run(false, true)
-      if (!cancelled) await run(true, !hasCache)
-    }
-    void bootstrap()
+    void run(true, !hasCache)
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') void run(true, false)
@@ -77,7 +72,6 @@ export function useAutoSync(
     document.addEventListener('visibilitychange', onVisible)
 
     return () => {
-      cancelled = true
       window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }

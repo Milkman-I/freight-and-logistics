@@ -3,9 +3,11 @@
    Maps backend status strings to a visual tone for StatusPill.
    ============================================================ */
 
+import type { UserProfile } from '../types/user'
+
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral' | 'lime'
 
-export const PENDING_ENDORSEMENT_STATUSES = new Set([
+const PENDING_ENDORSEMENT_STATUSES = new Set([
   'requested',
   'pending',
   'under_review',
@@ -13,12 +15,11 @@ export const PENDING_ENDORSEMENT_STATUSES = new Set([
   'awaiting_approval',
 ])
 
-export const FAILED_ENDORSEMENT_STATUSES = new Set([
-  'processing_error',
-  'rejected',
-  'failed',
-  'revoked',
-])
+const FAILED_ENDORSEMENT_STATUSES = new Set(['processing_error', 'rejected', 'failed', 'revoked'])
+
+export function isBlockedProfile(profile: UserProfile | null | undefined): boolean {
+  return profile?.status === 'blocked' || profile?.status === 'deactivated'
+}
 
 export function isEndorsementPending(status: string): boolean {
   return PENDING_ENDORSEMENT_STATUSES.has(status.toLowerCase())

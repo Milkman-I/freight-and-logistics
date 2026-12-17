@@ -3,7 +3,7 @@
    All marketing copy lives here so pages stay lean.
    ============================================================ */
 
-import type { ICONS } from '../components/iconPaths'
+import type { ICONS } from '../components/icons'
 
 type IconKey = keyof typeof ICONS
 

@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Icon } from '../../../components/icons'
-import { ICONS } from '../../../components/iconPaths'
+import { Icon, ICONS } from '../../../components/icons'
 
 const CORRIDORS = [
   {

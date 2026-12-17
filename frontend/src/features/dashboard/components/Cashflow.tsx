@@ -6,37 +6,14 @@
 import { useMemo, useState } from 'react'
 import { EmptyState, SectionCard } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
-import { isSettled, money, usdMajor } from '../../../utils/format'
+import { buildMonthlyCashflow, money } from '../../../utils/format'
 
 const LIME = '#9FE870'
 
 export function Cashflow({ transactions }: { transactions: TransferRow[] }) {
   const [anchorTs] = useState(() => Date.now())
 
-  const flow = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat('en', { month: 'short' })
-    const now = new Date(anchorTs)
-    const year = now.getFullYear()
-    const slots = Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(year, now.getMonth() - (11 - i), 1)
-      return {
-        key: `${d.getFullYear()}-${d.getMonth()}`,
-        label: fmt.format(d),
-        year: d.getFullYear(),
-        major: 0,
-      }
-    })
-    const idx = new Map(slots.map((s, i) => [s.key, i]))
-    for (const t of transactions.filter(isSettled)) {
-      const d = new Date(t.created_at)
-      const i = idx.get(`${d.getFullYear()}-${d.getMonth()}`)
-      if (i !== undefined) {
-        slots[i].major += (t.direction === 'in' ? 1 : -1) * usdMajor(t)
-      }
-    }
-    const max = Math.max(...slots.map((s) => Math.abs(s.major)), 0)
-    return { slots, max }
-  }, [transactions, anchorTs])
+  const flow = useMemo(() => buildMonthlyCashflow(transactions, anchorTs), [transactions, anchorTs])
 
   return (
     <SectionCard

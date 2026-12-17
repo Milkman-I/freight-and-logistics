@@ -4,8 +4,9 @@
    ============================================================ */
 
 import {
-  ApiError,
+  extractList,
   getWalletBalance,
+  isOnboardingNotStartedError,
   listRecipients,
   listTransfers,
   listVirtualAccounts,
@@ -23,7 +24,7 @@ type DashboardMoney = {
 
 function swallowOnboardingPending<T>(fallback: T) {
   return (err: unknown): T => {
-    if (err instanceof ApiError && err.status === 409 && err.code === 'onboarding_not_started') {
+    if (isOnboardingNotStartedError(err)) {
       return fallback
     }
     throw err
@@ -35,19 +36,6 @@ type BalanceEntry = {
   currency?: string
   balance?: string | number
   amount?: string | number
-}
-
-function extractBalanceEntries(raw: unknown): BalanceEntry[] {
-  if (Array.isArray(raw)) return raw as BalanceEntry[]
-  if (raw && typeof raw === 'object') {
-    const obj = raw as Record<string, unknown>
-    for (const key of ['balances', 'items', 'tokens']) {
-      if (Array.isArray(obj[key])) {
-        return obj[key] as BalanceEntry[]
-      }
-    }
-  }
-  return []
 }
 
 export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney> {
@@ -64,7 +52,7 @@ export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney>
   )
 
   for (const res of balanceResults) {
-    for (const entry of extractBalanceEntries(res)) {
+    for (const entry of extractList(res, 'balances', 'items', 'tokens') as BalanceEntry[]) {
       const cur = String(entry.token ?? entry.currency ?? '').toUpperCase()
       const num = Number(entry.balance ?? entry.amount ?? 0)
       if (!cur || Number.isNaN(num) || num === 0) continue

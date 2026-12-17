@@ -16,7 +16,7 @@ export type DepositField = {
   mask?: boolean
 }
 
-export type RecipientFieldKey = 'routing' | 'account' | 'iban' | 'swiftCode' | 'currency'
+type RecipientFieldKey = 'routing' | 'account' | 'iban' | 'swiftCode' | 'currency'
 
 export type RecipientFieldSpec = {
   key: RecipientFieldKey
@@ -41,14 +41,12 @@ export type RecipientInput = {
 export interface BankRailDefinition {
   schema: string
   currencies: string[]
-  asyncProvisioning: boolean
-  firstPartyOnly: boolean
+  isGeneric?: boolean
   requiresInstitutionLookup: boolean
   defaultInstitutionCountry?: string
   institutionCountryOptions?: { value: string; label: string }[]
   needsBeneficiaryAddress: boolean
   knownEndorsements: string[]
-  complianceNotes: string[]
   display: DisplayMeta
   recipientFields: RecipientFieldSpec[]
   validateRecipient: (input: RecipientInput) => string | null

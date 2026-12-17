@@ -3,14 +3,7 @@
    ============================================================ */
 
 import { useState } from 'react'
-import {
-  CurrencyIcon,
-  type Notice,
-  NoticeBanner,
-  SectionCard,
-  Select,
-  StatusPill,
-} from '../../../components/ui'
+import { CurrencyIcon, SectionCard, Select, StatusPill } from '../../../components/ui'
 import type {
   AvailableBankChannel,
   ComplianceTask,
@@ -23,6 +16,7 @@ import {
   bankRailInfo,
   resolveOptionalEndorsement,
 } from '../../../utils/accounts'
+import { formatWalletLabel } from '../../../utils/format'
 import { isEndorsementFailed, isEndorsementPending, statusTone } from '../../../utils/status'
 
 function OptionalEndorsementControl({
@@ -63,7 +57,7 @@ function OptionalEndorsementControl({
         type="button"
         onClick={() => onRequestEndorsement(opt.code, rail)}
         disabled={busyAction !== null}
-        className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:border-[#163300] hover:text-[#163300] disabled:pointer-events-none disabled:opacity-50`}
+        className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:border-moss hover:text-moss disabled:pointer-events-none disabled:opacity-50 dark:hover:border-lime dark:hover:text-lime`}
       >
         {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : 'Unlock Named'}
       </button>
@@ -81,8 +75,6 @@ export function BankAccountsSection({
   endorsements,
   tasks,
   busyAction,
-  notice,
-  onDismissNotice,
   onOpenBankAccount,
   onRequestEndorsement,
   onResumeTask,
@@ -95,8 +87,6 @@ export function BankAccountsSection({
   endorsements: EndorsementSummary[]
   tasks: ComplianceTask[]
   busyAction: string | null
-  notice?: Notice | null
-  onDismissNotice?: () => void
   onOpenBankAccount: (rail: AvailableBankChannel) => void
   onRequestEndorsement: (code: string, rail: AvailableBankChannel) => void
   onResumeTask: (task: ComplianceTask) => void
@@ -141,7 +131,7 @@ export function BankAccountsSection({
             onChange={onSelectWallet}
             options={wallets.map((w) => ({
               value: w.id,
-              label: `${w.kind === 'due_vault' ? 'MPC Vault' : w.network_family.toUpperCase()} (${w.address.slice(0, 8)}…)`,
+              label: formatWalletLabel(w, { includeAddress: true, compact: true }),
             }))}
             className="w-full sm:w-64"
           />
@@ -157,7 +147,8 @@ export function BankAccountsSection({
             {opened.map((acc) => {
               const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
               const matchingRail = availableRails.find(
-                (r) => r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
+                (r) =>
+                  r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
               )
               const opt = matchingRail
                 ? resolveOptionalEndorsement(
@@ -200,7 +191,6 @@ export function BankAccountsSection({
       )}
 
       <div className="mt-6 border-t border-line pt-5">
-        {notice && <NoticeBanner notice={notice} onDismiss={onDismissNotice} className="mb-4" />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             {opened.length > 0 ? 'Add another account' : 'Available currencies'}

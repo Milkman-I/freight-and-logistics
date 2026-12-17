@@ -7,29 +7,27 @@
 import { Fragment, useCallback, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import { AppRail } from '../../components/AppRail'
-import { ICONS } from '../../components/iconPaths'
-import { Icon } from '../../components/icons'
+import { AppRail } from '../../components/layout/AppRail'
 import {
   EmptyState,
+  InlinePageLoader,
   Kicker,
   LivePill,
   type Notice,
   NoticeBanner,
-  PageLoader,
   PillButton,
   SectionCard,
   Select,
-  StatusPill,
 } from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
-import { ApiError, listTransfers } from '../../services/api'
+import { isOnboardingNotStartedError, listTransfers } from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
 import type { TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
-import { fmtDate, isSettled, money, usdMajor } from '../../utils/format'
+import { isSettled, money, sumSettledUsd } from '../../utils/format'
 import { statusTone } from '../../utils/status'
+import { TransferRowItem } from '../transfers/components/TransferRowItem'
 
 type StatusGroup = 'all' | 'settled' | 'pending' | 'failed'
 
@@ -67,11 +65,7 @@ export function ActivityPage({ session }: { session: Session }) {
         setTxns(rows)
         writeCache(user.id, 'activity', rows)
       } catch (err) {
-        if (
-          err instanceof ApiError &&
-          err.status === 409 &&
-          err.code === 'onboarding_not_started'
-        ) {
+        if (isOnboardingNotStartedError(err)) {
           setTxns([])
           writeCache(user.id, 'activity', [])
         } else {
@@ -121,20 +115,8 @@ export function ActivityPage({ session }: { session: Session }) {
     [txns, direction, statusGroup, currencyFilter, q],
   )
 
-  const settledInTotal = useMemo(
-    () =>
-      filtered
-        .filter((t) => t.direction === 'in' && isSettled(t))
-        .reduce((sum, t) => sum + usdMajor(t), 0),
-    [filtered],
-  )
-  const settledOutTotal = useMemo(
-    () =>
-      filtered
-        .filter((t) => t.direction === 'out' && isSettled(t))
-        .reduce((sum, t) => sum + usdMajor(t), 0),
-    [filtered],
-  )
+  const settledInTotal = useMemo(() => sumSettledUsd(filtered, 'in'), [filtered])
+  const settledOutTotal = useMemo(() => sumSettledUsd(filtered, 'out'), [filtered])
 
   function handleExportCsv() {
     if (filtered.length === 0) return
@@ -173,13 +155,13 @@ export function ActivityPage({ session }: { session: Session }) {
     return (
       <main className="min-h-screen bg-paper pb-24 text-ink md:pb-16">
         <AppRail active="history" />
-        <PageLoader />
+        <InlinePageLoader />
       </main>
     )
   }
 
   return (
-    <main className="page-enter min-h-screen bg-paper pb-24 text-ink md:pb-16">
+    <main className="min-h-screen bg-paper pb-24 text-ink md:pb-16">
       <AppRail active="history" />
 
       <div className="mx-auto max-w-7xl px-5 pt-8 md:px-8">
@@ -307,55 +289,11 @@ export function ActivityPage({ session }: { session: Session }) {
                     const isOpen = expandedId === t.id
                     return (
                       <Fragment key={t.id}>
-                        <tr
+                        <TransferRowItem
+                          transfer={t}
+                          showDateColumn
                           onClick={() => setExpandedId(isOpen ? null : t.id)}
-                          className="cursor-pointer border-b border-line/60 transition-colors hover:bg-fog/50"
-                        >
-                          <td className="py-4 pr-4">
-                            <div className="flex items-center gap-3">
-                              <span
-                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
-                                  t.direction === 'in'
-                                    ? 'border-lime/60 bg-spring text-moss dark:text-lime'
-                                    : 'border-line bg-fog text-muted'
-                                }`}
-                              >
-                                <Icon
-                                  d={t.direction === 'in' ? ICONS.inArrow : ICONS.outArrow}
-                                  className="h-4 w-4"
-                                />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="truncate font-bold text-ink">
-                                  {t.description ||
-                                    (t.direction === 'in'
-                                      ? 'Incoming deposit'
-                                      : 'Outgoing transfer')}
-                                </p>
-                                <p className="truncate text-xs text-muted">
-                                  {t.counterparty || t.category || 'Transfer'}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-4 pr-4 font-mono text-xs font-bold uppercase text-muted">
-                            {t.rail ?? '—'}
-                          </td>
-                          <td className="py-4 pr-4">
-                            <StatusPill tone={statusTone(t.status)}>
-                              {t.status.replace(/_/g, ' ')}
-                            </StatusPill>
-                          </td>
-                          <td className="py-4 pr-4 text-xs text-muted">{fmtDate(t.created_at)}</td>
-                          <td
-                            className={`py-4 text-right font-mono font-extrabold tabular-nums ${
-                              t.direction === 'in' ? 'text-moss dark:text-lime' : 'text-ink'
-                            }`}
-                          >
-                            {t.direction === 'in' ? '+' : '−'}
-                            {money(t.amount, t.currency)}
-                          </td>
-                        </tr>
+                        />
 
                         {isOpen && (
                           <tr className="border-b border-line bg-fog/45">

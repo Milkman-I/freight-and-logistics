@@ -2,7 +2,7 @@
    kyc/components/OnboardingForm — Stage 1 Individual KYC / Business KYB form.
    ============================================================ */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FieldLabel, PillButton, SectionCard, Select, TextInput } from '../../../components/ui'
 import { getCategories, getCountries } from '../../../services/api'
 import { readCache, writeCache } from '../../../services/cache'
@@ -24,7 +24,6 @@ export function OnboardingForm({
   }) => Promise<void>
 }) {
   const [accountType, setAccountType] = useState<AccountType>('individual')
-  const accountTypeRef = useRef<AccountType>('individual')
   const [legalName, setLegalName] = useState<string | null>(null)
   const effectiveLegalName = legalName ?? initialLegalName
   const [countries, setCountries] = useState<MetaCountry[]>(
@@ -34,14 +33,19 @@ export function OnboardingForm({
     const cached = readCache<MetaCountry[]>('meta', 'countries') ?? []
     return cached.some((c) => c.code === 'US') ? 'US' : (cached[0]?.code ?? '')
   })
-  const [categories, setCategories] = useState<MetaCategory[]>(
-    () => readCache<MetaCategory[]>('meta', 'categories:individual') ?? [],
-  )
-  const [category, setCategory] = useState(() => {
-    const cached = readCache<MetaCategory[]>('meta', 'categories:individual') ?? []
-    return cached[0]?.code ?? ''
+  const [categoriesByType, setCategoriesByType] = useState<
+    Partial<Record<AccountType, MetaCategory[]>>
+  >(() => {
+    const cached = readCache<MetaCategory[]>('meta', 'categories:individual')
+    return cached && cached.length > 0 ? { individual: cached } : {}
   })
+  const [category, setCategory] = useState('')
   const [metaError, setMetaError] = useState(false)
+
+  const categories = categoriesByType[accountType] ?? []
+  const effectiveCategory = categories.some((c) => c.code === category)
+    ? category
+    : (categories[0]?.code ?? '')
 
   useEffect(() => {
     if (countries.length > 0) return
@@ -63,44 +67,35 @@ export function OnboardingForm({
   }, [countries.length])
 
   useEffect(() => {
-    if (categories.length > 0) return
-    const targetType = accountType
-    void getCategories(targetType)
+    let cancelled = false
+    const cacheKey = `categories:${accountType}`
+    const cached = readCache<MetaCategory[]>('meta', cacheKey)
+    if (cached && cached.length > 0) return
+    void getCategories(accountType)
       .then((list) => {
-        if (accountTypeRef.current !== targetType) return
-        setCategories(list)
-        writeCache('meta', `categories:${targetType}`, list)
-        if (list.length > 0) {
-          setCategory((prev) => (list.some((c) => c.code === prev) ? prev : list[0].code))
-        }
+        if (cancelled) return
+        setCategoriesByType((prev) => ({ ...prev, [accountType]: list }))
+        writeCache('meta', cacheKey, list)
       })
-      .catch(() => setMetaError(true))
-  }, [accountType, categories.length])
+      .catch(() => {
+        if (!cancelled) setMetaError(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accountType])
 
   function handleTypeChange(nextType: AccountType) {
-    accountTypeRef.current = nextType
     setAccountType(nextType)
     setMetaError(false)
-    const cacheKey = `categories:${nextType}`
-    const cached = readCache<MetaCategory[]>('meta', cacheKey)
+    const cached = readCache<MetaCategory[]>('meta', `categories:${nextType}`)
     if (cached && cached.length > 0) {
-      setCategories(cached)
-      setCategory((prev) => (cached.some((c) => c.code === prev) ? prev : cached[0].code))
-      return
+      setCategoriesByType((prev) => ({ ...prev, [nextType]: cached }))
     }
-    void getCategories(nextType)
-      .then((list) => {
-        if (accountTypeRef.current !== nextType) return
-        setCategories(list)
-        writeCache('meta', cacheKey, list)
-        if (list.length > 0) {
-          setCategory((prev) => (list.some((c) => c.code === prev) ? prev : list[0].code))
-        }
-      })
-      .catch(() => setMetaError(true))
   }
 
-  const metaReady = countries.length > 0 && categories.length > 0 && Boolean(country && category)
+  const metaReady =
+    countries.length > 0 && categories.length > 0 && Boolean(country && effectiveCategory)
 
   return (
     <SectionCard
@@ -128,7 +123,12 @@ export function OnboardingForm({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          void onSubmit({ type: accountType, name: effectiveLegalName, country, category })
+          void onSubmit({
+            type: accountType,
+            name: effectiveLegalName,
+            country,
+            category: effectiveCategory,
+          })
         }}
         className="mt-6 space-y-4"
       >
@@ -159,7 +159,7 @@ export function OnboardingForm({
           <div>
             <FieldLabel>Category</FieldLabel>
             <Select
-              value={category}
+              value={effectiveCategory}
               onChange={setCategory}
               options={
                 categories.length > 0
@@ -171,7 +171,7 @@ export function OnboardingForm({
         </div>
 
         {metaError && !metaReady && (
-          <p className="text-xs text-[#9B1C12]">
+          <p className="text-xs text-danger">
             Could not load supported countries/categories from the backend. Refresh to retry.
           </p>
         )}

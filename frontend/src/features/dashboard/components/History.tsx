@@ -3,12 +3,9 @@
    ============================================================ */
 
 import { Link } from 'react-router-dom'
-import { ICONS } from '../../../components/iconPaths'
-import { Icon } from '../../../components/icons'
-import { EmptyState, SectionCard, Select, StatusPill } from '../../../components/ui'
+import { EmptyState, SectionCard, Select } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
-import { fmtDate, money } from '../../../utils/format'
-import { statusTone } from '../../../utils/status'
+import { TransferRowItem } from '../../transfers/components/TransferRowItem'
 
 export type TypeFilter = 'all' | 'in' | 'out'
 
@@ -80,50 +77,7 @@ export function History({
             </thead>
             <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
               {visible.map((t) => (
-                <tr key={t.id} className="border-b border-line/60 last:border-0">
-                  <td className="py-4 pr-4">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
-                          t.direction === 'in'
-                            ? 'border-lime/60 bg-spring text-moss dark:text-lime'
-                            : 'border-line bg-fog text-muted'
-                        }`}
-                      >
-                        <Icon
-                          d={t.direction === 'in' ? ICONS.inArrow : ICONS.outArrow}
-                          className="h-4 w-4"
-                        />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-ink">
-                          {t.description ||
-                            (t.direction === 'in' ? 'Incoming deposit' : 'Outgoing transfer')}
-                        </p>
-                        <p className="text-xs text-muted">
-                          {fmtDate(t.created_at)}
-                          {t.counterparty ? ` · ${t.counterparty}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-4 pr-4 font-mono text-xs font-bold uppercase text-muted">
-                    {t.rail ?? '—'}
-                  </td>
-                  <td className="py-4 pr-4">
-                    <StatusPill tone={statusTone(t.status)}>
-                      {t.status.replace(/_/g, ' ')}
-                    </StatusPill>
-                  </td>
-                  <td
-                    className={`py-4 text-right font-mono font-extrabold tabular-nums ${
-                      t.direction === 'in' ? 'text-moss dark:text-lime' : 'text-ink'
-                    }`}
-                  >
-                    {t.direction === 'in' ? '+' : '−'}
-                    {money(t.amount, t.currency)}
-                  </td>
-                </tr>
+                <TransferRowItem key={t.id} transfer={t} />
               ))}
             </tbody>
           </table>
