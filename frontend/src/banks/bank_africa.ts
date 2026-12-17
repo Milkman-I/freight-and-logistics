@@ -3,7 +3,6 @@ import type { BankRailDefinition } from './types'
 
 export const bankAfricaRail: BankRailDefinition = {
   schema: 'bank_africa',
-  aliases: ['bank_ng'],
   currencies: ['NGN'],
   asyncProvisioning: false,
   firstPartyOnly: false,
@@ -43,7 +42,7 @@ export const bankAfricaRail: BankRailDefinition = {
     return null
   },
   buildRecipientDetails: (input) => ({
-    schema: input.schema,
+    schema: 'bank_africa',
     financialInstitutionId: input.routing.trim(),
     accountNumber: input.account.trim(),
     accountName: input.displayName,

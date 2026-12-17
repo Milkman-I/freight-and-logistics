@@ -3,7 +3,6 @@ import type { BankRailDefinition, DepositField } from './types'
 
 export const bankSepaRail: BankRailDefinition = {
   schema: 'bank_sepa',
-  aliases: [],
   currencies: ['EUR'],
   asyncProvisioning: false,
   firstPartyOnly: false,

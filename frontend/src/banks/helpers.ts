@@ -35,7 +35,6 @@ export function createGenericBankRail(schema: string): BankRailDefinition {
       .toUpperCase() || 'BANK'
   return {
     schema,
-    aliases: [],
     currencies: [],
     asyncProvisioning: false,
     firstPartyOnly: false,
@@ -61,7 +60,7 @@ export function createGenericBankRail(schema: string): BankRailDefinition {
       schema: input.schema,
       ...input.ownerFields,
       accountNumber: input.account.trim(),
-      ...(input.routing.trim() ? { bankCode: input.routing.trim() } : {}),
+      ...(input.routing.trim() ? { routingNumber: input.routing.trim() } : {}),
     }),
     extractDepositFields: defaultExtractDepositFields,
   }

@@ -3,7 +3,6 @@ import type { BankRailDefinition } from './types'
 
 export const bankCoBrebRail: BankRailDefinition = {
   schema: 'bank_co_breb',
-  aliases: [],
   currencies: ['COP'],
   asyncProvisioning: true,
   firstPartyOnly: false,

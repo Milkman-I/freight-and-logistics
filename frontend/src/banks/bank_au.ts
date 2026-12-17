@@ -3,7 +3,6 @@ import type { BankRailDefinition } from './types'
 
 export const bankAuRail: BankRailDefinition = {
   schema: 'bank_au',
-  aliases: [],
   currencies: ['AUD'],
   asyncProvisioning: false,
   firstPartyOnly: true,

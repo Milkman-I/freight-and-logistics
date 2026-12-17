@@ -34,15 +34,6 @@ async def get_transfer_by_external_id(user_id: str, external_id: str) -> dict[st
     )
 
 
-async def get_transfer_by_due_id(
-    due_transfer_id: str, *, columns: str = "*"
-) -> dict[str, Any] | None:
-    """Fetch a transfer by Due transfer ID."""
-    return await get_supabase_client().fetch_one(
-        "transfers", {"due_transfer_id": due_transfer_id}, columns=columns
-    )
-
-
 async def save_transfer(row: dict[str, Any]) -> dict[str, Any]:
     """Upsert a transfer on due_transfer_id."""
     return await get_supabase_client().upsert_one("transfers", row, on_conflict="due_transfer_id")

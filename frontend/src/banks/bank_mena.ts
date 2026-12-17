@@ -3,7 +3,6 @@ import type { BankRailDefinition, DepositField } from './types'
 
 export const bankMenaRail: BankRailDefinition = {
   schema: 'bank_mena',
-  aliases: ['bank_ae'],
   currencies: ['AED'],
   asyncProvisioning: true,
   firstPartyOnly: false,
@@ -26,14 +25,14 @@ export const bankMenaRail: BankRailDefinition = {
   },
   recipientFields: [{ key: 'iban', placeholder: 'IBAN (e.g. AE07...)' }],
   validateRecipient: (input) => {
-    if (input.schema === 'bank_mena' && !input.addressComplete) return ADDRESS_REQUIRED_MSG
+    if (!input.addressComplete) return ADDRESS_REQUIRED_MSG
     return input.iban.trim() ? null : 'Enter a valid IBAN.'
   },
   buildRecipientDetails: (input) => ({
-    schema: input.schema,
+    schema: 'bank_mena',
     ...input.ownerFields,
     IBAN: input.iban.trim().replace(/\s+/g, '').toUpperCase(),
-    ...(input.schema === 'bank_mena' ? { beneficiaryAddress: input.addressPayload } : {}),
+    beneficiaryAddress: input.addressPayload,
   }),
   extractDepositFields: (acc) => {
     const details = acc.details as Record<string, unknown> | null

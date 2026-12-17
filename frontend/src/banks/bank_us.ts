@@ -3,7 +3,6 @@ import type { BankRailDefinition, DepositField } from './types'
 
 export const bankUsRail: BankRailDefinition = {
   schema: 'bank_us',
-  aliases: [],
   currencies: ['USD'],
   asyncProvisioning: true,
   firstPartyOnly: false,

@@ -40,7 +40,6 @@ export type RecipientInput = {
 
 export interface BankRailDefinition {
   schema: string
-  aliases: string[]
   currencies: string[]
   asyncProvisioning: boolean
   firstPartyOnly: boolean

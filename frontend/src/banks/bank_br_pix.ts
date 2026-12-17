@@ -3,7 +3,6 @@ import type { BankRailDefinition } from './types'
 
 export const bankBrPixRail: BankRailDefinition = {
   schema: 'bank_br_pix',
-  aliases: ['bank_brazil'],
   currencies: ['BRL'],
   asyncProvisioning: false,
   firstPartyOnly: false,
@@ -26,7 +25,7 @@ export const bankBrPixRail: BankRailDefinition = {
   recipientFields: [{ key: 'account', placeholder: 'PIX Key (CPF / email / EVP)' }],
   validateRecipient: (input) => (input.account.trim() ? null : 'Enter a valid PIX key.'),
   buildRecipientDetails: (input) => ({
-    schema: input.schema,
+    schema: 'bank_br_pix',
     pixKey: input.account.trim(),
   }),
   extractDepositFields: (acc) => {

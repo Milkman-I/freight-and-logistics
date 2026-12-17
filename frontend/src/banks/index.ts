@@ -29,9 +29,6 @@ const CANONICAL_BANKS: BankRailDefinition[] = [
 const REGISTRY = new Map<string, BankRailDefinition>()
 for (const bank of CANONICAL_BANKS) {
   REGISTRY.set(bank.schema, bank)
-  for (const alias of bank.aliases) {
-    REGISTRY.set(alias, bank)
-  }
 }
 
 export function getBankRail(schema: string): BankRailDefinition {
