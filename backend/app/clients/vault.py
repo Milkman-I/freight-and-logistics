@@ -12,6 +12,47 @@ from app.core.security import (
 )
 
 
+def _extract_challenge_params(exc: DueAPIError) -> tuple[str, str]:
+    data = exc.raw.get("data")
+    data_dict = data if isinstance(data, dict) else {}
+    challenge_id = data_dict.get("challengeIdentifier")
+    factors = data_dict.get("factors")
+    key_factor = factors.get("Key") if isinstance(factors, dict) else None
+    client_data = key_factor.get("clientData") if isinstance(key_factor, dict) else None
+    if not challenge_id or not client_data:
+        raise DueAPIError(
+            502,
+            "vault_challenge_malformed",
+            "Due vault challenge response missing challengeIdentifier or clientData.",
+        ) from exc
+    return str(challenge_id), str(client_data)
+
+
+def _build_signed_body(
+    body: dict[str, Any],
+    *,
+    cred_id: str,
+    private_key: Any,
+    challenge_id: str,
+    client_data: str,
+) -> dict[str, Any]:
+    sig = sign_ecdsa_p256_base64url(private_key, client_data)
+    return {
+        **body,
+        "signature": {
+            "challengeIdentifier": challenge_id,
+            "firstFactor": {
+                "kind": "Key",
+                "credentialAssertion": {
+                    "credId": cred_id,
+                    "clientData": client_data,
+                    "signature": sig,
+                },
+            },
+        },
+    }
+
+
 class VaultClient:
     """Helper for Due MPC Vault Pattern 1 (credential init) and Pattern 2 (403 challenge)."""
 
@@ -55,69 +96,32 @@ class VaultClient:
             },
         )
 
-    async def _challenge_response(
-        self, path: str, body: dict[str, Any], *, delegated_user_id: str | None = None
-    ) -> dict[str, Any]:
+    async def _challenge_response(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         """Execute Pattern 2 challenge-response flow against a /v1/vaults endpoint."""
         cred_id, private_key = self._require_signing_config()
         try:
-            return await self._due.post(
-                path,
-                json_body=body,
-                delegated_user_id=delegated_user_id,
-            )
+            return await self._due.post(path, json_body=body)
         except DueAPIError as exc:
             if exc.status_code != 403 or exc.code != DueErrorCode.ACTION_SIGNATURE_REQUIRED:
                 raise
-            data = exc.raw.get("data")
-            data_dict = data if isinstance(data, dict) else {}
-            challenge_id = data_dict.get("challengeIdentifier")
-            factors = data_dict.get("factors")
-            key_factor = factors.get("Key") if isinstance(factors, dict) else None
-            client_data = key_factor.get("clientData") if isinstance(key_factor, dict) else None
-            if not challenge_id or not client_data:
-                raise DueAPIError(
-                    502,
-                    "vault_challenge_malformed",
-                    "Due vault challenge response missing challengeIdentifier or clientData.",
-                ) from exc
-
-            sig = sign_ecdsa_p256_base64url(private_key, str(client_data))
-            signed_body = {
-                **body,
-                "signature": {
-                    "challengeIdentifier": challenge_id,
-                    "firstFactor": {
-                        "kind": "Key",
-                        "credentialAssertion": {
-                            "credId": cred_id,
-                            "clientData": client_data,
-                            "signature": sig,
-                        },
-                    },
-                },
-            }
-            return await self._due.post(
-                path,
-                json_body=signed_body,
-                delegated_user_id=delegated_user_id,
+            challenge_id, client_data = _extract_challenge_params(exc)
+            signed_body = _build_signed_body(
+                body,
+                cred_id=cred_id,
+                private_key=private_key,
+                challenge_id=challenge_id,
+                client_data=client_data,
             )
+            return await self._due.post(path, json_body=signed_body)
 
-    async def create_vault(self, *, delegated_user_id: str | None = None) -> dict[str, Any]:
+    async def create_vault(self) -> dict[str, Any]:
         """Create a new MPC Vault wallet (`id`: key_..., `address`: 0x...)."""
-        return await self._challenge_response(
-            "/v1/vaults",
-            {},
-            delegated_user_id=delegated_user_id,
-        )
+        return await self._challenge_response("/v1/vaults", {})
 
-    async def sign_hash(
-        self, *, vault_key_id: str, hash_hex: str, delegated_user_id: str | None = None
-    ) -> str:
+    async def sign_hash(self, *, vault_key_id: str, hash_hex: str) -> str:
         """Sign an intent signable hash using a Due MPC Vault key."""
         resp = await self._challenge_response(
             "/v1/vaults/sign",
             {"payload": {"keyId": vault_key_id, "hash": hash_hex}},
-            delegated_user_id=delegated_user_id,
         )
         return str(require_field(resp, "signature", context="vault sign"))

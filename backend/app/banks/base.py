@@ -19,26 +19,6 @@ class DisplayMeta:
 
 
 @dataclass(frozen=True)
-class DepositField:
-    """Normalized deposit instruction field for virtual account display."""
-
-    key: str
-    label: str
-    value: str
-    copyable: bool = True
-    mask: bool = False
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "key": self.key,
-            "label": self.label,
-            "value": self.value,
-            "copyable": self.copyable,
-            "mask": self.mask,
-        }
-
-
-@dataclass(frozen=True)
 class RecipientFieldSpec:
     """Declarative input field specification for creating a payout recipient."""
 
@@ -66,45 +46,6 @@ class BankEligibility:
     reason: str | None = None
     requirements: tuple[str, ...] = ()
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "eligible": self.eligible,
-            "reason": self.reason,
-            "requirements": list(self.requirements),
-        }
-
-
-@dataclass(frozen=True)
-class BankReadiness:
-    """Resolved endorsement, RFI, and readiness state for a bank rail."""
-
-    schema: str
-    status: str  # "ready" | "endorsement_required" | "rfi_action_required" | "pending_review" | "rejected"
-    required_endorsements: tuple[str, ...]
-    missing_endorsements: tuple[str, ...]
-    pending_endorsements: tuple[str, ...]
-    rejected_endorsements: tuple[str, ...]
-    open_rfi_ids: tuple[str, ...] = ()
-    open_submission_ids: tuple[str, ...] = ()
-    notes: tuple[str, ...] = ()
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema": self.schema,
-            "status": self.status,
-            "required_endorsements": list(self.required_endorsements),
-            "missing_endorsements": list(self.missing_endorsements),
-            "pending_endorsements": list(self.pending_endorsements),
-            "rejected_endorsements": list(self.rejected_endorsements),
-            "open_rfi_ids": list(self.open_rfi_ids),
-            "open_submission_ids": list(self.open_submission_ids),
-            "notes": list(self.notes),
-        }
-
-
-_PENDING_STATUSES = {"requested", "processing", "awaiting_approval", "on_review", "under_review"}
-_FAILED_STATUSES = {"rejected", "processing_error", "failed", "unavailable"}
-
 
 class BaseBankRail:
     """Base contract for a Due Network bank/payment rail schema."""
@@ -118,6 +59,9 @@ class BaseBankRail:
     needs_beneficiary_address: bool = False
     known_endorsements: tuple[str, ...] = ()
     compliance_notes: tuple[str, ...] = ()
+    routing_keys: tuple[str, ...] = ("routingNumber", "sortCode", "bsb")
+    account_keys: tuple[str, ...] = ("accountNumber", "clabe")
+    iban_keys: tuple[str, ...] = ("IBAN", "iban")
     display_meta: DisplayMeta = DisplayMeta(
         symbol="$",
         short_title="Bank Account",
@@ -127,39 +71,24 @@ class BaseBankRail:
         rails=("BANK",),
     )
 
+    @staticmethod
+    def _first_detail(details: dict[str, Any], keys: tuple[str, ...]) -> Any:
+        for key in keys:
+            val = details.get(key)
+            if val:
+                return val
+        return None
+
     def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, Any]:
         """Extract normalized virtual_accounts columns from Due's virtual account payload."""
         raw_details = virtual_account.get("details")
         details = raw_details if isinstance(raw_details, dict) else {}
         return {
-            "routing_number": details.get("routingNumber")
-            or details.get("sortCode")
-            or details.get("bsb"),
-            "account_number": details.get("accountNumber") or details.get("clabe"),
-            "iban": details.get("IBAN") or details.get("iban"),
+            "routing_number": self._first_detail(details, self.routing_keys),
+            "account_number": self._first_detail(details, self.account_keys),
+            "iban": self._first_detail(details, self.iban_keys),
             "bank_name": details.get("bankName"),
         }
-
-    def format_deposit_fields(self, details: dict[str, Any] | None) -> list[DepositField]:
-        """Return structured deposit instructions for rendering to the end user."""
-        if not isinstance(details, dict):
-            return []
-        fields: list[DepositField] = []
-        for key, label, mask in (
-            ("bankName", "Bank Name", False),
-            ("accountName", "Account Name", False),
-            ("companyName", "Company Name", False),
-            ("beneficiaryName", "Beneficiary Name", False),
-            ("IBAN", "IBAN", True),
-            ("iban", "IBAN", True),
-            ("swiftCode", "SWIFT / BIC", False),
-            ("routingNumber", "Routing Number", True),
-            ("accountNumber", "Account Number", True),
-        ):
-            val = details.get(key)
-            if isinstance(val, str) and val.strip():
-                fields.append(DepositField(key=key, label=label, value=val.strip(), mask=mask))
-        return fields
 
     def build_va_payload(
         self,
@@ -211,6 +140,13 @@ class BaseBankRail:
         normalized.setdefault("schema", self.schema)
         return normalized
 
+    def _init_normalized_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
+        if self.needs_beneficiary_address and "beneficiaryAddress" in details:
+            self._require_beneficiary_address(details)
+        normalized = dict(details)
+        normalized["schema"] = self.schema
+        return normalized
+
     @staticmethod
     def _require_str(details: dict[str, Any], key: str, label: str) -> str:
         val = str(details.get(key) or "").strip()
@@ -245,75 +181,6 @@ class BaseBankRail:
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
         """Check rail-specific eligibility rules against the user's profile."""
         return BankEligibility(eligible=True, requirements=self.compliance_notes)
-
-    def resolve_rfi_and_readiness(
-        self,
-        endorsements: list[dict[str, Any]],
-        tasks: list[dict[str, Any]] | None = None,
-        *,
-        required_codes: set[str] | None = None,
-    ) -> BankReadiness:
-        """Compute readiness, missing endorsements, and open RFI/submission IDs for this rail."""
-        codes = (
-            tuple(sorted(required_codes)) if required_codes is not None else self.known_endorsements
-        )
-        by_code = {
-            str(e.get("code") or ""): str(e.get("status") or "").lower()
-            for e in endorsements
-            if e.get("code")
-        }
-
-        missing: list[str] = []
-        pending: list[str] = []
-        rejected: list[str] = []
-        for code in codes:
-            st = by_code.get(code)
-            if not st:
-                missing.append(code)
-            elif st == "approved":
-                continue
-            elif st in _PENDING_STATUSES:
-                pending.append(code)
-            elif st in _FAILED_STATUSES:
-                rejected.append(code)
-            else:
-                pending.append(code)
-
-        open_rfis: list[str] = []
-        open_subs: list[str] = []
-        for task in tasks or []:
-            preset = str(task.get("preset_code") or "")
-            if codes and preset and preset not in codes:
-                continue
-            rfi_id = task.get("information_request_id")
-            sub_id = task.get("submission_id")
-            if rfi_id:
-                open_rfis.append(str(rfi_id))
-            if sub_id:
-                open_subs.append(str(sub_id))
-
-        if rejected:
-            status = "rejected"
-        elif open_rfis or open_subs:
-            status = "rfi_action_required"
-        elif missing:
-            status = "endorsement_required"
-        elif pending:
-            status = "pending_review"
-        else:
-            status = "ready"
-
-        return BankReadiness(
-            schema=self.schema,
-            status=status,
-            required_endorsements=codes,
-            missing_endorsements=tuple(missing),
-            pending_endorsements=tuple(pending),
-            rejected_endorsements=tuple(rejected),
-            open_rfi_ids=tuple(open_rfis),
-            open_submission_ids=tuple(open_subs),
-            notes=self.compliance_notes,
-        )
 
     def to_metadata_dict(self) -> dict[str, Any]:
         """Serialize rail metadata and recipient field specs for API consumers."""

@@ -1,7 +1,6 @@
 import base64
 import copy
 import json
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -23,39 +22,25 @@ class FakeResult:
     """Minimal mimic of PostgREST response object."""
 
     data: Any
-    count: int | None = None
 
 
 class FakeQuery:
     """In-memory async mimic of Supabase PostgREST query builder."""
 
-    def __init__(
-        self,
-        store: dict[str, list[dict[str, Any]]],
-        table: str,
-        on_execute: Callable[[str, str], None] | None = None,
-    ) -> None:
+    def __init__(self, store: dict[str, list[dict[str, Any]]], table: str) -> None:
         self._store = store
         self._table = table
-        self._on_execute = on_execute
         self._filters: list[tuple[str, str, Any]] = []
         self._op = "select"
         self._payload: Any = None
         self._on_conflict: str | None = None
         self._maybe_single = False
-        self._count_exact = False
         self._order_col: str | None = None
         self._order_desc = False
         self._limit: int | None = None
 
-    def select(self, _cols: str = "*", count: str | None = None) -> "FakeQuery":
+    def select(self, _cols: str = "*") -> "FakeQuery":
         self._op = "select"
-        self._count_exact = count == "exact"
-        return self
-
-    def insert(self, payload: dict[str, Any]) -> "FakeQuery":
-        self._op = "insert"
-        self._payload = copy.deepcopy(payload)
         return self
 
     def update(self, payload: dict[str, Any]) -> "FakeQuery":
@@ -71,10 +56,6 @@ class FakeQuery:
 
     def eq(self, col: str, val: Any) -> "FakeQuery":
         self._filters.append(("eq", col, val))
-        return self
-
-    def neq(self, col: str, val: Any) -> "FakeQuery":
-        self._filters.append(("neq", col, val))
         return self
 
     def in_(self, col: str, vals: list[Any]) -> "FakeQuery":
@@ -103,8 +84,6 @@ class FakeQuery:
             rv = row.get(col)
             if op == "eq" and rv != val:
                 return False
-            if op == "neq" and rv == val:
-                return False
             if op == "in" and rv not in val:
                 return False
             if op == "gte" and (rv is None or str(rv) < str(val)):
@@ -112,9 +91,6 @@ class FakeQuery:
         return True
 
     async def execute(self) -> FakeResult:
-        if self._on_execute is not None:
-            self._on_execute(self._table, self._op)
-
         rows = self._store.setdefault(self._table, [])
         if self._op == "select":
             matched = [copy.deepcopy(r) for r in rows if self._matches(r)]
@@ -134,14 +110,7 @@ class FakeQuery:
                         }
                     )
                 return FakeResult(data=matched[0] if matched else None)
-            return FakeResult(data=matched, count=len(matched) if self._count_exact else None)
-
-        if self._op == "insert":
-            new_row = copy.deepcopy(self._payload)
-            new_row.setdefault("id", f"{self._table}_{len(rows) + 1}")
-            new_row.setdefault("created_at", datetime.now(UTC).isoformat())
-            rows.append(new_row)
-            return FakeResult(data=[copy.deepcopy(new_row)])
+            return FakeResult(data=matched)
 
         if self._op == "update":
             updated: list[dict[str, Any]] = []
@@ -192,10 +161,9 @@ class FakeSupabase:
     def __init__(self, store: dict[str, list[dict[str, Any]]]) -> None:
         self._store = store
         self.auth = FakeAuth()
-        self.on_execute: Callable[[str, str], None] | None = None
 
     def table(self, name: str) -> FakeQuery:
-        return FakeQuery(self._store, name, on_execute=self.on_execute)
+        return FakeQuery(self._store, name)
 
 
 def make_test_settings(**overrides: Any) -> Settings:

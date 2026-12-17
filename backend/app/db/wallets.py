@@ -39,12 +39,6 @@ async def get_user_wallet_by_due_id(
     )
 
 
-async def get_wallet_kind(wallet_id: str) -> str | None:
-    """Return the wallet kind ('due_vault' or 'external') for a wallet ID."""
-    row = await get_supabase_client().fetch_one("wallets", {"id": wallet_id}, columns="kind")
-    return str(row["kind"]) if row and row.get("kind") else None
-
-
 async def save_wallet(row: dict[str, Any]) -> dict[str, Any]:
     """Upsert a wallet record on due_wallet_id."""
     return await get_supabase_client().upsert_one("wallets", row, on_conflict="due_wallet_id")

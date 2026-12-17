@@ -35,7 +35,7 @@ async def _sync_compliance_state(
     for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
         await upsert_submission(user.id, submission)
 
-    return await list_endorsements(user, due=due)
+    return await list_endorsements(user, due=due, due_account_id=due_account_id)
 
 
 async def upsert_submission(
@@ -100,6 +100,61 @@ async def upsert_rfi(user_id: str, rfi: dict[str, Any]) -> None:
     await save_rfi(row)
 
 
+def _submission_to_task(
+    submission: dict[str, Any],
+    rfi_by_id: dict[str, dict[str, Any]],
+    rfi_by_active_sub: dict[str, dict[str, Any]],
+    kyc_status: str,
+) -> tuple[ComplianceTask | None, str | None]:
+    sub_id = submission["due_submission_id"]
+    rfi_id = submission.get("due_rfi_id")
+    rfi = rfi_by_id.get(rfi_id) if rfi_id else rfi_by_active_sub.get(sub_id)
+    if rfi is not None:
+        matched_rfi_id = rfi["due_rfi_id"]
+        if rfi.get("status") != "requested":
+            return None, matched_rfi_id
+        task = ComplianceTask(
+            submission_id=sub_id,
+            information_request_id=matched_rfi_id,
+            kind=rfi.get("kind") or "due_diligence",
+            preset_code=submission.get("preset_code") or rfi.get("preset_code"),
+            subject_kind=submission.get("subject_kind") or rfi.get("subject_kind"),
+            is_video_id=bool(submission.get("is_video_id")),
+            attempt_number=int(rfi.get("attempt_count") or 1),
+            status=submission["status"],
+        )
+        return task, matched_rfi_id
+
+    if not rfi_id and kyc_status in ("not_started", "incomplete"):
+        task = ComplianceTask(
+            submission_id=sub_id,
+            information_request_id=None,
+            kind="base_kyc",
+            preset_code=submission.get("preset_code"),
+            subject_kind=submission.get("subject_kind"),
+            is_video_id=bool(submission.get("is_video_id")),
+            attempt_number=1,
+            status=submission["status"],
+        )
+        return task, None
+
+    return None, None
+
+
+def _unmatched_rfi_to_task(rfi: dict[str, Any]) -> ComplianceTask:
+    due_rfi_id = rfi["due_rfi_id"]
+    return ComplianceTask(
+        submission_id=due_rfi_id,
+        information_request_id=due_rfi_id,
+        kind=rfi.get("kind") or "due_diligence",
+        preset_code=rfi.get("preset_code"),
+        subject_kind=rfi.get("subject_kind"),
+        is_video_id=False,
+        attempt_number=int(rfi.get("attempt_count") or 1),
+        status="open",
+    )
+
+
 def build_open_compliance_tasks(
     profile: dict[str, Any], submissions: list[dict[str, Any]], rfis: list[dict[str, Any]]
 ) -> list[ComplianceTask]:
@@ -116,38 +171,13 @@ def build_open_compliance_tasks(
     matched_rfi_ids: set[str] = set()
     kyc_status = profile.get("kyc_status", "not_started")
     for submission in submissions:
-        sub_id = submission["due_submission_id"]
-        rfi_id = submission.get("due_rfi_id")
-        rfi = rfi_by_id.get(rfi_id) if rfi_id else rfi_by_active_sub.get(sub_id)
-        if rfi is not None:
-            matched_rfi_ids.add(rfi["due_rfi_id"])
-            if rfi.get("status") != "requested":
-                continue
-            tasks.append(
-                ComplianceTask(
-                    submission_id=sub_id,
-                    information_request_id=rfi["due_rfi_id"],
-                    kind=rfi.get("kind") or "due_diligence",
-                    preset_code=submission.get("preset_code") or rfi.get("preset_code"),
-                    subject_kind=submission.get("subject_kind") or rfi.get("subject_kind"),
-                    is_video_id=bool(submission.get("is_video_id")),
-                    attempt_number=int(rfi.get("attempt_count") or 1),
-                    status=submission["status"],
-                )
-            )
-        elif not rfi_id and kyc_status in ("not_started", "incomplete"):
-            tasks.append(
-                ComplianceTask(
-                    submission_id=sub_id,
-                    information_request_id=None,
-                    kind="base_kyc",
-                    preset_code=submission.get("preset_code"),
-                    subject_kind=submission.get("subject_kind"),
-                    is_video_id=bool(submission.get("is_video_id")),
-                    attempt_number=1,
-                    status=submission["status"],
-                )
-            )
+        task, matched_rfi_id = _submission_to_task(
+            submission, rfi_by_id, rfi_by_active_sub, kyc_status
+        )
+        if matched_rfi_id:
+            matched_rfi_ids.add(matched_rfi_id)
+        if task is not None:
+            tasks.append(task)
 
     for rfi in rfis:
         due_rfi_id = rfi.get("due_rfi_id")
@@ -158,36 +188,30 @@ def build_open_compliance_tasks(
             or rfi.get("active_submission_id")
         ):
             continue
-        tasks.append(
-            ComplianceTask(
-                submission_id=rfi.get("active_submission_id") or due_rfi_id,
-                information_request_id=due_rfi_id,
-                kind=rfi.get("kind") or "due_diligence",
-                preset_code=rfi.get("preset_code"),
-                subject_kind=rfi.get("subject_kind"),
-                is_video_id=False,
-                attempt_number=int(rfi.get("attempt_count") or 1),
-                status="open",
-            )
-        )
+        tasks.append(_unmatched_rfi_to_task(rfi))
     return tasks
+
+
+async def _load_open_tasks(user_id: str, profile: dict[str, Any]) -> list[ComplianceTask]:
+    if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
+        return []
+    submissions = await list_open_submissions(user_id)
+    rfis = await list_user_rfis(user_id)
+    return build_open_compliance_tasks(profile, submissions, rfis)
 
 
 async def count_open_compliance_tasks(user_id: str, profile: dict[str, Any]) -> int:
     """Count actionable open compliance tasks for a user."""
-    if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
-        return 0
-    submissions = await list_open_submissions(user_id)
-    rfis = await list_user_rfis(user_id)
-    return len(build_open_compliance_tasks(profile, submissions, rfis))
+    return len(await _load_open_tasks(user_id, profile))
 
 
 async def list_endorsements(
-    user: CurrentUser, *, due: DueClient | None = None
+    user: CurrentUser, *, due: DueClient | None = None, due_account_id: str | None = None
 ) -> list[EndorsementSummary]:
     """Fetch and persist all Due endorsements for the current user."""
     due = due or get_due_client()
-    _, due_account_id = await require_due_account(user)
+    if due_account_id is None:
+        _, due_account_id = await require_due_account(user)
     raw = await due.get("/v1/kyc/endorsements", account_id=due_account_id)
     results: list[EndorsementSummary] = []
     for item in extract_items(raw):
@@ -206,6 +230,40 @@ async def list_endorsements(
     return results
 
 
+def _map_endorsement_error(exc: DueAPIError) -> DueAPIError:
+    lower_msg = exc.message.lower()
+    if "not available on any channel" in lower_msg:
+        friendly = "This currency account is not available for your account or region right now."
+    elif "already exists" in lower_msg:
+        friendly = (
+            "Verification for this currency has already been requested. "
+            "Please refresh to check its status."
+        )
+    else:
+        friendly = exc.message
+    return DueAPIError(exc.status_code, exc.code, friendly, fields=exc.fields)
+
+
+def _extract_open_submission_id(current: str | None, submission: Any) -> str | None:
+    if current or not isinstance(submission, dict) or submission.get("status") != "open":
+        return current
+    return submission.get("id")
+
+
+async def _persist_endorsement_items(user_id: str, res: dict[str, Any]) -> str | None:
+    open_sub_id: str | None = None
+    for rfi in res.get("informationRequests") or []:
+        if isinstance(rfi, dict):
+            await upsert_rfi(user_id, rfi)
+            open_sub_id = _extract_open_submission_id(open_sub_id, rfi.get("submission"))
+
+    for submission in [res.get("submission"), *(res.get("submissions") or [])]:
+        if isinstance(submission, dict):
+            await upsert_submission(user_id, submission)
+            open_sub_id = _extract_open_submission_id(open_sub_id, submission)
+    return open_sub_id
+
+
 async def request_endorsement(
     user: CurrentUser, code: str, *, due: DueClient | None = None
 ) -> EndorsementRequestResponse:
@@ -213,7 +271,7 @@ async def request_endorsement(
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
     if profile.get("kyc_status") != "approved":
-        profile = await sync_profile_from_due(user.id, due_account_id)
+        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
     if profile.get("kyc_status") != "approved":
         raise DueAPIError(
             403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
@@ -224,36 +282,11 @@ async def request_endorsement(
             f"/v1/kyc/endorsements/{code}", account_id=due_account_id, json_body={}
         )
     except DueAPIError as exc:
-        lower_msg = exc.message.lower()
-        if "not available on any channel" in lower_msg:
-            friendly = (
-                "This currency account is not available for your account or region right now."
-            )
-        elif "already exists" in lower_msg:
-            friendly = "Verification for this currency has already been requested. Please refresh to check its status."
-        else:
-            friendly = exc.message
-        raise DueAPIError(exc.status_code, exc.code, friendly, fields=exc.fields) from exc
+        raise _map_endorsement_error(exc) from exc
+
     endorsement_status = str(res.get("status") or "requested")
     await save_endorsement({"user_id": user.id, "code": code, "status": endorsement_status})
-
-    # Persist initial RFIs & submissions directly from response (Due emits no creation webhook)
-    open_sub_id: str | None = None
-    for rfi in res.get("informationRequests") or []:
-        if not isinstance(rfi, dict):
-            continue
-        await upsert_rfi(user.id, rfi)
-        nested_sub = rfi.get("submission")
-        if not open_sub_id and isinstance(nested_sub, dict) and nested_sub.get("status") == "open":
-            open_sub_id = nested_sub.get("id")
-
-    candidates = [res.get("submission"), *(res.get("submissions") or [])]
-    for submission in candidates:
-        if not isinstance(submission, dict):
-            continue
-        await upsert_submission(user.id, submission)
-        if not open_sub_id and submission.get("status") == "open":
-            open_sub_id = submission.get("id")
+    open_sub_id = await _persist_endorsement_items(user.id, res)
 
     return EndorsementRequestResponse(
         code=code,
@@ -270,21 +303,18 @@ async def get_compliance_tasks(
     due = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
 
-    endorsements: list[EndorsementSummary] | None = None
     if sync:
         endorsements = await _sync_compliance_state(user, due_account_id, due)
-
-    if endorsements is None:
+    else:
         endorsement_rows = await list_user_endorsements(user.id)
         endorsements = [EndorsementSummary(**row) for row in endorsement_rows]
 
-    if profile.get("status") == "deactivated" or profile.get("kyc_status") == "rejected":
-        return ComplianceTasksResponse(tasks=[], endorsements=endorsements)
-
-    submissions = await list_open_submissions(user.id)
-    rfis = await list_user_rfis(user.id)
-    tasks = build_open_compliance_tasks(profile, submissions, rfis)
+    tasks = await _load_open_tasks(user.id, profile)
     return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
+
+
+def _hosted_submission_url(settings: Settings, submission_id: str, token: Any) -> str:
+    return f"{settings.due_app_url.rstrip('/')}/kyc_submissions/{submission_id}?token={token}"
 
 
 async def get_submission_hosted_link(
@@ -328,9 +358,8 @@ async def get_submission_hosted_link(
         json_body={"submissionId": submission_id},
     )
     token = require_field(session, "token", context="kyc session")
-    base = settings.due_app_url.rstrip("/")
     return HostedLinkResponse(
-        url=f"{base}/kyc_submissions/{submission_id}?token={token}",
+        url=_hosted_submission_url(settings, submission_id, token),
         kind="hosted_submission",
     )
 
@@ -367,8 +396,7 @@ async def get_rfi_hosted_link(
         raise
     url = res.get("url") or res.get("link")
     if not url and res.get("token") and rfi_row.get("active_submission_id"):
-        sub_id = rfi_row["active_submission_id"]
-        url = f"{settings.due_app_url.rstrip('/')}/kyc_submissions/{sub_id}?token={res['token']}"
+        url = _hosted_submission_url(settings, rfi_row["active_submission_id"], res["token"])
     if not url:
         raise DueAPIError(502, "due_malformed_response", "Due did not return a hosted RFI link.")
     return HostedLinkResponse(url=str(url), kind="rfi_session")

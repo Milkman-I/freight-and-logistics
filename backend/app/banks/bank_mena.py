@@ -1,12 +1,6 @@
 from typing import Any
 
-from app.banks.base import (
-    BankEligibility,
-    BaseBankRail,
-    DepositField,
-    DisplayMeta,
-    RecipientFieldSpec,
-)
+from app.banks.base import BankEligibility, BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
 class BankMenaRail(BaseBankRail):
@@ -19,6 +13,8 @@ class BankMenaRail(BaseBankRail):
     first_party_only = False
     needs_beneficiary_address = True
     known_endorsements = ("aed_bank_v1",)
+    routing_keys = ("swiftCode",)
+    account_keys = ("accountNumber",)
     compliance_notes = (
         "Requires aed_bank_v1 endorsement.",
         "UAE-resident individuals & UAE mainland companies are ineligible.",
@@ -34,33 +30,6 @@ class BankMenaRail(BaseBankRail):
         rails=("UAE Local",),
     )
 
-    def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, Any]:
-        raw_details = virtual_account.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        return {
-            "routing_number": details.get("swiftCode"),
-            "account_number": details.get("accountNumber"),
-            "iban": details.get("IBAN") or details.get("iban"),
-            "bank_name": details.get("bankName"),
-        }
-
-    def format_deposit_fields(self, details: dict[str, Any] | None) -> list[DepositField]:
-        if not isinstance(details, dict):
-            return []
-        fields: list[DepositField] = []
-        for key, label, mask in (
-            ("bankName", "Bank Name", False),
-            ("accountName", "Account Name", False),
-            ("IBAN", "IBAN", True),
-            ("iban", "IBAN", True),
-            ("swiftCode", "SWIFT / BIC", False),
-            ("accountNumber", "Account Number", True),
-        ):
-            val = details.get(key)
-            if isinstance(val, str) and val.strip():
-                fields.append(DepositField(key=key, label=label, value=val.strip(), mask=mask))
-        return fields
-
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec("IBAN", "IBAN", required=True, placeholder="AE07 ..."),
@@ -71,10 +40,7 @@ class BankMenaRail(BaseBankRail):
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         iban = self._require_str(details, "IBAN", "IBAN").replace(" ", "").upper()
-        if "beneficiaryAddress" in details:
-            self._require_beneficiary_address(details)
-        normalized = dict(details)
-        normalized["schema"] = self.schema
+        normalized = self._init_normalized_recipient(details)
         normalized["IBAN"] = iban
         return normalized
 

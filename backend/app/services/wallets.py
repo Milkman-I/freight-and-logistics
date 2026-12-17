@@ -111,7 +111,7 @@ async def create_vault_wallet(
     linked = await _link_wallet_on_due(due, due_account_id, f"evm:{address}")
     due_wallet_id = str(require_field(linked, "id", context="link vault wallet"))
 
-    all_wallets = await list_wallets(user)
+    all_wallets = await list_user_wallets(user.id, columns="id,is_primary")
     is_primary = len(all_wallets) == 0
 
     try:
@@ -151,7 +151,7 @@ async def link_external_wallet(
     linked = await _link_wallet_on_due(due, due_account_id, prefixed)
     due_wallet_id = str(require_field(linked, "id", context="link external wallet"))
 
-    all_wallets = await list_wallets(user)
+    all_wallets = await list_user_wallets(user.id, columns="id,is_primary")
     make_primary = payload.set_primary or len(all_wallets) == 0
     previous_primary = next((w for w in all_wallets if w.get("is_primary")), None)
 

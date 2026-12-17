@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.banks import get_bank_rail
+from app.banks import BaseBankRail, get_bank_rail
 from app.clients.due import DueClient, extract_items, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, require_due_account, require_verified_user
@@ -18,7 +18,7 @@ from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 from app.services.compliance import list_endorsements
 from app.services.fees import get_user_fee
 from app.services.wallets import get_owned_wallet
-from app.utils.due_mappers import extract_va_fields as _extract_va_fields
+from app.utils.due_mappers import extract_va_fields
 
 
 def _extract_matching_channels(
@@ -70,7 +70,7 @@ async def _check_channel_available(
 
 
 async def _check_endorsements_approved(
-    user: CurrentUser, required_codes: set[str], due: DueClient
+    user: CurrentUser, due_account_id: str, required_codes: set[str], due: DueClient
 ) -> None:
     """Verify all required endorsements are approved, syncing from Due if missing locally."""
     if not required_codes:
@@ -79,7 +79,7 @@ async def _check_endorsements_approved(
     approved = {row["code"] for row in endorsement_rows if row.get("status") == "approved"}
     missing = sorted(required_codes - approved)
     if missing:
-        synced = await list_endorsements(user, due=due)
+        synced = await list_endorsements(user, due=due, due_account_id=due_account_id)
         approved |= {e.code for e in synced if e.status == "approved"}
         missing = sorted(required_codes - approved)
     if missing:
@@ -91,11 +91,66 @@ async def _check_endorsements_approved(
         )
 
 
+async def _ensure_va_prerequisites(
+    user: CurrentUser,
+    profile: dict[str, Any],
+    due_account_id: str,
+    bank_rail: BaseBankRail,
+    schema_in: str,
+    currency_in: str,
+    due: DueClient,
+) -> None:
+    """Verify rail eligibility, channel availability, and required endorsements."""
+    eligibility = bank_rail.check_eligibility(profile)
+    if not eligibility.eligible:
+        raise DueAPIError(
+            403,
+            "rail_ineligible",
+            eligibility.reason or "Your account is not eligible for this bank rail.",
+            fields={"requirements": list(eligibility.requirements)},
+        )
+
+    required_codes = await _check_channel_available(
+        due_account_id,
+        schema_in,
+        currency_in,
+        due,
+        account_type=profile.get("account_type"),
+    )
+    await _check_endorsements_approved(user, due_account_id, required_codes, due)
+
+
+async def _recover_existing_va(
+    due: DueClient,
+    due_account_id: str,
+    *,
+    due_wallet_id: str,
+    schema_in: str,
+    currency_in: str,
+    rail_out: str,
+    currency_out: str,
+) -> dict[str, Any] | None:
+    """Recover an existing matching virtual account on Due after a 409 conflict."""
+    items = await due.paginate_items("/v1/virtual_accounts/list", account_id=due_account_id)
+    return next(
+        (
+            va
+            for va in items
+            if va.get("destination") == due_wallet_id
+            and va.get("schemaIn") == schema_in
+            and str(va.get("currencyIn") or "").upper() == currency_in
+            and va.get("railOut") == rail_out
+            and str(va.get("currencyOut") or "").upper() == currency_out
+        ),
+        None,
+    )
+
+
 async def upsert_virtual_account(
     user_id: str, virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Upsert a Due virtual account into Supabase."""
-    row = {"user_id": user_id, **_extract_va_fields(virtual_account, wallet_row=wallet_row)}
+    row = {"user_id": user_id, **extract_va_fields(virtual_account, wallet_row=wallet_row)}
     if not row.get("wallet_id") and virtual_account.get("destination"):
         wallet = await get_user_wallet_by_due_id(user_id, str(virtual_account["destination"]))
         if wallet:
@@ -132,7 +187,6 @@ async def create_virtual_account(
     due = due or get_due_client()
     settings = settings or get_settings()
     profile, due_account_id = await require_verified_user(user)
-    account_type = profile.get("account_type")
     wallet = await get_owned_wallet(user.id, payload.wallet_id)
     due_wallet_id = wallet.get("due_wallet_id")
     if not due_wallet_id:
@@ -156,23 +210,15 @@ async def create_virtual_account(
     if existing_va:
         return existing_va
 
-    eligibility = bank_rail.check_eligibility(profile)
-    if not eligibility.eligible:
-        raise DueAPIError(
-            403,
-            "rail_ineligible",
-            eligibility.reason or "Your account is not eligible for this bank rail.",
-            fields={"requirements": list(eligibility.requirements)},
-        )
-
-    required_codes = await _check_channel_available(
+    await _ensure_va_prerequisites(
+        user,
+        profile,
         due_account_id,
+        bank_rail,
         payload.schema_in,
         currency_in,
         due,
-        account_type=account_type,
     )
-    await _check_endorsements_approved(user, required_codes, due)
 
     fee_bps, fee_amount = await get_user_fee(user.id, settings)
     body = bank_rail.build_va_payload(
@@ -195,21 +241,14 @@ async def create_virtual_account(
     except DueAPIError as exc:
         if not is_due_conflict(exc, DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS):
             raise
-        items = await due.paginate_items(
-            "/v1/virtual_accounts/list",
-            account_id=due_account_id,
-        )
-        recovered = next(
-            (
-                va
-                for va in items
-                if va.get("destination") == due_wallet_id
-                and va.get("schemaIn") == payload.schema_in
-                and str(va.get("currencyIn") or "").upper() == currency_in
-                and va.get("railOut") == rail_out
-                and str(va.get("currencyOut") or "").upper() == currency_out
-            ),
-            None,
+        recovered = await _recover_existing_va(
+            due,
+            due_account_id,
+            due_wallet_id=due_wallet_id,
+            schema_in=payload.schema_in,
+            currency_in=currency_in,
+            rail_out=rail_out,
+            currency_out=currency_out,
         )
         if not recovered:
             raise
@@ -217,14 +256,14 @@ async def create_virtual_account(
     return await upsert_virtual_account(user.id, virtual_account, wallet_row=wallet)
 
 
-async def get_virtual_account(
+async def _get_virtual_account_with_due_id(
     user: CurrentUser,
     virtual_account_id: str,
     *,
     refresh: bool = False,
     due: DueClient | None = None,
-) -> dict[str, Any]:
-    """Fetch a virtual account by ID, refreshing from Due when pending or requested."""
+) -> tuple[dict[str, Any], str]:
+    """Fetch a virtual account (auto-refreshing pending ones) along with the user's Due ID."""
     due = due or get_due_client()
     _, due_account_id = await require_due_account(user)
     row = await get_user_virtual_account(user.id, virtual_account_id)
@@ -239,6 +278,20 @@ async def get_virtual_account(
             account_id=due_account_id,
         )
         row = await upsert_virtual_account(user.id, virtual_account)
+    return row, due_account_id
+
+
+async def get_virtual_account(
+    user: CurrentUser,
+    virtual_account_id: str,
+    *,
+    refresh: bool = False,
+    due: DueClient | None = None,
+) -> dict[str, Any]:
+    """Fetch a virtual account by ID, refreshing from Due when pending or requested."""
+    row, _ = await _get_virtual_account_with_due_id(
+        user, virtual_account_id, refresh=refresh, due=due
+    )
     return row
 
 
@@ -247,8 +300,9 @@ async def get_micro_deposits(
 ) -> dict[str, Any]:
     """Fetch micro-deposit verification transactions for a virtual account."""
     due = due or get_due_client()
-    _, due_account_id = await require_due_account(user)
-    row = await get_virtual_account(user, virtual_account_id, refresh=False, due=due)
+    row, due_account_id = await _get_virtual_account_with_due_id(
+        user, virtual_account_id, refresh=False, due=due
+    )
     due_va_id = row.get("due_va_id")
     if not due_va_id:
         return {"items": []}

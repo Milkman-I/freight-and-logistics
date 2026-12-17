@@ -1,11 +1,6 @@
 from typing import Any
 
-from app.banks.base import (
-    BaseBankRail,
-    DepositField,
-    DisplayMeta,
-    RecipientFieldSpec,
-)
+from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
 class BankAfricaRail(BaseBankRail):
@@ -18,6 +13,9 @@ class BankAfricaRail(BaseBankRail):
     first_party_only = False
     requires_institution_lookup = True
     known_endorsements = ()
+    routing_keys = ("bankCode",)
+    account_keys = ("accountNumber",)
+    iban_keys = ()
     compliance_notes = (
         "No additional endorsement required beyond base KYC.",
         "Requires bank/institution lookup via /api/meta/institutions/{country}/bank_africa.",
@@ -31,31 +29,6 @@ class BankAfricaRail(BaseBankRail):
         rails=("NGN Local",),
     )
 
-    def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, Any]:
-        raw_details = virtual_account.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        return {
-            "routing_number": details.get("bankCode"),
-            "account_number": details.get("accountNumber"),
-            "iban": None,
-            "bank_name": details.get("bankName"),
-        }
-
-    def format_deposit_fields(self, details: dict[str, Any] | None) -> list[DepositField]:
-        if not isinstance(details, dict):
-            return []
-        fields: list[DepositField] = []
-        for key, label, mask in (
-            ("bankName", "Bank Name", False),
-            ("accountName", "Account Name", False),
-            ("bankCode", "Bank Code", False),
-            ("accountNumber", "Account Number (Nuban)", True),
-        ):
-            val = details.get(key)
-            if isinstance(val, str) and val.strip():
-                fields.append(DepositField(key=key, label=label, value=val.strip(), mask=mask))
-        return fields
-
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec("financialInstitutionId", "Bank / Institution", required=True),
@@ -66,8 +39,7 @@ class BankAfricaRail(BaseBankRail):
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         inst = self._require_str(details, "financialInstitutionId", "Bank / Institution")
         account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
-        normalized = dict(details)
-        normalized["schema"] = self.schema
+        normalized = self._init_normalized_recipient(details)
         normalized["financialInstitutionId"] = inst
         normalized["accountNumber"] = account
         return normalized

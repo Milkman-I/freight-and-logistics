@@ -1,11 +1,6 @@
 from typing import Any
 
-from app.banks.base import (
-    BaseBankRail,
-    DepositField,
-    DisplayMeta,
-    RecipientFieldSpec,
-)
+from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
 class BankSwiftRail(BaseBankRail):
@@ -18,6 +13,8 @@ class BankSwiftRail(BaseBankRail):
     first_party_only = False
     needs_beneficiary_address = True
     known_endorsements = ("usd_pr_bank_v1",)
+    routing_keys = ("swiftCode",)
+    account_keys = ("swiftAccountNumber", "accountNumber")
     compliance_notes = (
         "Requires usd_pr_bank_v1 endorsement.",
         "Supports 1st-party and 3rd-party international SWIFT wires.",
@@ -30,33 +27,6 @@ class BankSwiftRail(BaseBankRail):
         subtitle="Global SWIFT wire",
         rails=("SWIFT",),
     )
-
-    def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, Any]:
-        raw_details = virtual_account.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        return {
-            "routing_number": details.get("swiftCode"),
-            "account_number": details.get("swiftAccountNumber") or details.get("accountNumber"),
-            "iban": details.get("IBAN") or details.get("iban"),
-            "bank_name": details.get("bankName"),
-        }
-
-    def format_deposit_fields(self, details: dict[str, Any] | None) -> list[DepositField]:
-        if not isinstance(details, dict):
-            return []
-        fields: list[DepositField] = []
-        for key, label, mask in (
-            ("bankName", "Bank Name", False),
-            ("accountName", "Account Name", False),
-            ("swiftCode", "SWIFT / BIC", False),
-            ("swiftAccountNumber", "SWIFT Account Number", True),
-            ("accountNumber", "Account Number", True),
-            ("IBAN", "IBAN", True),
-        ):
-            val = details.get(key)
-            if isinstance(val, str) and val.strip():
-                fields.append(DepositField(key=key, label=label, value=val.strip(), mask=mask))
-        return fields
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
@@ -74,10 +44,7 @@ class BankSwiftRail(BaseBankRail):
         swift_code = self._require_str(details, "swiftCode", "SWIFT / BIC Code").upper()
         acct = self._require_str(details, "swiftAccountNumber", "SWIFT Account Number")
         currency = str(details.get("currency") or "USD").strip().upper()
-        if "beneficiaryAddress" in details:
-            self._require_beneficiary_address(details)
-        normalized = dict(details)
-        normalized["schema"] = self.schema
+        normalized = self._init_normalized_recipient(details)
         normalized["swiftCode"] = swift_code
         normalized["swiftAccountNumber"] = acct
         normalized["currency"] = currency

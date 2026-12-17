@@ -99,19 +99,19 @@ async def create_onboarding_account(
 
         due_account_id = str(require_field(account, "id", context="create account"))
         account_updates = extract_account_updates(account)
-        await update_profile(
+        updated = await update_profile(
             user.id,
             {
+                "tos_status": "pending",
                 "due_account_id": due_account_id,
                 "account_type": payload.type,
                 "country": payload.country.upper(),
                 "category": payload.category,
                 "full_name": profile.get("full_name") or payload.name.strip(),
-                "tos_status": account_updates.get("tos_status", "pending"),
                 **account_updates,
             },
         )
-        profile = await get_user_profile(user.id)
+        profile = updated[0] if updated else await get_user_profile(user.id)
 
     kyc_url: str | None = None
     if profile.get("kyc_status") != "approved":

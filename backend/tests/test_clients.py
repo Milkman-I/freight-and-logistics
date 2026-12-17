@@ -22,6 +22,7 @@ from app.clients.vault import VaultClient
 from app.config import Settings
 from app.core.errors import DueAPIError
 from app.core.security import generate_ec_p256_keypair
+from tests.conftest import FakeSupabase
 
 
 @respx.mock
@@ -83,13 +84,12 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
             "/v1/channels",
             params={"onlyAvailable": "true", "empty": None},
             account_id="acct_1",
-            delegated_user_id="del_1",
         )
         assert out == [{"id": "ch_1"}]
         req = route_channels.calls.last.request
         assert req.headers["Authorization"] == "Bearer dk_live_test"
         assert req.headers["Due-Account-Id"] == "acct_1"
-        assert req.headers["Due-Delegated-User-Id"] == "del_1"
+        assert "Due-Delegated-User-Id" not in req.headers
         assert dict(req.url.params) == {"onlyAvailable": "true"}
 
         first_pool = due._client
@@ -161,10 +161,14 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
         due=DueClient(Settings(_env_file=None, due_api_key="dk_1")),
         settings=Settings(_env_file=None, due_vault_credential_id="", due_vault_private_key_pem=""),
     )
+    unconfigured_route = respx.post("https://api.sandbox.due.network/v1/vaults").mock(
+        return_value=httpx.Response(200, json={"id": "should_not_reach"})
+    )
     with pytest.raises(DueAPIError) as cfg_err:
         await unconfigured.create_vault()
     assert cfg_err.value.status_code == 503
     assert cfg_err.value.code == "vault_signing_not_configured"
+    assert unconfigured_route.call_count == 0
     await unconfigured._due.aclose()
 
     due = DueClient(
@@ -196,10 +200,33 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     assert isinstance(pub, ec.EllipticCurvePublicKey)
     pub.verify(bytes.fromhex(cred_payload["signature"]), expected_msg, ec.ECDSA(hashes.SHA256()))
 
-    # Pattern 2: 403 ACTION_SIGNATURE_REQUIRED challenge-response
+    # Pattern 2: 403 ACTION_SIGNATURE_REQUIRED challenge-response on create_vault and sign_hash
     client_data_b64 = (
         base64.urlsafe_b64encode(b'{"challenge":"sign_me"}').rstrip(b"=").decode("utf-8")
     )
+    create_vault_route = respx.post("https://api.sandbox.due.network/v1/vaults").mock(
+        side_effect=[
+            httpx.Response(
+                403,
+                json={
+                    "code": "ACTION_SIGNATURE_REQUIRED",
+                    "data": {
+                        "challengeIdentifier": "chid_v1",
+                        "factors": {"Key": {"clientData": client_data_b64}},
+                    },
+                },
+            ),
+            httpx.Response(200, json={"id": "key_created", "address": "0xvault1"}),
+        ]
+    )
+    created_vault = await vault.create_vault()
+    assert created_vault == {"id": "key_created", "address": "0xvault1"}
+    vault_retry_body = json.loads(create_vault_route.calls[1].request.content.decode("utf-8"))
+    assert vault_retry_body["signature"]["challengeIdentifier"] == "chid_v1"
+    assertion = vault_retry_body["signature"]["firstFactor"]["credentialAssertion"]
+    assert assertion["credId"] == "passkey_1"
+    assert assertion["clientData"] == client_data_b64
+
     sign_route = respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
         side_effect=[
             httpx.Response(
@@ -249,15 +276,18 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
         Settings(_env_file=None, supabase_url="", supabase_service_role_key="")
     )
     with pytest.raises(DueAPIError) as sb_err:
-        await unconfigured.raw()
+        await unconfigured.fetch_many("profiles")
     assert sb_err.value.status_code == 503
 
     created: list[tuple[str, str, object]] = []
     postgrest_aclose = AsyncMock()
     auth_close = AsyncMock()
+    fake_backend = FakeSupabase({"profiles": [{"id": "user-1", "email": "jane@example.com"}]})
+    fake_backend.auth.tokens["tok_1"] = SimpleNamespace(user=SimpleNamespace(id="user-1"))
     fake_async_client = SimpleNamespace(
+        table=fake_backend.table,
         _postgrest=SimpleNamespace(aclose=postgrest_aclose),
-        auth=SimpleNamespace(close=auth_close),
+        auth=SimpleNamespace(get_user=fake_backend.auth.get_user, close=auth_close),
     )
 
     async def slow_acreate(url: str, key: str, options: object = None) -> object:
@@ -273,9 +303,15 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
             supabase_service_role_key="sb_secret",
         )
     )
-    c1, c2, c3 = await asyncio.gather(sb.raw(), sb.raw(), sb.raw())
-    assert c1 is c2 is c3 is fake_async_client
+    rows, auth_res, one_row = await asyncio.gather(
+        sb.fetch_many("profiles"),
+        sb.get_user_from_token("tok_1"),
+        sb.fetch_one("profiles", {"id": "user-1"}),
+    )
     assert len(created) == 1
+    assert len(rows) == 1 and rows[0]["id"] == "user-1"
+    assert auth_res.user.id == "user-1"
+    assert one_row is not None and one_row["email"] == "jane@example.com"
     await sb.aclose()
     postgrest_aclose.assert_awaited_once()
     auth_close.assert_awaited_once()
@@ -284,7 +320,7 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
     await injected.aclose()
     postgrest_aclose.assert_awaited_once()
 
-    await env.sb_client.insert_one(
+    await env.sb_client.upsert_one(
         "endorsements",
         {
             "user_id": "user-1",
@@ -292,8 +328,9 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
             "status": "requested",
             "created_at": "2026-12-04T01:00:00Z",
         },
+        on_conflict="user_id,code",
     )
-    await env.sb_client.insert_one(
+    await env.sb_client.upsert_one(
         "endorsements",
         {
             "user_id": "user-1",
@@ -301,6 +338,7 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
             "status": "approved",
             "created_at": "2026-12-04T02:00:00Z",
         },
+        on_conflict="user_id,code",
     )
     await env.sb_client.upsert_one(
         "endorsements",
@@ -312,11 +350,8 @@ async def test_supabase_client_locking_lifecycle_and_helpers(
         },
         on_conflict="user_id,code",
     )
-    assert (
-        await env.sb_client.count("endorsements", {"user_id": "user-1", "status": "approved"}) == 2
-    )
-    one = await env.sb_client.fetch_one("endorsements", {"user_id": "user-1"}, neq={"code": "ach"})
-    assert one is not None and one["code"] == "sepa"
+    one = await env.sb_client.fetch_one("endorsements", {"user_id": "user-1", "code": "sepa"})
+    assert one is not None and one["status"] == "approved"
 
     many = await env.sb_client.fetch_many(
         "endorsements",

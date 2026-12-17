@@ -42,6 +42,37 @@ def find_video_id_check_id(submission: dict[str, Any]) -> str | None:
     return None
 
 
+def _extract_beneficiary(details: dict[str, Any]) -> str | None:
+    beneficiary = (
+        details.get("accountName") or details.get("companyName") or details.get("beneficiaryName")
+    )
+    if not beneficiary and details.get("firstName"):
+        return f"{details.get('firstName', '')} {details.get('lastName', '')}".strip()
+    return beneficiary
+
+
+def _resolve_va_status(virtual_account: dict[str, Any], details: dict[str, Any]) -> str:
+    is_active = virtual_account.get("isActive", True)
+    due_status = str(virtual_account.get("status") or "").strip().lower()
+    issued_at = virtual_account.get("issuedAt")
+    has_issued_at = "issuedAt" not in virtual_account or bool(issued_at)
+
+    if (
+        virtual_account.get("deactivatedAt")
+        or due_status in {"deactivated", "inactive", "closed"}
+        or (is_active is False and issued_at)
+    ):
+        return "deactivated"
+    if (
+        is_active is False
+        or not has_issued_at
+        or not details
+        or due_status in {"pending", "in_review", "processing"}
+    ):
+        return "pending"
+    return "active"
+
+
 def extract_va_fields(
     virtual_account: dict[str, Any], *, wallet_row: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -50,33 +81,9 @@ def extract_va_fields(
     currency_in = str(virtual_account.get("currencyIn") or "").upper()
     raw_details = virtual_account.get("details")
     details = raw_details if isinstance(raw_details, dict) else {}
-    is_active = virtual_account.get("isActive", True)
-    due_status = str(virtual_account.get("status") or "").strip().lower()
-    deactivated_at = virtual_account.get("deactivatedAt")
-    has_issued_at = "issuedAt" not in virtual_account or bool(virtual_account.get("issuedAt"))
 
-    beneficiary = (
-        details.get("accountName") or details.get("companyName") or details.get("beneficiaryName")
-    )
-    if not beneficiary and details.get("firstName"):
-        beneficiary = f"{details.get('firstName', '')} {details.get('lastName', '')}".strip()
-
-    if (
-        deactivated_at
-        or due_status in {"deactivated", "inactive", "closed"}
-        or (is_active is False and virtual_account.get("issuedAt"))
-    ):
-        status = "deactivated"
-    elif (
-        is_active is False
-        or not has_issued_at
-        or not details
-        or due_status in {"pending", "in_review", "processing"}
-    ):
-        status = "pending"
-    else:
-        status = "active"
-
+    beneficiary = _extract_beneficiary(details)
+    status = _resolve_va_status(virtual_account, details)
     is_named = bool(beneficiary and beneficiary != "Due Network S.L.")
     bank_fields = get_bank_rail(schema_in).extract_va_details(virtual_account)
 

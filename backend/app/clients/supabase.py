@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, Self
+from typing import Any
 
 from fastapi import status
 from supabase import AsyncClient, acreate_client
@@ -43,10 +43,6 @@ class SupabaseClient:
             )
             return self._client
 
-    async def raw(self) -> AsyncClient:
-        """Return the underlying initialized AsyncClient instance."""
-        return await self._get_client()
-
     async def aclose(self) -> None:
         """Close underlying PostgREST and Auth HTTP pools if owned by this wrapper."""
         client = self._client
@@ -57,32 +53,19 @@ class SupabaseClient:
             await client._postgrest.aclose()
         await client.auth.close()
 
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(self, *_: object) -> None:
-        await self.aclose()
-
     async def get_user_from_token(self, token: str) -> Any:
         """Verify a Supabase Auth JWT and return the user response."""
         client = await self._get_client()
         return await client.auth.get_user(token)
 
     async def fetch_one(
-        self,
-        table: str,
-        filters: dict[str, Any],
-        *,
-        columns: str = "*",
-        neq: dict[str, Any] | None = None,
+        self, table: str, filters: dict[str, Any], *, columns: str = "*"
     ) -> dict[str, Any] | None:
-        """Fetch a single optional row matching exact equality and inequality filters."""
+        """Fetch a single optional row matching exact equality filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)
         for col, val in filters.items():
             query = query.eq(col, val)
-        for col, val in (neq or {}).items():
-            query = query.neq(col, val)
         res = await query.maybe_single().execute()
         return res.data if (res and res.data) else None
 
@@ -94,12 +77,11 @@ class SupabaseClient:
         columns: str = "*",
         in_filters: dict[str, list[Any]] | None = None,
         gte_filters: dict[str, Any] | None = None,
-        neq_filters: dict[str, Any] | None = None,
         order_by: str | None = None,
         desc: bool = False,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch multiple rows matching equality, IN, GTE, and NEQ filters."""
+        """Fetch multiple rows matching equality, IN, and GTE filters."""
         client = await self._get_client()
         query = client.table(table).select(columns)
         for col, val in (filters or {}).items():
@@ -108,31 +90,12 @@ class SupabaseClient:
             query = query.in_(col, vals)
         for col, val in (gte_filters or {}).items():
             query = query.gte(col, val)
-        for col, val in (neq_filters or {}).items():
-            query = query.neq(col, val)
         if order_by:
             query = query.order(order_by, desc=desc)
         if limit is not None:
             query = query.limit(limit)
         res = await query.execute()
         return list(res.data or [])
-
-    async def count(self, table: str, filters: dict[str, Any]) -> int:
-        """Return exact row count matching equality filters."""
-        client = await self._get_client()
-        query = client.table(table).select("id", count="exact")
-        for col, val in filters.items():
-            query = query.eq(col, val)
-        res = await query.execute()
-        return int(res.count or 0)
-
-    async def insert_one(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
-        """Insert a single row and return the persisted record."""
-        client = await self._get_client()
-        res = await client.table(table).insert(row).execute()
-        if not res.data:
-            raise DueAPIError(500, "db_write_failed", f"Insert into {table} returned no rows.")
-        return res.data[0]
 
     async def update(
         self, table: str, values: dict[str, Any], filters: dict[str, Any]

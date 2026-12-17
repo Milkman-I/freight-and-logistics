@@ -353,11 +353,11 @@ def test_create_virtual_account_syncs_approved_endorsement_from_due(env) -> None
 
 
 def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
-    from app.services.virtual_accounts import _extract_va_fields
+    from app.utils.due_mappers import extract_va_fields
 
     # Empty details dict must stay pending, not active
     assert (
-        _extract_va_fields(
+        extract_va_fields(
             {
                 "id": "va_1",
                 "key": "k_1",
@@ -373,7 +373,7 @@ def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
 
     # Missing issuedAt must stay pending even if details has keys
     assert (
-        _extract_va_fields(
+        extract_va_fields(
             {
                 "id": "va_2",
                 "key": "k_2",
@@ -389,7 +389,7 @@ def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
 
     # isActive=False without deactivatedAt/issuedAt stays pending (in review)
     assert (
-        _extract_va_fields(
+        extract_va_fields(
             {
                 "id": "va_3",
                 "key": "k_3",
@@ -405,7 +405,7 @@ def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
 
     # Fully issued with real bank details -> active
     assert (
-        _extract_va_fields(
+        extract_va_fields(
             {
                 "id": "va_4",
                 "key": "k_4",
@@ -418,3 +418,70 @@ def test_va_not_marked_active_until_really_issued_with_bank_details() -> None:
         )["status"]
         == "active"
     )
+
+
+@respx.mock
+def test_micro_deposits_auto_refreshes_pending_va_and_queries_profile_once(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_md1", kyc_status="approved", tos_status="accepted")
+    env.store["virtual_accounts"].append(
+        {
+            "id": "va_md_pending",
+            "user_id": "user-1",
+            "wallet_id": "w_md1",
+            "due_va_id": None,
+            "due_va_key": "wlt_md1/bank_us/USD/base-sepolia/USDC/ref_md",
+            "schema_in": "bank_us",
+            "currency_in": "USD",
+            "rail_out": "base-sepolia",
+            "currency_out": "USDC",
+            "status": "pending",
+            "details": None,
+        }
+    )
+
+    profile_reads = 0
+    orig_fetch_one = env.sb_client.fetch_one
+
+    async def counting_fetch_one(table: str, filters: dict, *, columns: str = "*"):
+        nonlocal profile_reads
+        if table == "profiles":
+            profile_reads += 1
+        return await orig_fetch_one(table, filters, columns=columns)
+
+    env._monkeypatch.setattr(env.sb_client, "fetch_one", counting_fetch_one)
+
+    respx.get(
+        "https://api.sandbox.due.network/v1/virtual_accounts/wlt_md1/bank_us/USD/base-sepolia/USDC/ref_md"
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "va_due_md1",
+                "key": "wlt_md1/bank_us/USD/base-sepolia/USDC/ref_md",
+                "schemaIn": "bank_us",
+                "currencyIn": "USD",
+                "railOut": "base-sepolia",
+                "currencyOut": "USDC",
+                "isActive": True,
+                "issuedAt": "2026-12-10T00:00:00Z",
+                "details": {
+                    "routingNumber": "021000021",
+                    "accountNumber": "99887766",
+                    "accountName": "Jane Doe",
+                },
+            },
+        )
+    )
+    tx_route = respx.get("https://api.sandbox.due.network/v1/transactions").mock(
+        return_value=httpx.Response(200, json={"items": [{"id": "txn_md_1", "amount": "0.12"}]})
+    )
+
+    with TestClient(app) as client:
+        res = client.get("/api/virtual-accounts/va_md_pending/micro-deposits")
+        assert res.status_code == 200
+        assert res.json() == {"items": [{"id": "txn_md_1", "amount": "0.12"}]}
+        assert dict(tx_route.calls.last.request.url.params) == {"virtualAccountId": "va_due_md1"}
+        assert env.store["virtual_accounts"][0]["status"] == "active"
+        assert env.store["virtual_accounts"][0]["due_va_id"] == "va_due_md1"
+        assert profile_reads == 1

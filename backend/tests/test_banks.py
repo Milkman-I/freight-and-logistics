@@ -29,37 +29,149 @@ def test_registry_has_11_canonical_banks() -> None:
         assert fallback.schema == legacy_alias
 
 
-def test_va_details_extraction_and_deposit_fields() -> None:
-    us = get_bank_rail("bank_us")
-    va_us = {
-        "schemaIn": "bank_us",
-        "details": {
-            "bankName": "Zenus Bank",
-            "accountName": "Jane Doe",
-            "routingNumberACH": "021000021",
-            "accountNumber": "99887766",
-        },
-    }
-    extracted = us.extract_va_details(va_us)
-    assert extracted["routing_number"] == "021000021"
-    assert extracted["account_number"] == "99887766"
-    assert extracted["bank_name"] == "Zenus Bank"
-    fields = us.format_deposit_fields(va_us["details"])
-    assert any(f.key == "routingNumberACH" and f.value == "021000021" for f in fields)
+@pytest.mark.parametrize(
+    ("schema", "details", "expected"),
+    [
+        (
+            "bank_us",
+            {
+                "bankName": "Zenus Bank",
+                "routingNumberACH": "021000021",
+                "accountNumber": "99887766",
+            },
+            {
+                "routing_number": "021000021",
+                "account_number": "99887766",
+                "iban": None,
+                "bank_name": "Zenus Bank",
+            },
+        ),
+        (
+            "bank_mexico",
+            {"clabe": "646180157000000004", "bankName": "STP"},
+            {
+                "routing_number": None,
+                "account_number": "646180157000000004",
+                "iban": None,
+                "bank_name": "STP",
+            },
+        ),
+        (
+            "bank_uk",
+            {"sortCode": "040075", "accountNumber": "12345678", "bankName": "ClearBank"},
+            {
+                "routing_number": "040075",
+                "account_number": "12345678",
+                "iban": None,
+                "bank_name": "ClearBank",
+            },
+        ),
+        (
+            "bank_au",
+            {"bsbCode": "062000", "accountNumber": "12345678", "bankName": "ANZ"},
+            {
+                "routing_number": "062000",
+                "account_number": "12345678",
+                "iban": None,
+                "bank_name": "ANZ",
+            },
+        ),
+        (
+            "bank_sepa",
+            {"swiftCode": "DEUTDEFF", "IBAN": "DE89370400440532013000", "bankName": "Deutsche"},
+            {
+                "routing_number": "DEUTDEFF",
+                "account_number": None,
+                "iban": "DE89370400440532013000",
+                "bank_name": "Deutsche",
+            },
+        ),
+        (
+            "bank_ch",
+            {"swiftCode": "UBSWCHZH", "iban": "CH9300762011623852957", "bankName": "UBS"},
+            {
+                "routing_number": "UBSWCHZH",
+                "account_number": None,
+                "iban": "CH9300762011623852957",
+                "bank_name": "UBS",
+            },
+        ),
+        (
+            "bank_mena",
+            {"swiftCode": "ZANBAEAA", "IBAN": "AE070331234567890123456", "bankName": "Zand"},
+            {
+                "routing_number": "ZANBAEAA",
+                "account_number": None,
+                "iban": "AE070331234567890123456",
+                "bank_name": "Zand",
+            },
+        ),
+        (
+            "bank_swift",
+            {"swiftCode": "BOFAUS3N", "swiftAccountNumber": "44556677", "bankName": "BofA"},
+            {
+                "routing_number": "BOFAUS3N",
+                "account_number": "44556677",
+                "iban": None,
+                "bank_name": "BofA",
+            },
+        ),
+        (
+            "bank_br_pix",
+            {"pixKey": "pix@example.com", "bankName": "Dock"},
+            {
+                "routing_number": None,
+                "account_number": "pix@example.com",
+                "iban": None,
+                "bank_name": "Dock",
+            },
+        ),
+        (
+            "bank_africa",
+            {"bankCode": "058", "accountNumber": "0123456789", "bankName": "GTBank"},
+            {
+                "routing_number": "058",
+                "account_number": "0123456789",
+                "iban": None,
+                "bank_name": "GTBank",
+            },
+        ),
+        (
+            "bank_custom_fallback",
+            {"routingNumber": "111", "clabe": "222", "iban": "XX00", "bankName": "Custom"},
+            {
+                "routing_number": "111",
+                "account_number": "222",
+                "iban": "XX00",
+                "bank_name": "Custom",
+            },
+        ),
+        (
+            "bank_custom_empty",
+            {"routingNumber": "", "accountNumber": "", "IBAN": "", "bankName": "EmptyFields"},
+            {
+                "routing_number": None,
+                "account_number": None,
+                "iban": None,
+                "bank_name": "EmptyFields",
+            },
+        ),
+    ],
+)
+def test_va_details_extraction(schema: str, details: dict, expected: dict) -> None:
+    rail = get_bank_rail(schema)
+    assert rail.extract_va_details({"schemaIn": schema, "details": details}) == expected
 
-    mx = get_bank_rail("bank_mexico")
-    va_mx = {
-        "schemaIn": "bank_mexico",
-        "details": {"clabe": "646180157000000004", "bankName": "STP", "beneficiaryName": "Jane"},
-    }
-    assert mx.extract_va_details(va_mx)["account_number"] == "646180157000000004"
 
-    uk = get_bank_rail("bank_uk")
-    va_uk = {
-        "schemaIn": "bank_uk",
-        "details": {"sortCode": "040075", "accountNumber": "12345678", "bankName": "ClearBank"},
+def test_va_details_extraction_none_details() -> None:
+    assert get_bank_rail("bank_us").extract_va_details(
+        {"schemaIn": "bank_us", "details": None}
+    ) == {
+        "routing_number": None,
+        "account_number": None,
+        "iban": None,
+        "bank_name": None,
     }
-    assert uk.extract_va_details(va_uk)["routing_number"] == "040075"
 
 
 def test_recipient_validation_and_normalization() -> None:
@@ -91,7 +203,9 @@ def test_recipient_validation_and_normalization() -> None:
     assert norm_uk["accountNumber"] == "12345678"
 
     au = get_bank_rail("bank_au")
-    norm_au = au.validate_and_normalize_recipient({"bsbCode": "062-000", "accountNumber": "1234 5678"})
+    norm_au = au.validate_and_normalize_recipient(
+        {"bsbCode": "062-000", "accountNumber": "1234 5678"}
+    )
     assert norm_au["bsbCode"] == "062000"
 
     africa = get_bank_rail("bank_africa")
@@ -105,7 +219,7 @@ def test_recipient_validation_and_normalization() -> None:
     assert norm_br["key"] == "@carlos"
 
 
-def test_eligibility_and_rfi_readiness() -> None:
+def test_eligibility() -> None:
     us = get_bank_rail("bank_us")
     assert us.check_eligibility({"country": "PK"}).eligible is False
     assert us.check_eligibility({"country": "US"}).eligible is True
@@ -113,29 +227,6 @@ def test_eligibility_and_rfi_readiness() -> None:
     mena = get_bank_rail("bank_mena")
     assert mena.check_eligibility({"country": "AE", "account_type": "individual"}).eligible is False
     assert mena.check_eligibility({"country": "AE", "account_type": "business"}).eligible is True
-
-    r_missing = us.resolve_rfi_and_readiness(endorsements=[], tasks=[])
-    assert r_missing.status == "endorsement_required"
-    assert r_missing.missing_endorsements == ("usd_pr_bank_v1",)
-
-    r_rfi = us.resolve_rfi_and_readiness(
-        endorsements=[{"code": "usd_pr_bank_v1", "status": "requested"}],
-        tasks=[
-            {
-                "preset_code": "usd_pr_bank_v1",
-                "information_request_id": "ir_1",
-                "submission_id": "ksub_1",
-            }
-        ],
-    )
-    assert r_rfi.status == "rfi_action_required"
-    assert r_rfi.open_rfi_ids == ("ir_1",)
-
-    r_ready = us.resolve_rfi_and_readiness(
-        endorsements=[{"code": "usd_pr_bank_v1", "status": "approved"}],
-        tasks=[],
-    )
-    assert r_ready.status == "ready"
 
 
 @pytest.mark.usefixtures("env")

@@ -17,15 +17,6 @@ async def get_user_virtual_account(user_id: str, va_id: str) -> dict[str, Any] |
     )
 
 
-async def get_virtual_account_by_due_id(
-    due_va_id: str, *, columns: str = "wallet_id"
-) -> dict[str, Any] | None:
-    """Fetch a virtual account by its Due virtual account ID."""
-    return await get_supabase_client().fetch_one(
-        "virtual_accounts", {"due_va_id": due_va_id}, columns=columns
-    )
-
-
 async def find_active_virtual_account(filters: dict[str, Any]) -> dict[str, Any] | None:
     """Return an existing pending or active virtual account matching filters."""
     rows = await get_supabase_client().fetch_many(

@@ -64,13 +64,7 @@ class DueClient:
             )
         return self._client
 
-    def _headers(
-        self,
-        *,
-        account_id: str | None = None,
-        delegated_user_id: str | None = None,
-        with_auth: bool = True,
-    ) -> dict[str, str]:
+    def _headers(self, *, account_id: str | None = None, with_auth: bool = True) -> dict[str, str]:
         headers: dict[str, str] = {"Accept": "application/json"}
         if with_auth:
             key = self._settings.due_api_key.strip()
@@ -79,8 +73,6 @@ class DueClient:
             headers["Authorization"] = f"Bearer {key}"
         if account_id:
             headers["Due-Account-Id"] = account_id
-        if delegated_user_id:
-            headers["Due-Delegated-User-Id"] = delegated_user_id
         return headers
 
     def _raise_for_response(self, res: httpx.Response) -> None:
@@ -122,17 +114,12 @@ class DueClient:
         params: dict[str, Any] | None = None,
         json_body: Any = None,
         account_id: str | None = None,
-        delegated_user_id: str | None = None,
         base_url: str | None = None,
         with_auth: bool = True,
     ) -> Any:
         """Send an HTTP request to Due and return parsed JSON."""
         root = (base_url or self._settings.due_api_url).rstrip("/")
-        headers = self._headers(
-            account_id=account_id,
-            delegated_user_id=delegated_user_id,
-            with_auth=with_auth,
-        )
+        headers = self._headers(account_id=account_id, with_auth=with_auth)
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
         url = f"{root}/{path.lstrip('/')}"
         res: httpx.Response | None = None
@@ -169,21 +156,10 @@ class DueClient:
             ) from exc
 
     async def get(
-        self,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-        account_id: str | None = None,
-        delegated_user_id: str | None = None,
+        self, path: str, *, params: dict[str, Any] | None = None, account_id: str | None = None
     ) -> Any:
         """Send an authenticated GET request to Due /v1."""
-        return await self.request(
-            "GET",
-            path,
-            params=params,
-            account_id=account_id,
-            delegated_user_id=delegated_user_id,
-        )
+        return await self.request("GET", path, params=params, account_id=account_id)
 
     async def post(
         self,
@@ -192,16 +168,10 @@ class DueClient:
         json_body: Any = None,
         params: dict[str, Any] | None = None,
         account_id: str | None = None,
-        delegated_user_id: str | None = None,
     ) -> Any:
         """Send an authenticated POST request to Due /v1."""
         return await self.request(
-            "POST",
-            path,
-            params=params,
-            json_body=json_body,
-            account_id=account_id,
-            delegated_user_id=delegated_user_id,
+            "POST", path, params=params, json_body=json_body, account_id=account_id
         )
 
     async def delete(self, path: str, *, account_id: str | None = None) -> Any:

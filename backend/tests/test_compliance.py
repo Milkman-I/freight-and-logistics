@@ -2,6 +2,9 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
+from app.clients.due import DueClient
+from app.config import Settings
+from app.core.auth import CurrentUser
 from app.main import app
 
 
@@ -192,3 +195,100 @@ async def test_compliance_monotonic_status_unit(env) -> None:
     await upsert_submission("user-1", {"id": "sub_m1", "status": "processing"})
     await upsert_submission("user-1", {"id": "sub_m1", "status": "open"})
     assert env.store["compliance_submissions"][0]["status"] == "completed"
+
+
+@respx.mock
+async def test_compliance_task_edge_cases_and_injected_due_client(env) -> None:
+    from app.services.compliance import (
+        build_open_compliance_tasks,
+        list_endorsements,
+        request_endorsement,
+    )
+
+    # Open RFI without active_submission_id falls back to due_rfi_id;
+    # base_kyc submission without RFI is surfaced when kyc_status is not_started/incomplete
+    tasks = build_open_compliance_tasks(
+        profile={"status": "active", "kyc_status": "incomplete"},
+        submissions=[
+            {
+                "due_submission_id": "ksub_base_1",
+                "due_rfi_id": None,
+                "preset_code": "base",
+                "subject_kind": "individual",
+                "is_video_id": False,
+                "status": "open",
+            }
+        ],
+        rfis=[
+            {
+                "due_rfi_id": "ir_no_sub",
+                "active_submission_id": None,
+                "kind": "due_diligence",
+                "preset_code": "usd_pr_bank_v1",
+                "subject_kind": "company",
+                "attempt_count": 2,
+                "status": "requested",
+            }
+        ],
+    )
+    assert len(tasks) == 2
+    assert tasks[0].kind == "base_kyc"
+    assert tasks[0].submission_id == "ksub_base_1"
+    assert tasks[0].information_request_id is None
+    assert tasks[1].information_request_id == "ir_no_sub"
+    assert tasks[1].submission_id == "ir_no_sub"
+    assert tasks[1].attempt_number == 2
+
+    # Base-KYC submission is suppressed once kyc_status is under_review/approved
+    assert (
+        build_open_compliance_tasks(
+            profile={"status": "active", "kyc_status": "under_review"},
+            submissions=[{"due_submission_id": "ksub_base_1", "status": "open"}],
+            rfis=[],
+        )
+        == []
+    )
+
+    # request_endorsement passes injected due client to sync_profile_from_due
+    env.seed_profile(due_account_id="acct_inj_1", kyc_status="under_review", tos_status="accepted")
+    custom_settings = Settings(
+        _env_file=None, due_api_url="https://custom.due.test", due_api_key="dk_custom"
+    )
+    custom_due = DueClient(custom_settings)
+    sync_route = respx.get("https://custom.due.test/v1/accounts/acct_inj_1").mock(
+        return_value=httpx.Response(
+            200,
+            json={"status": "active", "kyc": {"status": "passed"}, "tos": {"status": "accepted"}},
+        )
+    )
+    end_route = respx.post("https://custom.due.test/v1/kyc/endorsements/usd_pr_bank_v1").mock(
+        return_value=httpx.Response(200, json={"code": "usd_pr_bank_v1", "status": "requested"})
+    )
+    user = CurrentUser(id="user-1", email="jane@example.com")
+    try:
+        res = await request_endorsement(user, "usd_pr_bank_v1", due=custom_due)
+        assert res.status == "requested"
+        assert sync_route.called
+        assert end_route.called
+
+        # list_endorsements skips profiles lookup when due_account_id is supplied
+        profile_reads = 0
+        orig_fetch_one = env.sb_client.fetch_one
+
+        async def spy_fetch_one(table: str, filters: dict, *, columns: str = "*"):
+            nonlocal profile_reads
+            if table == "profiles":
+                profile_reads += 1
+            return await orig_fetch_one(table, filters, columns=columns)
+
+        env._monkeypatch.setattr(env.sb_client, "fetch_one", spy_fetch_one)
+        respx.get("https://custom.due.test/v1/kyc/endorsements").mock(
+            return_value=httpx.Response(
+                200, json=[{"code": "usd_pr_bank_v1", "status": "approved"}]
+            )
+        )
+        ends = await list_endorsements(user, due=custom_due, due_account_id="acct_inj_1")
+        assert len(ends) == 1 and ends[0].status == "approved"
+        assert profile_reads == 0
+    finally:
+        await custom_due.aclose()

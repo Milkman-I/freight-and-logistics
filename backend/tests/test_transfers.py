@@ -496,3 +496,167 @@ async def test_parse_amount_decode_jwt_and_upsert_transfer_unit(env) -> None:
     assert updated["category"] == "external_sweep"
     assert updated["currency"] == "JPY"
     assert updated["amount"] == "15000"
+
+
+@respx.mock
+def test_get_funding_address_and_list_transfers_preloaded_sweep_map(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_tf_mix", kyc_status="approved", tos_status="accepted")
+    env.store["wallets"].extend(
+        [
+            {"id": "w_ext_1", "user_id": "user-1", "kind": "external", "address": "0xext1"},
+            {"id": "w_vault_1", "user_id": "user-1", "kind": "due_vault", "address": "0xvlt1"},
+            {"id": "w_other", "user_id": "user-2", "kind": "external", "address": "0xother"},
+        ]
+    )
+    env.store["virtual_accounts"].extend(
+        [
+            {
+                "id": "va_ext_1",
+                "user_id": "user-1",
+                "wallet_id": "w_ext_1",
+                "due_va_id": "va_due_ext_1",
+                "due_va_key": "k_ext_1",
+            },
+            {
+                "id": "va_vault_1",
+                "user_id": "user-1",
+                "wallet_id": "w_vault_1",
+                "due_va_id": "va_due_vault_1",
+                "due_va_key": "k_vault_1",
+            },
+            {
+                "id": "va_other_1",
+                "user_id": "user-2",
+                "wallet_id": "w_other",
+                "due_va_id": "va_due_other_1",
+                "due_va_key": "k_other_1",
+            },
+        ]
+    )
+    env.store["transfers"].extend(
+        [
+            {
+                "id": "tx_owned_1",
+                "user_id": "user-1",
+                "due_transfer_id": "tf_due_fund_1",
+                "direction": "out",
+                "status": "awaiting_funds",
+            },
+            {
+                "id": "tx_no_due_id",
+                "user_id": "user-1",
+                "due_transfer_id": None,
+                "direction": "out",
+                "status": "awaiting_funds",
+            },
+            {
+                "id": "tx_other_user",
+                "user_id": "user-2",
+                "due_transfer_id": "tf_due_other",
+                "direction": "out",
+                "status": "awaiting_funds",
+            },
+        ]
+    )
+
+    profile_reads = 0
+    fetch_many_tables: list[str] = []
+    orig_fetch_one = env.sb_client.fetch_one
+    orig_fetch_many = env.sb_client.fetch_many
+
+    async def spy_fetch_one(table: str, filters: dict, *, columns: str = "*"):
+        nonlocal profile_reads
+        if table == "profiles":
+            profile_reads += 1
+        return await orig_fetch_one(table, filters, columns=columns)
+
+    async def spy_fetch_many(table: str, *args, **kwargs):
+        fetch_many_tables.append(table)
+        return await orig_fetch_many(table, *args, **kwargs)
+
+    env._monkeypatch.setattr(env.sb_client, "fetch_one", spy_fetch_one)
+    env._monkeypatch.setattr(env.sb_client, "fetch_many", spy_fetch_many)
+
+    respx.post("https://api.sandbox.due.network/v1/transfers/tf_due_fund_1/funding_address").mock(
+        return_value=httpx.Response(200, json={"address": "0xfund_direct", "chain": "base"})
+    )
+    respx.get("https://api.sandbox.due.network/v1/transfers").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "tf_in_ext",
+                    "status": "settled",
+                    "source": {
+                        "virtualAccountId": "va_due_ext_1",
+                        "currency": "USD",
+                        "amount": "50",
+                    },
+                    "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "50"},
+                },
+                {
+                    "id": "tf_in_vault",
+                    "status": "settled",
+                    "source": {
+                        "virtualAccountId": "va_due_vault_1",
+                        "currency": "USD",
+                        "amount": "80",
+                    },
+                    "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "80"},
+                },
+                {
+                    "id": "tf_in_other_tenant",
+                    "status": "settled",
+                    "source": {
+                        "virtualAccountId": "va_due_other_1",
+                        "currency": "USD",
+                        "amount": "90",
+                    },
+                    "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "90"},
+                },
+                {
+                    "id": "tf_out_sync",
+                    "status": "processing",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "20"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "20"},
+                },
+            ],
+        )
+    )
+
+    with TestClient(app) as client:
+        ok_fund = client.post("/api/transfers/tx_owned_1/funding-address")
+        assert ok_fund.status_code == 200
+        assert ok_fund.json() == {"address": "0xfund_direct", "chain": "base"}
+        assert profile_reads == 1
+
+        unowned_fund = client.post("/api/transfers/tx_other_user/funding-address")
+        assert unowned_fund.status_code == 404
+        assert unowned_fund.json()["detail"]["code"] == "transfer_not_found"
+
+        missing_due_fund = client.post("/api/transfers/tx_no_due_id/funding-address")
+        assert missing_due_fund.status_code == 409
+        assert missing_due_fund.json()["detail"]["code"] == "missing_due_transfer_id"
+
+        synced = client.get("/api/transfers?sync=true").json()["transfers"]
+        by_due_id = {t["due_transfer_id"]: t for t in synced}
+        assert by_due_id["tf_in_ext"]["direction"] == "in"
+        assert by_due_id["tf_in_ext"]["wallet_id"] == "w_ext_1"
+        assert by_due_id["tf_in_ext"]["category"] == "external_sweep"
+
+        assert by_due_id["tf_in_vault"]["direction"] == "in"
+        assert by_due_id["tf_in_vault"]["wallet_id"] == "w_vault_1"
+        assert by_due_id["tf_in_vault"].get("category") != "external_sweep"
+
+        # Another user's VA must not match user-1's preloaded sweep map
+        assert by_due_id["tf_in_other_tenant"]["direction"] == "in"
+        assert by_due_id["tf_in_other_tenant"].get("wallet_id") is None
+        assert by_due_id["tf_in_other_tenant"].get("category") != "external_sweep"
+
+        assert by_due_id["tf_out_sync"]["direction"] == "out"
+        assert by_due_id["tf_out_sync"].get("wallet_id") is None
+
+        # Preload executes at most 1 virtual_accounts and 1 wallets query across all transfers
+        assert fetch_many_tables.count("virtual_accounts") == 1
+        assert fetch_many_tables.count("wallets") == 1
