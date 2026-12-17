@@ -18,8 +18,59 @@ import type {
   VirtualAccountRow,
   WalletRow,
 } from '../../../types/money'
-import { bankRailInfo } from '../../../utils/accounts'
+import {
+  type OptionalEndorsementState,
+  bankRailInfo,
+  resolveOptionalEndorsement,
+} from '../../../utils/accounts'
 import { isEndorsementFailed, isEndorsementPending, statusTone } from '../../../utils/status'
+
+function OptionalEndorsementControl({
+  opt,
+  rail,
+  busyAction,
+  compact = false,
+  onRequestEndorsement,
+  onResumeTask,
+}: {
+  opt: OptionalEndorsementState | null
+  rail: AvailableBankChannel | undefined
+  busyAction: string | null
+  compact?: boolean
+  onRequestEndorsement: (code: string, rail: AvailableBankChannel) => void
+  onResumeTask: (task: ComplianceTask) => void
+}) {
+  if (!opt) return null
+  const py = compact ? 'py-1' : 'py-1.5'
+  if (opt.task) {
+    return (
+      <button
+        type="button"
+        onClick={() => onResumeTask(opt.task!)}
+        disabled={busyAction !== null}
+        className={`rounded-full border border-[#163300] bg-[#163300] px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50`}
+      >
+        {busyAction === `task-${opt.task.submission_id}` ? 'Opening…' : 'Finish Named →'}
+      </button>
+    )
+  }
+  if (opt.pending) {
+    return <StatusPill tone="warn">Named in review</StatusPill>
+  }
+  if (rail && !opt.approved && !opt.failed) {
+    return (
+      <button
+        type="button"
+        onClick={() => onRequestEndorsement(opt.code, rail)}
+        disabled={busyAction !== null}
+        className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:border-[#163300] hover:text-[#163300] disabled:pointer-events-none disabled:opacity-50`}
+      >
+        {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : 'Unlock Named'}
+      </button>
+    )
+  }
+  return null
+}
 
 export function BankAccountsSection({
   wallets,
@@ -33,6 +84,7 @@ export function BankAccountsSection({
   notice,
   onDismissNotice,
   onOpenBankAccount,
+  onRequestEndorsement,
   onResumeTask,
 }: {
   wallets: WalletRow[]
@@ -46,6 +98,7 @@ export function BankAccountsSection({
   notice?: Notice | null
   onDismissNotice?: () => void
   onOpenBankAccount: (rail: AvailableBankChannel) => void
+  onRequestEndorsement: (code: string, rail: AvailableBankChannel) => void
   onResumeTask: (task: ComplianceTask) => void
 }) {
   const [search, setSearch] = useState('')
@@ -103,6 +156,18 @@ export function BankAccountsSection({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {opened.map((acc) => {
               const meta = bankRailInfo(acc.schema_in, acc.currency_in, acc.currency_out)
+              const matchingRail = availableRails.find(
+                (r) => r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
+              )
+              const opt =
+                !acc.is_named && matchingRail
+                  ? resolveOptionalEndorsement(
+                      acc.schema_in,
+                      matchingRail.endorsements_required,
+                      endorsements,
+                      tasks,
+                    )
+                  : null
               return (
                 <div
                   key={acc.id}
@@ -114,10 +179,21 @@ export function BankAccountsSection({
                       <p className="truncate text-sm font-bold text-ink">{meta.shortTitle}</p>
                       <p className="truncate text-xs text-muted">
                         {acc.currency_in} · {meta.railLabel}
+                        {acc.is_named ? ' · Named' : opt ? ' · Due-named' : ''}
                       </p>
                     </div>
                   </div>
-                  <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <OptionalEndorsementControl
+                      opt={opt}
+                      rail={matchingRail}
+                      busyAction={busyAction}
+                      compact
+                      onRequestEndorsement={onRequestEndorsement}
+                      onResumeTask={onResumeTask}
+                    />
+                    <StatusPill tone={statusTone(acc.status)}>{acc.status}</StatusPill>
+                  </div>
                 </div>
               )
             })}
@@ -178,10 +254,18 @@ export function BankAccountsSection({
                   rail.endorsements_required.every((code) =>
                     endorsements.some((e) => e.code === code && e.status === 'approved'),
                   )
+                const opt = resolveOptionalEndorsement(
+                  rail.schema_in,
+                  rail.endorsements_required,
+                  endorsements,
+                  tasks,
+                )
                 const rowKey = `${rail.schema_in}-${rail.currency_in}`
                 const isBusy =
                   busyAction === `rail-${rowKey}` ||
-                  (openTask ? busyAction === `task-${openTask.submission_id}` : false)
+                  (opt ? busyAction === `endorsement-${opt.code}` : false) ||
+                  (openTask ? busyAction === `task-${openTask.submission_id}` : false) ||
+                  (opt?.task ? busyAction === `task-${opt.task.submission_id}` : false)
                 return (
                   <div
                     key={rowKey}
@@ -199,7 +283,11 @@ export function BankAccountsSection({
                             ? ' · Action required'
                             : !failedEndorsement && !isApproved && !isPendingReview
                               ? ' · Extra verification'
-                              : ''}
+                              : opt?.approved
+                                ? ' · Named account'
+                                : opt && !opt.pending && !opt.failed
+                                  ? ' · Due-named (named optional)'
+                                  : ''}
                         </p>
                       </div>
                     </div>
@@ -220,14 +308,23 @@ export function BankAccountsSection({
                         {failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}
                       </StatusPill>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => onOpenBankAccount(rail)}
-                        disabled={busyAction !== null || wallets.length === 0}
-                        className="shrink-0 rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
-                      >
-                        {isBusy ? 'Opening…' : '+ Open'}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <OptionalEndorsementControl
+                          opt={opt}
+                          rail={rail}
+                          busyAction={busyAction}
+                          onRequestEndorsement={onRequestEndorsement}
+                          onResumeTask={onResumeTask}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onOpenBankAccount(rail)}
+                          disabled={busyAction !== null || wallets.length === 0}
+                          className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
+                        >
+                          {busyAction === `rail-${rowKey}` ? 'Opening…' : '+ Open'}
+                        </button>
+                      </div>
                     )}
                   </div>
                 )

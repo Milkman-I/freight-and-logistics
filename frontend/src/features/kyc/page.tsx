@@ -396,6 +396,44 @@ export function KycPage({ session }: { session: Session }) {
     return ok
   }
 
+  async function handleRequestOptionalEndorsement(code: string, rail: AvailableBankChannel) {
+    const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+    setBusyAction(`endorsement-${code}`)
+    try {
+      const res = await requestEndorsement(code)
+      if (res.open_submission_id) {
+        const link = await getSubmissionLink(res.open_submission_id)
+        openExternalUrl(link.url)
+        setNotice({
+          kind: 'info',
+          message: `Complete the short ${rail.currency_in} named-account verification in the new tab — status updates automatically.`,
+        })
+        await reload(true, true)
+        return
+      }
+      if (res.status === 'approved') {
+        setNotice({
+          kind: 'success',
+          message: `Named ${meta.shortTitle} unlocked — click + Open to create your named account.`,
+        })
+        await reload(true, true)
+        return
+      }
+      setNotice({
+        kind: 'success',
+        message: `Named ${meta.shortTitle} requested — status will update automatically once approved.`,
+      })
+      await reload(true, true)
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : `Could not request named ${meta.shortTitle}.`,
+      })
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   async function handleOpenBankAccount(rail: AvailableBankChannel) {
     setNotice(null)
     if (!selectedWalletId) {
@@ -614,6 +652,9 @@ export function KycPage({ session }: { session: Session }) {
                     notice={notice}
                     onDismissNotice={() => setNotice(null)}
                     onOpenBankAccount={(rail) => void handleOpenBankAccount(rail)}
+                    onRequestEndorsement={(code, rail) =>
+                      void handleRequestOptionalEndorsement(code, rail)
+                    }
                     onResumeTask={(task) => void handleOpenTask(task)}
                   />
                 )}

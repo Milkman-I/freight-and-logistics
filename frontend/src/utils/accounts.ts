@@ -4,7 +4,8 @@
    ============================================================ */
 
 import { getBankRail } from '../banks'
-import type { VirtualAccountRow } from '../types/money'
+import type { ComplianceTask, EndorsementSummary, VirtualAccountRow } from '../types/money'
+import { isEndorsementFailed, isEndorsementPending } from './status'
 
 export function bankRailInfo(schemaIn: string, currencyIn: string, currencyOut = 'USDT') {
   const rail = getBankRail(schemaIn)
@@ -95,4 +96,33 @@ export function accountName(a: VirtualAccountRow): string {
 
 export function accountRails(a: VirtualAccountRow): string[] {
   return bankRailInfo(a.schema_in, a.currency_in, a.currency_out).rails
+}
+
+export type OptionalEndorsementState = {
+  code: string
+  approved: boolean
+  pending: boolean
+  failed: boolean
+  task: ComplianceTask | undefined
+}
+
+export function resolveOptionalEndorsement(
+  schemaIn: string,
+  requiredCodes: string[],
+  endorsements: EndorsementSummary[],
+  tasks: ComplianceTask[],
+): OptionalEndorsementState | null {
+  const code = getBankRail(schemaIn).knownEndorsements.find((c) => !requiredCodes.includes(c))
+  if (!code) return null
+  const entry = endorsements.find((e) => e.code === code)
+  const task = tasks.find(
+    (t) => t.preset_code === code && t.status !== 'approved' && t.status !== 'completed',
+  )
+  return {
+    code,
+    approved: entry?.status === 'approved',
+    pending: entry !== undefined && isEndorsementPending(entry.status),
+    failed: entry !== undefined && isEndorsementFailed(entry.status),
+    task,
+  }
 }
