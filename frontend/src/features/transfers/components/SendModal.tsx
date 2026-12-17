@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ConfirmDialog,
   FieldLabel,
   type Notice,
   NoticeBanner,
@@ -65,14 +66,15 @@ export function SendModal({
   const [showNewRec, setShowNewRec] = useState(false)
   const [cryptoToken, setCryptoToken] = useState('')
   const [purposeCode, setPurposeCode] = useState('')
+  const [confirmAction, setConfirmAction] = useState<'send' | 'delete-recipient' | null>(null)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !confirmAction) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, confirmAction])
 
   useEffect(() => {
     let cancelled = false
@@ -312,7 +314,7 @@ export function SendModal({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleDeleteRecipient()}
+                      onClick={() => setConfirmAction('delete-recipient')}
                       className="text-xs font-bold text-danger underline underline-offset-2 disabled:opacity-50"
                     >
                       Remove
@@ -462,7 +464,7 @@ export function SendModal({
                 {busy && !quoteRes ? 'Quoting…' : 'Get Quote'}
               </PillButton>
               <PillButton
-                onClick={() => void handleSend()}
+                onClick={() => setConfirmAction('send')}
                 disabled={busy || !quoteRes}
                 className="flex-1"
               >
@@ -472,6 +474,51 @@ export function SendModal({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmAction === 'delete-recipient'}
+        title="Remove recipient?"
+        description={
+          <>
+            Remove{' '}
+            <strong className="text-ink">{selectedRecipient?.label || 'this recipient'}</strong>{' '}
+            from your saved recipients? This cannot be undone.
+          </>
+        }
+        confirmLabel="Remove recipient"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          setConfirmAction(null)
+          void handleDeleteRecipient()
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === 'send'}
+        title="Confirm transfer"
+        description={
+          <>
+            Send{' '}
+            <strong className="font-mono text-ink">
+              {String(quoteSrc?.amount ?? amount)} {srcCurrency}
+            </strong>{' '}
+            to <strong className="text-ink">{selectedRecipient?.label || 'recipient'}</strong> (
+            <strong className="font-mono text-ink">
+              {String(quoteDst?.amount ?? '—')} {dstCurrency}
+            </strong>
+            )?
+          </>
+        }
+        confirmLabel="Send now"
+        busy={busy}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          setConfirmAction(null)
+          void handleSend()
+        }}
+      />
     </div>
   )
 }

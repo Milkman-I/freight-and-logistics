@@ -3,7 +3,13 @@
    ============================================================ */
 
 import { useState } from 'react'
-import { CurrencyIcon, SectionCard, Select, StatusPill } from '../../../components/ui'
+import {
+  ConfirmDialog,
+  CurrencyIcon,
+  SectionCard,
+  Select,
+  StatusPill,
+} from '../../../components/ui'
 import type {
   AvailableBankChannel,
   ComplianceTask,
@@ -49,9 +55,15 @@ function OptionalEndorsementControl({
     )
   }
   if (opt.pending) {
-    return <StatusPill tone="warn">Named in review</StatusPill>
+    return <StatusPill tone="warn">Named under review</StatusPill>
   }
-  if (rail && !opt.approved && !opt.failed) {
+  if (opt.failed) {
+    return <StatusPill tone="bad">Named unavailable</StatusPill>
+  }
+  if (opt.approved) {
+    return <StatusPill tone="ok">Named ✓</StatusPill>
+  }
+  if (rail) {
     return (
       <button
         type="button"
@@ -92,6 +104,8 @@ export function BankAccountsSection({
   onResumeTask: (task: ComplianceTask) => void
 }) {
   const [search, setSearch] = useState('')
+  const [pendingRail, setPendingRail] = useState<AvailableBankChannel | null>(null)
+  const selectedWallet = wallets.find((w) => w.id === selectedWalletId)
 
   const opened = accounts.filter((a) => a.status !== 'failed' && a.status !== 'deactivated')
   const openable = availableRails.filter(
@@ -268,10 +282,16 @@ export function BankAccountsSection({
                         <p className="truncate text-xs text-muted">
                           {meta.railLabel} → {rail.currency_out}
                           {openTask
-                            ? ' · Action required'
-                            : !failedEndorsement && !isApproved && !isPendingReview
-                              ? ' · Extra verification'
-                              : ''}
+                            ? ' · Complete verification form'
+                            : isPendingReview
+                              ? ' · Endorsement under review'
+                              : failedEndorsement
+                                ? failedEndorsement.status === 'rejected'
+                                  ? ' · Verification rejected'
+                                  : ' · Verification unavailable'
+                                : !isApproved
+                                  ? ' · Extra verification required'
+                                  : ''}
                         </p>
                       </div>
                     </div>
@@ -286,7 +306,7 @@ export function BankAccountsSection({
                         {isBusy ? 'Opening…' : 'Continue →'}
                       </button>
                     ) : isPendingReview ? (
-                      <StatusPill tone="warn">In review</StatusPill>
+                      <StatusPill tone="warn">Under review</StatusPill>
                     ) : failedEndorsement ? (
                       <StatusPill tone="bad">
                         {failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}
@@ -302,7 +322,7 @@ export function BankAccountsSection({
                         />
                         <button
                           type="button"
-                          onClick={() => onOpenBankAccount(rail)}
+                          onClick={() => setPendingRail(rail)}
                           disabled={busyAction !== null || wallets.length === 0}
                           className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
                         >
@@ -317,6 +337,47 @@ export function BankAccountsSection({
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingRail !== null}
+        title="Open virtual bank account?"
+        description={
+          pendingRail && (
+            <>
+              Provision{' '}
+              <strong className="text-ink">
+                {pendingRail.currency_in} ·{' '}
+                {
+                  bankRailInfo(
+                    pendingRail.schema_in,
+                    pendingRail.currency_in,
+                    pendingRail.currency_out,
+                  ).shortTitle
+                }
+              </strong>{' '}
+              settling to{' '}
+              <strong className="text-ink">
+                {selectedWallet
+                  ? formatWalletLabel(selectedWallet, { includeAddress: true, compact: true })
+                  : 'your selected wallet'}
+              </strong>{' '}
+              as <strong className="font-mono text-ink">{pendingRail.currency_out}</strong>?
+            </>
+          )
+        }
+        confirmLabel="Open account"
+        busy={
+          pendingRail !== null &&
+          busyAction === `rail-${pendingRail.schema_in}-${pendingRail.currency_in}`
+        }
+        onCancel={() => setPendingRail(null)}
+        onConfirm={() => {
+          if (!pendingRail) return
+          const rail = pendingRail
+          setPendingRail(null)
+          onOpenBankAccount(rail)
+        }}
+      />
     </SectionCard>
   )
 }

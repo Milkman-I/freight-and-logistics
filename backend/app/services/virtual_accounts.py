@@ -194,7 +194,7 @@ async def create_virtual_account(
 
     rail_out = payload.rail_out or settings.default_settlement_rail
     currency_in = payload.currency_in.upper()
-    currency_out = payload.currency_out.upper()
+    currency_out = (payload.currency_out or settings.default_settlement_currency).upper()
     bank_rail = get_bank_rail(payload.schema_in)
 
     existing_va = await find_active_virtual_account(

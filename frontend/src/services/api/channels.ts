@@ -25,7 +25,7 @@ export function pickDefaultStable(rawList: Record<string, unknown>[]): string {
       availableCryptoCurrencies.add(cur)
     }
   }
-  return ['USDT', 'USDC', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDT'
+  return ['USDC', 'USDT', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDC'
 }
 
 const BANK_CURRENCY_PRIORITY = ['USD', 'EUR', 'GBP', 'AED', 'AUD', 'MXN', 'BRL', 'COP', 'NGN']

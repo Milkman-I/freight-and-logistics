@@ -2,8 +2,11 @@
    BalanceHeroCard — dark-forest wallet balance card on Dashboard.
    ============================================================ */
 
+import { useState } from 'react'
 import { PillButton } from '../../../components/ui'
 import { money } from '../../../utils/format'
+
+const DEFAULT_CURRENCY_ORDER = ['USDC', 'EURC', 'USD']
 
 export function BalanceHeroCard({
   settlementRail,
@@ -20,6 +23,15 @@ export function BalanceHeroCard({
   onSendMoney: () => void
   onOpenKyc: () => void
 }) {
+  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null)
+
+  const defaultEntry =
+    DEFAULT_CURRENCY_ORDER.map((code) => balanceEntries.find(([c]) => c === code)).find(Boolean) ??
+    balanceEntries[0]
+  const activeEntry =
+    (selectedCurrency ? balanceEntries.find(([c]) => c === selectedCurrency) : undefined) ??
+    defaultEntry
+  const displayBalance = activeEntry ? money(activeEntry[1], activeEntry[0]) : totalBalance
   return (
     <div className="relative overflow-hidden rounded-[32px] border border-[#33461F] bg-[#163300] p-7 text-[#F4FAEB]">
       <div
@@ -40,20 +52,30 @@ export function BalanceHeroCard({
           </span>
         </div>
         <p className="mt-3 font-mono text-3xl font-extrabold tracking-tight text-[#F4FAEB] tabular-nums sm:text-4xl">
-          {totalBalance}
+          {displayBalance}
         </p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-[#C9E3AE]">
           {balanceEntries.length === 0 ? (
             <span>No settled wallet balances yet</span>
           ) : (
-            balanceEntries.map(([c, amt]) => (
-              <span
-                key={c}
-                className="rounded-full border border-[#33461F] bg-[#12260A] px-3 py-1 font-mono font-semibold"
-              >
-                {money(amt, c)}
-              </span>
-            ))
+            balanceEntries.map(([c, amt]) => {
+              const isSelected = activeEntry?.[0] === c
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedCurrency(c)}
+                  className={`rounded-full border px-3 py-1 font-mono font-semibold transition-colors ${
+                    isSelected
+                      ? 'border-[#9FE870]/70 bg-[#244711] text-[#F4FAEB]'
+                      : 'border-[#33461F] bg-[#12260A] text-[#C9E3AE] hover:border-[#9FE870]/50'
+                  }`}
+                >
+                  {money(amt, c)}
+                </button>
+              )
+            })
           )}
         </div>
         <div className="mt-6 flex flex-wrap gap-2.5">

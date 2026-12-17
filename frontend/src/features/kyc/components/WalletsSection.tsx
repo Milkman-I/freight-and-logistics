@@ -3,7 +3,14 @@
    ============================================================ */
 
 import { useState } from 'react'
-import { PillButton, SectionCard, Select, StatusPill, TextInput } from '../../../components/ui'
+import {
+  ConfirmDialog,
+  PillButton,
+  SectionCard,
+  Select,
+  StatusPill,
+  TextInput,
+} from '../../../components/ui'
 import { useCopy } from '../../../hooks/useCopy'
 import type { WalletRow } from '../../../types/money'
 import { formatWalletLabel } from '../../../utils/format'
@@ -27,12 +34,22 @@ export function WalletsSection({
   const [extAddress, setExtAddress] = useState('')
   const [extFamily, setExtFamily] = useState<'evm' | 'starknet'>('evm')
   const [extPrimary, setExtPrimary] = useState(false)
+  const [confirmLinkOpen, setConfirmLinkOpen] = useState(false)
   const { isCopied, copy } = useCopy()
 
   const hasVault = wallets.some((w) => w.kind === 'due_vault')
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!extAddress.trim()) {
+      void performLink()
+      return
+    }
+    setConfirmLinkOpen(true)
+  }
+
+  async function performLink() {
+    setConfirmLinkOpen(false)
     const ok = await onLinkExternal({
       address: extAddress,
       network_family: extFamily,
@@ -131,6 +148,22 @@ export function WalletsSection({
           ))
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmLinkOpen}
+        title="Link external wallet permanently?"
+        description={
+          <>
+            Link <strong className="uppercase text-ink">{extFamily}</strong> address{' '}
+            <span className="break-all font-mono text-xs text-ink">{extAddress.trim()}</span>?
+            Linked wallets cannot be changed or removed later.
+          </>
+        }
+        confirmLabel="Link wallet"
+        busy={busyAction === 'ext-wallet'}
+        onCancel={() => setConfirmLinkOpen(false)}
+        onConfirm={() => void performLink()}
+      />
     </SectionCard>
   )
 }

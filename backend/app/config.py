@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     due_live_vault_private_key_pem: str = ""
 
     default_settlement_rail: str = ""
+    default_settlement_currency: str = ""
     default_app_fee_bps: int = 250
     default_app_fee_amount: float = 0.0
     max_transfer_usd: float = 0.0
@@ -85,6 +86,8 @@ class Settings(BaseSettings):
             )
         if not self.default_settlement_rail.strip():
             self.default_settlement_rail = "bnb" if live else "base-sepolia"
+        if not self.default_settlement_currency.strip():
+            self.default_settlement_currency = "USDT" if live else "USDC"
 
         for field in (
             "due_api_key",
