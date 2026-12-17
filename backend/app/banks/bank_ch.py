@@ -62,13 +62,8 @@ class BankCHRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_iban = details.get("IBAN") or details.get("iban")
-        raw_acct = details.get("accountNumber")
-        if not str(raw_iban or raw_acct or "").strip():
-            self._require_str(details, "IBAN", "Swiss IBAN")
+        iban = self._require_str(details, "IBAN", "Swiss IBAN").replace(" ", "").upper()
         normalized = dict(details)
         normalized["schema"] = self.schema
-        if raw_iban is not None:
-            normalized["IBAN"] = str(raw_iban).replace(" ", "").upper()
-            normalized.pop("iban", None)
+        normalized["IBAN"] = iban
         return normalized

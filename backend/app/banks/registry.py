@@ -25,11 +25,7 @@ _CANONICAL_BANKS: tuple[BaseBankRail, ...] = (
     BankCHRail(),
 )
 
-_REGISTRY: dict[str, BaseBankRail] = {}
-for _bank in _CANONICAL_BANKS:
-    _REGISTRY[_bank.schema] = _bank
-    for _alias in _bank.aliases:
-        _REGISTRY[_alias] = _bank
+_REGISTRY: dict[str, BaseBankRail] = {_bank.schema: _bank for _bank in _CANONICAL_BANKS}
 
 
 def get_bank_rail(schema: str) -> BaseBankRail:

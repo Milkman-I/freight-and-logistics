@@ -63,11 +63,8 @@ class BankSEPARail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_iban = details.get("IBAN") or details.get("iban")
-        if not str(raw_iban or "").strip():
-            self._require_str(details, "IBAN", "IBAN")
+        iban = self._require_str(details, "IBAN", "IBAN").replace(" ", "").upper()
         normalized = dict(details)
         normalized["schema"] = self.schema
-        normalized["IBAN"] = str(raw_iban).replace(" ", "").upper()
-        normalized.pop("iban", None)
+        normalized["IBAN"] = iban
         return normalized

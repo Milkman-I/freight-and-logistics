@@ -13,7 +13,6 @@ class BankMenaRail(BaseBankRail):
     """AED UAE Local Transfer Rail (mena_local)."""
 
     schema = "bank_mena"
-    aliases = ("bank_ae",)
     currencies = ("AED",)
     default_sandbox_rail = None
     async_provisioning = True
@@ -71,17 +70,12 @@ class BankMenaRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_iban = details.get("IBAN") or details.get("iban")
-        raw_acct = details.get("accountNumber")
-        if not str(raw_iban or raw_acct or "").strip():
-            self._require_str(details, "IBAN", "IBAN")
+        iban = self._require_str(details, "IBAN", "IBAN").replace(" ", "").upper()
         if "beneficiaryAddress" in details:
             self._require_beneficiary_address(details)
         normalized = dict(details)
-        normalized["schema"] = str(details.get("schema") or self.schema)
-        if raw_iban is not None:
-            normalized["IBAN"] = str(raw_iban).replace(" ", "").upper()
-            normalized.pop("iban", None)
+        normalized["schema"] = self.schema
+        normalized["IBAN"] = iban
         return normalized
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:

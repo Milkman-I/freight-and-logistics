@@ -72,15 +72,13 @@ class BankSwiftRail(BaseBankRail):
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         swift_code = self._require_str(details, "swiftCode", "SWIFT / BIC Code").upper()
-        acct = details.get("swiftAccountNumber") or details.get("accountNumber")
-        if not str(acct or "").strip():
-            self._require_str(details, "swiftAccountNumber", "SWIFT Account Number")
+        acct = self._require_str(details, "swiftAccountNumber", "SWIFT Account Number")
         currency = str(details.get("currency") or "USD").strip().upper()
         if "beneficiaryAddress" in details:
             self._require_beneficiary_address(details)
         normalized = dict(details)
         normalized["schema"] = self.schema
         normalized["swiftCode"] = swift_code
-        normalized["swiftAccountNumber"] = str(acct).strip()
+        normalized["swiftAccountNumber"] = acct
         normalized["currency"] = currency
         return normalized

@@ -6,7 +6,7 @@ from app.core.errors import DueAPIError
 from app.main import app
 
 
-def test_registry_has_11_canonical_banks_and_aliases() -> None:
+def test_registry_has_11_canonical_banks() -> None:
     banks = list_bank_rails()
     assert len(banks) == 11
     schemas = {b.schema for b in banks}
@@ -23,12 +23,10 @@ def test_registry_has_11_canonical_banks_and_aliases() -> None:
         "bank_swift",
         "bank_ch",
     }
-    assert get_bank_rail("bank_ae").schema == "bank_mena"
-    assert get_bank_rail("bank_brazil").schema == "bank_br_pix"
-    assert get_bank_rail("bank_ng").schema == "bank_africa"
-    fallback = get_bank_rail("bank_unknown_rail")
-    assert isinstance(fallback, GenericBankRail)
-    assert fallback.schema == "bank_unknown_rail"
+    for legacy_alias in ("bank_ae", "bank_brazil", "bank_ng", "bank_unknown_rail"):
+        fallback = get_bank_rail(legacy_alias)
+        assert isinstance(fallback, GenericBankRail)
+        assert fallback.schema == legacy_alias
 
 
 def test_va_details_extraction_and_deposit_fields() -> None:
@@ -93,16 +91,14 @@ def test_recipient_validation_and_normalization() -> None:
     assert norm_uk["accountNumber"] == "12345678"
 
     au = get_bank_rail("bank_au")
-    norm_au = au.validate_and_normalize_recipient({"bsb": "062-000", "accountNumber": "1234 5678"})
+    norm_au = au.validate_and_normalize_recipient({"bsbCode": "062-000", "accountNumber": "1234 5678"})
     assert norm_au["bsbCode"] == "062000"
-    assert "bsb" not in norm_au
 
     africa = get_bank_rail("bank_africa")
     norm_af = africa.validate_and_normalize_recipient(
-        {"bankCode": "inst_1", "accountNumber": "0123456789", "accountName": "Ada"}
+        {"financialInstitutionId": "inst_1", "accountNumber": "0123456789", "accountName": "Ada"}
     )
     assert norm_af["financialInstitutionId"] == "inst_1"
-    assert "bankCode" not in norm_af
 
     breb = get_bank_rail("bank_co_breb")
     norm_br = breb.validate_and_normalize_recipient({"name": "Carlos", "key": "@carlos"})
@@ -150,6 +146,6 @@ def test_meta_banks_endpoints() -> None:
         banks = res.json()
         assert len(banks) == 11
 
-        single = client.get("/api/meta/banks/bank_ae")
+        single = client.get("/api/meta/banks/bank_mena")
         assert single.status_code == 200
         assert single.json()["schema"] == "bank_mena"

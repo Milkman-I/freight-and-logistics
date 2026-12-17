@@ -12,7 +12,6 @@ class BankBrPixRail(BaseBankRail):
     """BRL PIX Rail."""
 
     schema = "bank_br_pix"
-    aliases = ("bank_brazil",)
     currencies = ("BRL",)
     default_sandbox_rail = "brl_pix"
     async_provisioning = False
@@ -68,11 +67,8 @@ class BankBrPixRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_pix = details.get("pixKey") or details.get("accountNumber")
-        if not str(raw_pix or "").strip():
-            self._require_str(details, "pixKey", "PIX Key")
+        pix_key = self._require_str(details, "pixKey", "PIX Key")
         normalized = dict(details)
-        normalized["schema"] = str(details.get("schema") or self.schema)
-        if details.get("pixKey") is not None:
-            normalized["pixKey"] = str(details["pixKey"]).strip()
+        normalized["schema"] = self.schema
+        normalized["pixKey"] = pix_key
         return normalized

@@ -52,11 +52,8 @@ class BankCoBrebRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_key = details.get("key") or details.get("accountNumber")
-        if not str(raw_key or "").strip():
-            self._require_str(details, "key", "Bre-B Key")
+        key = self._require_str(details, "key", "Bre-B Key")
         normalized = dict(details)
         normalized["schema"] = self.schema
-        normalized["key"] = str(raw_key).strip()
-        normalized.pop("accountNumber", None)
+        normalized["key"] = key
         return normalized

@@ -46,7 +46,7 @@ BANK_RAILS: list[dict[str, Any]] = [
         "amount": "2000.00",
     },
     {
-        "schema_in": "bank_brazil",
+        "schema_in": "bank_br_pix",
         "currency_in": "BRL",
         "currency_out": "BRLA",
         "rail": "brl_pix",
@@ -55,7 +55,7 @@ BANK_RAILS: list[dict[str, Any]] = [
         "amount": "500.00",
     },
     {
-        "schema_in": "bank_ae",
+        "schema_in": "bank_mena",
         "currency_in": "AED",
         "currency_out": "USDC",
         "rail": "mena_local",
@@ -73,7 +73,7 @@ BANK_RAILS: list[dict[str, Any]] = [
         "amount": "140.00",
     },
     {
-        "schema_in": "bank_ng",
+        "schema_in": "bank_africa",
         "currency_in": "NGN",
         "currency_out": "USDC",
         "rail": "ngn_local",
@@ -98,6 +98,46 @@ def _va_details(schema_in: str, owner_label: str) -> dict[str, Any]:
             "swiftCode": "COBADEFFXXX",
             "bankName": "Commerzbank",
             "accountName": owner_label,
+        }
+    if schema_in == "bank_uk":
+        return {
+            "sortCode": "040075",
+            "accountNumber": f"123456{owner_label[-1]}0",
+            "bankName": "ClearBank",
+            "accountName": owner_label,
+        }
+    if schema_in == "bank_mexico":
+        return {
+            "clabe": f"64618015700000000{owner_label[-1]}",
+            "bankName": "STP",
+            "beneficiaryName": owner_label,
+        }
+    if schema_in == "bank_br_pix":
+        return {
+            "pixKey": f"{owner_label.lower()}@pix.br",
+            "bankName": "Banco do Brasil",
+            "beneficiaryName": owner_label,
+        }
+    if schema_in == "bank_mena":
+        return {
+            "IBAN": f"AE0703312345678901234{owner_label[-1]}0",
+            "swiftCode": "EBILAEAD",
+            "bankName": "Emirates NBD",
+            "accountName": owner_label,
+        }
+    if schema_in == "bank_au":
+        return {
+            "bsbCode": "062000",
+            "accountNumber": f"123456{owner_label[-1]}0",
+            "bankName": "Commonwealth Bank",
+            "accountName": owner_label,
+        }
+    if schema_in == "bank_africa":
+        return {
+            "financialInstitutionId": "inst_ng_1",
+            "accountNumber": f"01234567{owner_label[-1]}0",
+            "accountName": owner_label,
+            "bankName": "Access Bank",
         }
     return {
         "accountNumber": f"ACC-{schema_in}-{owner_label}",

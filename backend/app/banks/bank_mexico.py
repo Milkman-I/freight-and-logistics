@@ -65,11 +65,8 @@ class BankMexicoRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        raw_clabe = details.get("clabe") or details.get("accountNumber")
-        if not str(raw_clabe or "").strip():
-            self._require_str(details, "clabe", "SPEI CLABE")
+        clabe = self._require_str(details, "clabe", "SPEI CLABE").replace(" ", "")
         normalized = dict(details)
         normalized["schema"] = self.schema
-        if details.get("clabe") is not None:
-            normalized["clabe"] = str(details["clabe"]).replace(" ", "")
+        normalized["clabe"] = clabe
         return normalized

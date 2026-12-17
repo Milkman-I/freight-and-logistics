@@ -12,7 +12,6 @@ class BankAfricaRail(BaseBankRail):
     """NGN / Africa Local Bank Rail (NIP / Nuban)."""
 
     schema = "bank_africa"
-    aliases = ("bank_ng",)
     currencies = ("NGN",)
     default_sandbox_rail = None
     async_provisioning = False
@@ -65,18 +64,10 @@ class BankAfricaRail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
+        inst = self._require_str(details, "financialInstitutionId", "Bank / Institution")
         account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
         normalized = dict(details)
-        normalized["schema"] = str(details.get("schema") or self.schema)
+        normalized["schema"] = self.schema
+        normalized["financialInstitutionId"] = inst
         normalized["accountNumber"] = account
-        raw_inst = (
-            details.get("financialInstitutionId")
-            if details.get("financialInstitutionId") is not None
-            else details.get("bankCode")
-        )
-        if raw_inst is not None:
-            inst = str(raw_inst).strip()
-            if inst:
-                normalized["financialInstitutionId"] = inst
-            normalized.pop("bankCode", None)
         return normalized

@@ -110,7 +110,6 @@ class BaseBankRail:
     """Base contract for a Due Network bank/payment rail schema."""
 
     schema: str = ""
-    aliases: tuple[str, ...] = ()
     currencies: tuple[str, ...] = ()
     default_sandbox_rail: str | None = None
     async_provisioning: bool = False
@@ -320,7 +319,6 @@ class BaseBankRail:
         """Serialize rail metadata and recipient field specs for API consumers."""
         return {
             "schema": self.schema,
-            "aliases": list(self.aliases),
             "currencies": list(self.currencies),
             "async_provisioning": self.async_provisioning,
             "first_party_only": self.first_party_only,

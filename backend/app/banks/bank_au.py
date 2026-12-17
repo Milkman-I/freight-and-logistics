@@ -69,19 +69,16 @@ class BankAURail(BaseBankRail):
         ]
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
+        bsb = (
+            self._require_str(details, "bsbCode", "BSB Code")
+            .replace("-", "")
+            .replace(" ", "")
+        )
         account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
         if "beneficiaryAddress" in details:
             self._require_beneficiary_address(details)
         normalized = dict(details)
         normalized["schema"] = self.schema
+        normalized["bsbCode"] = bsb
         normalized["accountNumber"] = account
-        raw_bsb = (
-            details.get("bsbCode") if details.get("bsbCode") is not None else details.get("bsb")
-        )
-        if raw_bsb is not None:
-            bsb = str(raw_bsb).strip().replace("-", "").replace(" ", "")
-            if not bsb:
-                self._require_str(details, "bsbCode", "BSB Code")
-            normalized["bsbCode"] = bsb
-            normalized.pop("bsb", None)
         return normalized
