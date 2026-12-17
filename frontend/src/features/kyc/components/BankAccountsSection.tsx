@@ -61,7 +61,7 @@ function OptionalEndorsementControl({
     return <StatusPill tone="bad">Named unavailable</StatusPill>
   }
   if (opt.approved) {
-    return <StatusPill tone="ok">Named ✓</StatusPill>
+    return null
   }
   if (rail) {
     return (
@@ -69,13 +69,14 @@ function OptionalEndorsementControl({
         type="button"
         onClick={() => onRequestEndorsement(opt.code, rail)}
         disabled={busyAction !== null}
-        className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:border-moss hover:text-moss disabled:pointer-events-none disabled:opacity-50 dark:hover:border-lime dark:hover:text-lime`}
+        title="Click to request a named account"
+        className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-muted transition-colors hover:border-moss hover:text-moss disabled:pointer-events-none disabled:opacity-50 dark:hover:border-lime dark:hover:text-lime`}
       >
-        {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : 'Unlock Named'}
+        {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : 'Unnamed'}
       </button>
     )
   }
-  return null
+  return <StatusPill tone="neutral">Unnamed</StatusPill>
 }
 
 export function BankAccountsSection({
@@ -164,12 +165,14 @@ export function BankAccountsSection({
                 (r) =>
                   r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
               )
-              const opt = resolveOptionalEndorsement(
-                acc.schema_in,
-                matchingRail?.endorsements_required ?? [],
-                endorsements,
-                tasks,
-              )
+              const fallbackRail: AvailableBankChannel = matchingRail ?? {
+                schema_in: acc.schema_in,
+                currency_in: acc.currency_in.toUpperCase(),
+                currency_out: acc.currency_out,
+                rail: acc.rail_out,
+                endorsements_required: [],
+              }
+              const opt = resolveOptionalEndorsement(acc.schema_in, [], endorsements, tasks)
               return (
                 <div
                   key={acc.id}
@@ -187,7 +190,7 @@ export function BankAccountsSection({
                   <div className="flex shrink-0 items-center gap-2">
                     <OptionalEndorsementControl
                       opt={opt}
-                      rail={matchingRail}
+                      rail={fallbackRail}
                       busyAction={busyAction}
                       compact
                       onRequestEndorsement={onRequestEndorsement}
