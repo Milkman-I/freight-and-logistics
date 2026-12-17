@@ -660,3 +660,71 @@ def test_get_funding_address_and_list_transfers_preloaded_sweep_map(env) -> None
         # Preload executes at most 1 virtual_accounts and 1 wallets query across all transfers
         assert fetch_many_tables.count("virtual_accounts") == 1
         assert fetch_many_tables.count("wallets") == 1
+
+
+@respx.mock
+def test_transfer_information_requests(env) -> None:
+    env.set_user("user-1", "jane@example.com")
+    env.seed_profile(due_account_id="acct_rfi_1", kyc_status="approved", tos_status="accepted")
+    env.store["transfers"].extend(
+        [
+            {
+                "id": "tx_held_1",
+                "user_id": "user-1",
+                "due_transfer_id": "tf_held_1",
+                "direction": "out",
+                "status": "manual_review",
+            },
+            {
+                "id": "tx_onchain_1",
+                "user_id": "user-1",
+                "due_transfer_id": "txn_chain_1",
+                "direction": "in",
+                "status": "payment_processed",
+            },
+        ]
+    )
+
+    respx.get("https://api.sandbox.due.network/v1/transfers/tf_held_1/information_requests").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "ir_tf_1",
+                    "kind": "due_diligence",
+                    "status": "requested",
+                    "reason": "Provide invoice for shipment",
+                    "submissionId": "ksub_tf_1",
+                    "submission": {"id": "ksub_tf_1", "status": "open"},
+                    "createdAt": "2026-12-17T22:00:00Z",
+                }
+            ],
+        )
+    )
+
+    with TestClient(app) as client:
+        r_ok = client.get("/api/transfers/tx_held_1/information-requests")
+        assert r_ok.status_code == 200
+        assert r_ok.json() == {
+            "information_requests": [
+                {
+                    "id": "ir_tf_1",
+                    "kind": "due_diligence",
+                    "status": "requested",
+                    "reason": "Provide invoice for shipment",
+                    "preset_code": None,
+                    "submission_id": "ksub_tf_1",
+                    "submission_status": "open",
+                    "created_at": "2026-12-17T22:00:00Z",
+                }
+            ]
+        }
+        assert len(env.store["information_requests"]) == 1
+        assert env.store["information_requests"][0]["due_rfi_id"] == "ir_tf_1"
+
+        r_txn = client.get("/api/transfers/tx_onchain_1/information-requests")
+        assert r_txn.status_code == 200
+        assert r_txn.json() == {"information_requests": []}
+
+        r_missing = client.get("/api/transfers/tx_unknown/information-requests")
+        assert r_missing.status_code == 404

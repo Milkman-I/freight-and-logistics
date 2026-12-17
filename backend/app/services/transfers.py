@@ -19,6 +19,7 @@ from app.db.transfers import (
 from app.db.virtual_accounts import list_user_virtual_accounts
 from app.db.wallets import list_user_wallets
 from app.schemas.transfers import CreateTransferRequest, TransferQuoteRequest
+from app.services.compliance import upsert_rfi
 from app.services.fees import get_user_fee
 from app.services.wallets import get_owned_wallet
 from app.utils.jwt import decode_jwt_payload
@@ -554,3 +555,40 @@ async def get_funding_address(
     return await due.post(
         f"/v1/transfers/{due_tf_id}/funding_address", account_id=due_account_id, json_body={}
     )
+
+
+async def get_transfer_information_requests(
+    user: CurrentUser, transfer_id: str, *, due: DueClient | None = None
+) -> dict[str, Any]:
+    """Fetch compliance information requests (RFIs) attached to a specific transfer."""
+    due = due or get_due_client()
+    _, due_account_id = await require_due_account(user)
+    row = await get_user_transfer(user.id, transfer_id)
+    if not row:
+        raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
+    due_tf_id = row.get("due_transfer_id")
+    if not due_tf_id or str(due_tf_id).startswith("txn_"):
+        return {"information_requests": []}
+
+    raw = await due.get(
+        f"/v1/transfers/{due_tf_id}/information_requests",
+        account_id=due_account_id,
+    )
+    items: list[dict[str, Any]] = []
+    for rfi in extract_items(raw):
+        await upsert_rfi(user.id, rfi)
+        sub = rfi.get("submission") if isinstance(rfi.get("submission"), dict) else {}
+        sub_id = rfi.get("submissionId") or sub.get("id")
+        items.append(
+            {
+                "id": rfi.get("id"),
+                "kind": rfi.get("kind") or "due_diligence",
+                "status": rfi.get("status") or "requested",
+                "reason": rfi.get("reason") or rfi.get("description"),
+                "preset_code": rfi.get("presetCode"),
+                "submission_id": sub_id,
+                "submission_status": sub.get("status"),
+                "created_at": rfi.get("createdAt"),
+            }
+        )
+    return {"information_requests": items}

@@ -149,6 +149,17 @@ export type TransferRow = {
   created_at: string
 }
 
+export type TransferInformationRequest = {
+  id: string
+  kind: string
+  status: string
+  reason: string | null
+  preset_code: string | null
+  submission_id: string | null
+  submission_status: string | null
+  created_at: string | null
+}
+
 export type TransferQuoteRequest = {
   source: {
     rail: string

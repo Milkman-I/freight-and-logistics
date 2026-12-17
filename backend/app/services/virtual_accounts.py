@@ -117,6 +117,13 @@ async def _ensure_va_prerequisites(
         due,
         account_type=profile.get("account_type"),
     )
+    # Enforce named EUR IBANs for business accounts before opening a SEPA VA.
+    if (
+        schema_in == "bank_sepa"
+        and currency_in == "EUR"
+        and profile.get("account_type") == "business"
+    ):
+        required_codes.add("eur_va_named_v1")
     await _check_endorsements_approved(user, due_account_id, required_codes, due)
 
 

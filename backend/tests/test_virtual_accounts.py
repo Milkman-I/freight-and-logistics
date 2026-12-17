@@ -485,3 +485,52 @@ def test_micro_deposits_auto_refreshes_pending_va_and_queries_profile_once(env) 
         assert env.store["virtual_accounts"][0]["status"] == "active"
         assert env.store["virtual_accounts"][0]["due_va_id"] == "va_due_md1"
         assert profile_reads == 1
+
+
+@respx.mock
+def test_create_business_sepa_va_requires_eur_va_named_endorsement(env) -> None:
+    env.set_user("user-1", "biz@example.com")
+    env.seed_profile(
+        due_account_id="acct_biz1",
+        account_type="business",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    env.store["wallets"].append(
+        {
+            "id": "w_biz1",
+            "user_id": "user-1",
+            "kind": "due_vault",
+            "due_wallet_id": "wlt_biz1",
+            "address": "0x0000000000000000000000000000000000000001",
+            "network_family": "evm",
+            "is_primary": True,
+        }
+    )
+
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "type": "static_deposit",
+                    "currencyCode": "EUR",
+                    "railSettings": {"schemas": ["bank_sepa"]},
+                    "endorsementsRequired": [],
+                }
+            ],
+        )
+    )
+    respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/virtual-accounts",
+            json={"wallet_id": "w_biz1", "schema_in": "bank_sepa", "currency_in": "EUR"},
+        )
+        assert res.status_code == 400
+        detail = res.json()["detail"]
+        assert detail["code"] == "endorsement_required"
+        assert detail["fields"] == {"missing_endorsements": ["eur_va_named_v1"]}

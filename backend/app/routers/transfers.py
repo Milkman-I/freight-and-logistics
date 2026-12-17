@@ -57,3 +57,11 @@ async def create_funding_address(
 ) -> dict[str, Any]:
     """Fetch a one-time funding address for an external-wallet transfer."""
     return await svc.get_funding_address(user, transfer_id)
+
+
+@router.get("/{transfer_id}/information-requests")
+async def list_transfer_information_requests(
+    transfer_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]
+) -> dict[str, Any]:
+    """List compliance information requests (RFIs) attached to a transfer."""
+    return await svc.get_transfer_information_requests(user, transfer_id)

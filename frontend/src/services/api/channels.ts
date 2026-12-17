@@ -60,14 +60,17 @@ function parseAvailableBankChannels(
     const currencyOut = defaultStable
 
     for (const bankSchema of bankSchemas) {
+      const needEurNamed =
+        accountType === 'business' && bankSchema === 'bank_sepa' && currencyIn === 'EUR'
+      const railEndorsements = needEurNamed
+        ? Array.from(new Set([...endorsements, 'eur_va_named_v1']))
+        : endorsements
       const key = `${bankSchema}:${currencyIn}`
       const existing = byKey.get(key)
       if (existing) {
-        for (const e of endorsements) {
-          if (!existing.endorsements_required.includes(e)) {
-            existing.endorsements_required.push(e)
-          }
-        }
+        existing.endorsements_required = Array.from(
+          new Set([...existing.endorsements_required, ...railEndorsements]),
+        )
         continue
       }
 
@@ -76,7 +79,7 @@ function parseAvailableBankChannels(
         currency_in: currencyIn,
         currency_out: currencyOut,
         rail,
-        endorsements_required: [...endorsements],
+        endorsements_required: [...railEndorsements],
       })
     }
   }

@@ -46,6 +46,7 @@ export {
   deleteRecipient,
   estimateTransfer,
   listRecipients,
+  listTransferInformationRequests,
   listTransfers,
   quoteTransfer,
 } from './transfers'

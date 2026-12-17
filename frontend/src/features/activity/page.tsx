@@ -21,9 +21,15 @@ import {
 } from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
-import { isOnboardingNotStartedError, listTransfers } from '../../services/api'
+import {
+  getRfiLink,
+  getSubmissionLink,
+  isOnboardingNotStartedError,
+  listTransferInformationRequests,
+  listTransfers,
+} from '../../services/api'
 import { readCache, writeCache } from '../../services/cache'
-import type { TransferRow } from '../../types/money'
+import type { TransferInformationRequest, TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
 import { isSettled, money, sumSettledUsd } from '../../utils/format'
 import { statusTone } from '../../utils/status'
@@ -56,7 +62,53 @@ export function ActivityPage({ session }: { session: Session }) {
   const [statusGroup, setStatusGroup] = useState<StatusGroup>('all')
   const [currencyFilter, setCurrencyFilter] = useState('all')
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [rfisByTransferId, setRfisByTransferId] = useState<
+    Record<string, TransferInformationRequest[]>
+  >({})
+  const [loadingRfiTransferId, setLoadingRfiTransferId] = useState<string | null>(null)
+  const [openingRfiId, setOpeningRfiId] = useState<string | null>(null)
   const { isCopied, copy } = useCopy()
+
+  const handleToggleTransfer = useCallback(
+    async (t: TransferRow) => {
+      if (expandedId === t.id) {
+        setExpandedId(null)
+        return
+      }
+      setExpandedId(t.id)
+      const needsRfiCheck = t.status === 'manual_review' || t.status === 'action_required'
+      if (!needsRfiCheck || rfisByTransferId[t.id] !== undefined) return
+      setLoadingRfiTransferId(t.id)
+      try {
+        const items = await listTransferInformationRequests(t.id)
+        setRfisByTransferId((prev) => ({ ...prev, [t.id]: items }))
+      } catch {
+        setRfisByTransferId((prev) => ({ ...prev, [t.id]: [] }))
+      } finally {
+        setLoadingRfiTransferId((curr) => (curr === t.id ? null : curr))
+      }
+    },
+    [expandedId, rfisByTransferId],
+  )
+
+  const handleCompleteRfi = useCallback(async (rfi: TransferInformationRequest) => {
+    setOpeningRfiId(rfi.id)
+    try {
+      const res = rfi.submission_id
+        ? await getSubmissionLink(rfi.submission_id)
+        : await getRfiLink(rfi.id)
+      if (res.url) {
+        window.open(res.url, '_blank', 'noopener,noreferrer')
+      }
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Could not open verification form.',
+      })
+    } finally {
+      setOpeningRfiId((curr) => (curr === rfi.id ? null : curr))
+    }
+  }, [])
 
   const load = useCallback(
     async (sync: boolean) => {
@@ -287,12 +339,14 @@ export function ActivityPage({ session }: { session: Session }) {
                 <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {filtered.map((t) => {
                     const isOpen = expandedId === t.id
+                    const transferRfis = rfisByTransferId[t.id] ?? []
+                    const isLoadingRfis = loadingRfiTransferId === t.id
                     return (
                       <Fragment key={t.id}>
                         <TransferRowItem
                           transfer={t}
                           showDateColumn
-                          onClick={() => setExpandedId(isOpen ? null : t.id)}
+                          onClick={() => void handleToggleTransfer(t)}
                         />
 
                         {isOpen && (
@@ -358,6 +412,46 @@ export function ActivityPage({ session }: { session: Session }) {
                                   </p>
                                 </div>
                               </div>
+
+                              {(isLoadingRfis || transferRfis.length > 0) && (
+                                <div className="mt-3 space-y-2">
+                                  {isLoadingRfis ? (
+                                    <div className="rounded-2xl border border-line bg-paper px-4 py-3 text-xs text-muted">
+                                      Checking compliance review details…
+                                    </div>
+                                  ) : (
+                                    transferRfis.map((rfi) => (
+                                      <div
+                                        key={rfi.id}
+                                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/60 bg-amber-50/70 px-4 py-3 text-xs dark:border-amber-500/30 dark:bg-amber-950/30"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="font-bold text-ink">
+                                            Compliance review ({rfi.status.replace(/_/g, ' ')})
+                                          </p>
+                                          <p className="mt-0.5 text-muted">
+                                            {rfi.reason ||
+                                              'Additional verification is required to release this transfer.'}
+                                          </p>
+                                        </div>
+                                        {rfi.status === 'requested' &&
+                                          (rfi.submission_id || rfi.id) && (
+                                            <button
+                                              type="button"
+                                              onClick={() => void handleCompleteRfi(rfi)}
+                                              disabled={openingRfiId !== null}
+                                              className="shrink-0 rounded-full border border-[#163300] bg-[#163300] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
+                                            >
+                                              {openingRfiId === rfi.id
+                                                ? 'Opening…'
+                                                : 'Complete verification →'}
+                                            </button>
+                                          )}
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              )}
                             </td>
                           </tr>
                         )}

@@ -5,6 +5,7 @@
 import type {
   CreateTransferResponse,
   RecipientRow,
+  TransferInformationRequest,
   TransferQuoteRequest,
   TransferRow,
 } from '../../types/money'
@@ -66,4 +67,13 @@ export async function createTransfer(payload: {
 export async function listTransfers(sync = false): Promise<TransferRow[]> {
   const res = await apiRequest<{ transfers: TransferRow[] }>(`/api/transfers?sync=${sync}`)
   return res.transfers ?? []
+}
+
+export async function listTransferInformationRequests(
+  transferId: string,
+): Promise<TransferInformationRequest[]> {
+  const res = await apiRequest<{ information_requests: TransferInformationRequest[] }>(
+    `/api/transfers/${encodeURIComponent(transferId)}/information-requests`,
+  )
+  return res.information_requests ?? []
 }
