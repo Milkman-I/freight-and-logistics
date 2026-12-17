@@ -164,14 +164,12 @@ export function BankAccountsSection({
                 (r) =>
                   r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
               )
-              const opt = matchingRail
-                ? resolveOptionalEndorsement(
-                    acc.schema_in,
-                    matchingRail.endorsements_required,
-                    endorsements,
-                    tasks,
-                  )
-                : null
+              const opt = resolveOptionalEndorsement(
+                acc.schema_in,
+                matchingRail?.endorsements_required ?? [],
+                endorsements,
+                tasks,
+              )
               return (
                 <div
                   key={acc.id}

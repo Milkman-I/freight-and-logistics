@@ -80,6 +80,7 @@ export function useKycWorkspace(userId: string) {
   const [notice, setNotice] = useState<Notice | null>(null)
   const hydratedRef = useRef(Boolean(initialCache))
   const awaitingReturnRef = useRef(false)
+  const availableRailsRef = useRef<AvailableBankChannel[]>(initialCache?.availableRails ?? [])
 
   const applySnapshot = useCallback((snap: KycCache) => {
     setProfile(snap.profile)
@@ -89,7 +90,9 @@ export function useKycWorkspace(userId: string) {
     setEndorsements(snap.endorsements)
     setWallets(snap.wallets)
     setAccounts(snap.accounts)
-    setAvailableRails(snap.availableRails ?? [])
+    const nextRails = snap.availableRails ?? []
+    availableRailsRef.current = nextRails
+    setAvailableRails(nextRails)
     if (snap.wallets.length > 0) {
       setSelectedWalletId((prev) =>
         prev && snap.wallets.some((w) => w.id === prev)
@@ -129,10 +132,11 @@ export function useKycWorkspace(userId: string) {
           ? await Promise.all([
               listWallets(sync),
               listVirtualAccounts(sync),
-              getAvailableBankChannels(st.account_type ?? p?.account_type).catch(() => []),
+              getAvailableBankChannels(st.account_type ?? p?.account_type).catch(() => null),
             ])
           : [[], [], []]
 
+        const resolvedRails = nextRails ?? availableRailsRef.current
         const snapshot: KycCache = {
           profile: p,
           status: st,
@@ -141,7 +145,7 @@ export function useKycWorkspace(userId: string) {
           endorsements: comp.endorsements,
           wallets: nextWallets,
           accounts: nextAccounts,
-          availableRails: nextRails,
+          availableRails: resolvedRails,
         }
         applySnapshot(snapshot)
         hydratedRef.current = true
