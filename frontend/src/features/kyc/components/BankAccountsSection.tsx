@@ -159,15 +159,14 @@ export function BankAccountsSection({
               const matchingRail = availableRails.find(
                 (r) => r.schema_in === acc.schema_in && r.currency_in === acc.currency_in.toUpperCase(),
               )
-              const opt =
-                !acc.is_named && matchingRail
-                  ? resolveOptionalEndorsement(
-                      acc.schema_in,
-                      matchingRail.endorsements_required,
-                      endorsements,
-                      tasks,
-                    )
-                  : null
+              const opt = matchingRail
+                ? resolveOptionalEndorsement(
+                    acc.schema_in,
+                    matchingRail.endorsements_required,
+                    endorsements,
+                    tasks,
+                  )
+                : null
               return (
                 <div
                   key={acc.id}
@@ -179,7 +178,6 @@ export function BankAccountsSection({
                       <p className="truncate text-sm font-bold text-ink">{meta.shortTitle}</p>
                       <p className="truncate text-xs text-muted">
                         {acc.currency_in} · {meta.railLabel}
-                        {acc.is_named ? ' · Named' : opt ? ' · Due-named' : ''}
                       </p>
                     </div>
                   </div>
@@ -283,11 +281,7 @@ export function BankAccountsSection({
                             ? ' · Action required'
                             : !failedEndorsement && !isApproved && !isPendingReview
                               ? ' · Extra verification'
-                              : opt?.approved
-                                ? ' · Named account'
-                                : opt && !opt.pending && !opt.failed
-                                  ? ' · Due-named (named optional)'
-                                  : ''}
+                              : ''}
                         </p>
                       </div>
                     </div>
