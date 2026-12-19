@@ -543,113 +543,56 @@ class _AuthScreenState extends State<AuthScreen> {
               children: [
                 Expanded(
                   flex: 5,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [Color(0xFF163300), Color(0xFF234B07)],
-                          ),
-                        ),
-                      ),
-                      Image.asset(
-                        'assets/images/emerald_moonrise.png',
-                        fit: BoxFit.cover,
-                        cacheWidth: 900,
-                        filterQuality: FilterQuality.low,
-                        opacity: const AlwaysStoppedAnimation(0.22),
-                      ),
-                      SafeArea(
-                        child: Padding(
-                          padding: const EdgeInsets.all(40),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        const TextSpan(
-                                          text: 'F',
-                                          style: TextStyle(color: Colors.white),
-                                        ),
-                                        TextSpan(
-                                          text: '&',
-                                          style: TextStyle(color: fl.lime),
-                                        ),
-                                        const TextSpan(
-                                          text: 'L',
-                                          style: TextStyle(color: Colors.white),
-                                        ),
-                                      ],
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -1.0,
-                                      height: 1.0,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    width: 9,
-                                    height: 9,
-                                    margin: const EdgeInsets.only(top: 8),
-                                    decoration: BoxDecoration(
-                                      color: fl.lime,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
+                  child: FlEmeraldSurface(
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(40),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const FlLogo(size: 26, light: true),
+                            const Spacer(),
+                            const Text(
+                              'One treasury for\nglobal freight.',
+                              style: TextStyle(
+                                fontSize: 36,
+                                fontWeight: FontWeight.w800,
+                                height: 1.08,
+                                letterSpacing: -1.1,
+                                color: Colors.white,
                               ),
-                              const Spacer(),
-                              const Text(
-                                'One treasury for\nglobal freight.',
-                                style: TextStyle(
-                                  fontSize: 36,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.08,
-                                  letterSpacing: -1.1,
-                                  color: Colors.white,
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Hold USD, EUR & GBP accounts, auto-settle in stablecoins, and pay suppliers on 11 rails.',
+                              style: TextStyle(
+                                fontSize: 15,
+                                height: 1.5,
+                                color: Color(0xFFD5E6C5),
+                              ),
+                            ),
+                            const Spacer(),
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 16,
+                                  color: Color(0xFFB7D49E),
                                 ),
-                              ),
-                              const SizedBox(height: 14),
-                              const Text(
-                                'Hold USD, EUR & GBP accounts, auto-settle in stablecoins, and pay suppliers on 11 rails.',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  height: 1.5,
-                                  color: Color(0xFFD5E6C5),
-                                ),
-                              ),
-                              const Spacer(),
-                              const Row(
-                                children: [
-                                  Icon(
-                                    Icons.verified_user_outlined,
-                                    size: 16,
+                                SizedBox(width: 8),
+                                Text(
+                                  'Protected by bank-grade encryption',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
                                     color: Color(0xFFB7D49E),
                                   ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Protected by bank-grade encryption',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: Color(0xFFB7D49E),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 Expanded(

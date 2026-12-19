@@ -1,4 +1,5 @@
-﻿import 'package:material_ui/material_ui.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_config.dart';
@@ -145,41 +146,37 @@ class AppState extends ChangeNotifier {
   Future<void> refreshDashboard({bool sync = false}) async {
     String? firstError;
 
-    void recordError(String label, Object err) {
-      debugPrint('[AppState] $label failed: $err');
-      firstError ??= '$label: $err';
+    Future<T> loadSafe<T>(String label, Future<T> future, T fallback) async {
+      try {
+        return await future;
+      } catch (e) {
+        if (kDebugMode) debugPrint('[AppState] $label failed: $e');
+        firstError ??= '$label: $e';
+        return fallback;
+      }
     }
 
     final results = await Future.wait([
-      _api.listWallets(sync: sync).catchError((Object e) {
-        recordError('Wallets', e);
-        return _wallets;
-      }),
-      _api.listVirtualAccounts(sync: sync).catchError((Object e) {
-        recordError('Virtual accounts', e);
-        return _virtualAccounts;
-      }),
-      _api.listRecipients(sync: sync).catchError((Object e) {
-        recordError('Recipients', e);
-        return _recipients;
-      }),
-      _api.listTransfers(sync: sync).catchError((Object e) {
-        recordError('Transfers', e);
-        return _transfers;
-      }),
-      _api
-          .getChannelsBundle(
-            accountType: _onboarding?.accountType,
-            onlyAvailable: true,
-            preferredCurrency: settlementCurrency,
-          )
-          .catchError((Object e) {
-            recordError('Channels', e);
-            return (
-              bankChannels: _availableChannels,
-              withdrawalChannels: _withdrawalChannels,
-            );
-          }),
+      loadSafe('Wallets', _api.listWallets(sync: sync), _wallets),
+      loadSafe(
+        'Virtual accounts',
+        _api.listVirtualAccounts(sync: sync),
+        _virtualAccounts,
+      ),
+      loadSafe('Recipients', _api.listRecipients(sync: sync), _recipients),
+      loadSafe('Transfers', _api.listTransfers(sync: sync), _transfers),
+      loadSafe(
+        'Channels',
+        _api.getChannelsBundle(
+          accountType: _onboarding?.accountType,
+          onlyAvailable: true,
+          preferredCurrency: settlementCurrency,
+        ),
+        (
+          bankChannels: _availableChannels,
+          withdrawalChannels: _withdrawalChannels,
+        ),
+      ),
     ]);
 
     _wallets = results[0] as List<WalletRow>;
@@ -200,9 +197,15 @@ class AppState extends ChangeNotifier {
       _wallets.map((w) async {
         try {
           final bal = await _api.getWalletBalance(w.id);
-          _walletUsdBalances[w.id] = parseWalletBalanceUsd(bal);
+          final parsed = parseWalletBalanceUsd(bal);
+          _walletUsdBalances[w.id] = parsed;
+          if (kDebugMode) {
+            debugPrint('[AppState] Balance ${w.id}: $parsed (raw=$bal)');
+          }
         } catch (e) {
-          debugPrint('[AppState] Balance for ${w.id} failed: $e');
+          if (kDebugMode) {
+            debugPrint('[AppState] Balance for ${w.id} failed: $e');
+          }
         }
       }),
     );
@@ -213,12 +216,12 @@ class AppState extends ChangeNotifier {
     try {
       _compliance = await _api.getComplianceTasks(sync: sync);
     } catch (e) {
-      debugPrint('[AppState] Compliance tasks failed: $e');
+      if (kDebugMode) debugPrint('[AppState] Compliance tasks failed: $e');
     }
     try {
       _onboarding = await _api.getOnboardingStatus(sync: sync);
     } catch (e) {
-      debugPrint('[AppState] Onboarding status failed: $e');
+      if (kDebugMode) debugPrint('[AppState] Onboarding status failed: $e');
     }
     notifyListeners();
   }

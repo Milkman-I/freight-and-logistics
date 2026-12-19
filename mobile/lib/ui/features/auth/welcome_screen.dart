@@ -37,52 +37,33 @@ class WelcomeScreen extends StatelessWidget {
           // Left: full-height emerald brand panel
           Expanded(
             flex: 5,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF163300), Color(0xFF234B07)],
-                    ),
-                  ),
-                ),
-                Image.asset(
-                  'assets/images/emerald_moonrise.png',
-                  fit: BoxFit.cover,
-                  cacheWidth: 900,
-                  filterQuality: FilterQuality.low,
-                  opacity: const AlwaysStoppedAnimation(0.22),
-                ),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(40),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildLightLogo(fl),
-                        const Spacer(),
-                        Center(
-                          child: SizedBox(
-                            height: 150,
-                            child: SvgPicture.asset(
-                              'assets/svg/connected_world.svg',
-                              fit: BoxFit.contain,
-                              semanticsLabel: 'Connected global banking rails',
-                            ),
+            child: FlEmeraldSurface(
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FlLogo(size: 26, light: true),
+                      const Spacer(),
+                      Center(
+                        child: SizedBox(
+                          height: 150,
+                          child: SvgPicture.asset(
+                            'assets/svg/connected_world.svg',
+                            fit: BoxFit.contain,
+                            semanticsLabel: 'Connected global banking rails',
                           ),
                         ),
-                        const SizedBox(height: 28),
-                        _buildHeroText(fl, large: true),
-                        const Spacer(),
-                        _buildTrustLine(light: true, fl: fl),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 28),
+                      _buildHeroText(fl, large: true),
+                      const Spacer(),
+                      _buildTrustLine(light: true, fl: fl),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           // Right: clean interactive action panel
@@ -132,83 +113,62 @@ class WelcomeScreen extends StatelessWidget {
       body: Column(
         children: [
           // Top full-bleed emerald header (always anchored at top)
-          Container(
+          SizedBox(
             width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF163300), Color(0xFF234B07)],
-              ),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-            ),
-            child: ClipRRect(
+            child: FlEmeraldSurface(
               borderRadius: const BorderRadius.vertical(
                 bottom: Radius.circular(32),
               ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      'assets/images/emerald_moonrise.png',
-                      fit: BoxFit.cover,
-                      cacheWidth: 900,
-                      filterQuality: FilterQuality.low,
-                      opacity: const AlwaysStoppedAnimation(0.22),
-                    ),
-                  ),
-                  SafeArea(
-                    bottom: false,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: contentMaxWidth),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPad,
-                            isTabletPortrait ? 24 : 14,
-                            horizontalPad,
-                            isTabletPortrait ? 38 : 24,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+              child: SafeArea(
+                bottom: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad,
+                        isTabletPortrait ? 24 : 14,
+                        horizontalPad,
+                        isTabletPortrait ? 38 : 24,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  _buildLightLogo(fl),
-                                  const Spacer(),
-                                  _buildLocalePill(fl, light: true),
-                                ],
+                              const FlLogo(size: 26, light: true),
+                              const Spacer(),
+                              _buildLocalePill(fl, light: true),
+                            ],
+                          ),
+                          SizedBox(height: isTabletPortrait ? 32 : 18),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: _buildHeroText(
+                                  fl,
+                                  large: isTabletPortrait,
+                                ),
                               ),
-                              SizedBox(height: isTabletPortrait ? 32 : 18),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: _buildHeroText(
-                                      fl,
-                                      large: isTabletPortrait,
-                                    ),
-                                  ),
-                                  SizedBox(width: isTabletPortrait ? 24 : 12),
-                                  SizedBox(
-                                    height: isTabletPortrait ? 116 : 66,
-                                    width: isTabletPortrait ? 132 : 76,
-                                    child: SvgPicture.asset(
-                                      'assets/svg/connected_world.svg',
-                                      fit: BoxFit.contain,
-                                      semanticsLabel:
-                                          'Connected global banking rails',
-                                    ),
-                                  ),
-                                ],
+                              SizedBox(width: isTabletPortrait ? 24 : 12),
+                              SizedBox(
+                                height: isTabletPortrait ? 116 : 66,
+                                width: isTabletPortrait ? 132 : 76,
+                                child: SvgPicture.asset(
+                                  'assets/svg/connected_world.svg',
+                                  fit: BoxFit.contain,
+                                  semanticsLabel:
+                                      'Connected global banking rails',
+                                ),
                               ),
                             ],
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -254,46 +214,6 @@ class WelcomeScreen extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildLightLogo(FlPalette fl) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              const TextSpan(
-                text: 'F',
-                style: TextStyle(color: Colors.white),
-              ),
-              TextSpan(
-                text: '&',
-                style: TextStyle(color: fl.lime),
-              ),
-              const TextSpan(
-                text: 'L',
-                style: TextStyle(color: Colors.white),
-              ),
-            ],
-          ),
-          style: const TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -1.0,
-            height: 1.0,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Container(
-          width: 9,
-          height: 9,
-          margin: const EdgeInsets.only(top: 8),
-          decoration: BoxDecoration(color: fl.lime, shape: BoxShape.circle),
-        ),
-      ],
     );
   }
 
@@ -405,10 +325,7 @@ class WelcomeScreen extends StatelessWidget {
                   child: _MiniDetail(label: 'Routing', value: '101019644'),
                 ),
                 Expanded(
-                  child: _MiniDetail(
-                    label: 'Account',
-                    value: '•••• 4821',
-                  ),
+                  child: _MiniDetail(label: 'Account', value: '•••• 4821'),
                 ),
                 Expanded(
                   child: _MiniDetail(label: 'Settles to', value: 'USDT'),

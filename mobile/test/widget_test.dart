@@ -114,6 +114,27 @@ void main() {
         parseWalletBalanceUsd({'total_usd': '99.9'}),
         closeTo(99.9, 0.001),
       );
+      expect(
+        parseWalletBalanceUsd({
+          'data': [
+            {'token': 'USDT', 'available': '300.75'},
+          ],
+        }),
+        closeTo(300.75, 0.001),
+      );
+      expect(
+        parseWalletBalanceUsd({'USDC': '150.25', 'USDT': 49.75}),
+        closeTo(200.0, 0.001),
+      );
+      expect(
+        parseWalletBalanceUsd({
+          'balances': {
+            'USDC': {'amount': '80'},
+            'USDT': '20',
+          },
+        }),
+        closeTo(100.0, 0.001),
+      );
       expect(parseWalletBalanceUsd(null), 0);
     },
   );
