@@ -1,9 +1,9 @@
 /// Runtime configuration for F&L Mobile.
 ///
-/// Override at build/run time using `--dart-define`:
-/// - `API_BASE_URL` (defaults to production `https://api.freight-logistics.xyz`)
-/// - `SUPABASE_URL`
-/// - `SUPABASE_ANON_KEY`
+/// Override at build/run time using --dart-define:
+/// - API_BASE_URL (defaults to production https://api.freight-logistics.xyz)
+/// - SUPABASE_URL
+/// - SUPABASE_PUBLISHABLE_KEY
 class AppConfig {
   AppConfig._();
 
@@ -17,11 +17,11 @@ class AppConfig {
     defaultValue: 'https://uruyalkqyuiosbasufpu.supabase.co',
   );
 
-  static const String supabaseAnonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
-    defaultValue: '',
+  static const String supabasePublishableKey = String.fromEnvironment(
+    'SUPABASE_PUBLISHABLE_KEY',
+    defaultValue: 'sb_publishable_KYD3zKIugVvdbvx9CZNRtg_kRoPtFqP',
   );
 
   static bool get hasSupabaseConfig =>
-      supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+      supabaseUrl.isNotEmpty && supabasePublishableKey.isNotEmpty;
 }

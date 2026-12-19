@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../banks/bank_rail.dart';
@@ -52,10 +52,10 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
     if (!_rail.requiresInstitutionLookup) return;
     setState(() => _loadingInstitutions = true);
     try {
-      final list = await context
-          .read<AppState>()
-          .api
-          .getMetaInstitutions(_institutionCountry, _rail.schema);
+      final list = await context.read<AppState>().api.getMetaInstitutions(
+        _institutionCountry,
+        _rail.schema,
+      );
       if (mounted) {
         setState(() {
           _institutions = list;
@@ -150,13 +150,31 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
             initialValue: _rail,
             decoration: const InputDecoration(labelText: 'Bank Rail'),
             items: BankRailRegistry.all
-                .map((b) => DropdownMenuItem(value: b, child: Text(b.title)))
+                .map(
+                  (b) => DropdownMenuItem(
+                    value: b,
+                    child: Row(
+                      children: [
+                        RailIconSvg(railOrSchema: b.schema, size: 20),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(b.title, overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
                 .toList(),
             onChanged: (v) {
               if (v == null) return;
               setState(() {
                 _rail = v;
                 _currency = v.currencies.first;
+                _institutionCountry =
+                    v.defaultInstitutionCountry ??
+                    (v.institutionCountryOptions.isNotEmpty
+                        ? v.institutionCountryOptions.first
+                        : 'NG');
                 _institutions = const [];
                 _routingCtrl.clear();
               });
@@ -182,14 +200,35 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
           if (_rail.requiresInstitutionLookup) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _institutionCountry,
+              key: ValueKey(
+                'inst_country_${_rail.schema}_$_institutionCountry',
+              ),
+              initialValue:
+                  _rail.institutionCountryOptions.contains(_institutionCountry)
+                  ? _institutionCountry
+                  : _rail.institutionCountryOptions.firstOrNull,
               decoration: const InputDecoration(labelText: 'Country'),
               items: _rail.institutionCountryOptions
-                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                  .map(
+                    (c) => DropdownMenuItem(
+                      value: c,
+                      child: Row(
+                        children: [
+                          CountryFlagSvg(code: c, size: 18),
+                          const SizedBox(width: 8),
+                          Text(c),
+                        ],
+                      ),
+                    ),
+                  )
                   .toList(),
               onChanged: (v) {
                 if (v == null) return;
-                setState(() => _institutionCountry = v);
+                setState(() {
+                  _institutionCountry = v;
+                  _institutions = const [];
+                  _routingCtrl.clear();
+                });
                 _loadInstitutions();
               },
             ),
@@ -198,7 +237,11 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
               const LinearProgressIndicator()
             else if (_institutions.isNotEmpty)
               DropdownButtonFormField<String>(
-                initialValue: _routingCtrl.text.isNotEmpty
+                key: ValueKey(
+                  'inst_${_rail.schema}_${_institutionCountry}_${_institutions.length}',
+                ),
+                initialValue:
+                    _institutions.any((i) => i['value'] == _routingCtrl.text)
                     ? _routingCtrl.text
                     : _institutions.first['value'],
                 decoration: const InputDecoration(labelText: 'Bank / Provider'),
@@ -217,12 +260,15 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
             const SizedBox(height: 12),
             if (field.options != null)
               DropdownButtonFormField<String>(
-                initialValue: _currency,
+                key: ValueKey('field_${_rail.schema}_${field.key}_$_currency'),
+                initialValue: field.options!.contains(_currency)
+                    ? _currency
+                    : field.options!.first,
                 decoration: InputDecoration(labelText: field.label),
                 items: field.options!
                     .map((o) => DropdownMenuItem(value: o, child: Text(o)))
                     .toList(),
-                onChanged: (v) => setState(() => _currency = v ?? 'USD'),
+                onChanged: (v) => setState(() => _currency = v ?? _currency),
               )
             else
               TextField(
@@ -243,10 +289,7 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
             const SizedBox(height: 14),
             Text(
               'Beneficiary Address',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: fl.ink,
-              ),
+              style: TextStyle(fontWeight: FontWeight.w700, color: fl.ink),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -274,8 +317,9 @@ class _RecipientFormSheetState extends State<RecipientFormSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _countryCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Country Code (e.g. US)'),
+              decoration: const InputDecoration(
+                labelText: 'Country Code (e.g. US)',
+              ),
             ),
           ],
           const SizedBox(height: 20),

@@ -49,9 +49,16 @@ class BackendApi {
     return list;
   }
 
-  Future<List<AvailableBankChannel>> getAvailableBankChannels({
+  Future<
+    ({
+      List<AvailableBankChannel> bankChannels,
+      List<WithdrawalChannel> withdrawalChannels,
+    })
+  >
+  getChannelsBundle({
     String? accountType,
     bool onlyAvailable = false,
+    String? preferredCurrency,
   }) async {
     final res = await _client.request(
       '/api/meta/channels?only_available=$onlyAvailable',
@@ -67,8 +74,13 @@ class BackendApi {
         stables.add(cur);
       }
     }
-    final defaultStable = ['USDT', 'USDC', 'EURC', 'BRLA']
-        .firstWhere((c) => stables.contains(c), orElse: () => 'USDT');
+    final preferred = preferredCurrency?.trim().toUpperCase();
+    final defaultStable = (preferred != null && stables.contains(preferred))
+        ? preferred
+        : ['USDT', 'USDC', 'EURC', 'BRLA'].firstWhere(
+            (c) => stables.contains(c),
+            orElse: () => preferred ?? 'USDT',
+          );
 
     const priority = [
       'USD',
@@ -82,9 +94,10 @@ class BackendApi {
       'NGN',
     ];
     final byKey = <String, AvailableBankChannel>{};
+    final withdrawals = <WithdrawalChannel>[];
 
     for (final ch in rawList) {
-      if (ch['type'] != 'static_deposit') continue;
+      final type = ch['type']?.toString();
       final chAccType = ch['accountType']?.toString();
       if (accountType != null &&
           chAccType != null &&
@@ -93,24 +106,36 @@ class BackendApi {
         continue;
       }
 
-      final currencyIn = (ch['currencyCode'] ?? '').toString().toUpperCase();
+      final currencyCode = (ch['currencyCode'] ?? '').toString().toUpperCase();
       final rail = (ch['rail'] ?? '').toString();
-      final rs = ch['railSettings'] is Map<String, dynamic>
-          ? ch['railSettings'] as Map<String, dynamic>
+      final rs = ch['railSettings'] is Map
+          ? Map<String, dynamic>.from(ch['railSettings'] as Map)
           : const <String, dynamic>{};
-      final schemas = ((rs['schemas'] as List?) ?? const [])
-          .map((s) => s.toString())
-          .where((s) => s.startsWith('bank_'))
-          .toList();
-      if (currencyIn.isEmpty || schemas.isEmpty) continue;
+      final allSchemas = extractStringList(rs['schemas']);
 
-      final endorsements = ((ch['endorsementsRequired'] as List?) ?? const [])
-          .map((e) => e.toString())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      if (type == 'withdrawal' && currencyCode.isNotEmpty && rail.isNotEmpty) {
+        final rawPurpose = rs['purposeCodes'] ?? ch['purposeCodes'];
+        final purposeCodes = extractStringList(rawPurpose);
+        withdrawals.add(
+          WithdrawalChannel(
+            rail: rail,
+            currency: currencyCode,
+            schemas: allSchemas,
+            purposeCodes: purposeCodes,
+          ),
+        );
+        continue;
+      }
+
+      if (type != 'static_deposit') continue;
+
+      final schemas = allSchemas.where((s) => s.startsWith('bank_')).toList();
+      if (currencyCode.isEmpty || schemas.isEmpty) continue;
+
+      final endorsements = extractStringList(ch['endorsementsRequired']);
 
       for (final bankSchema in schemas) {
-        final key = '$bankSchema:$currencyIn';
+        final key = '$bankSchema:$currencyCode';
         final existing = byKey[key];
         if (existing != null) {
           for (final e in endorsements) {
@@ -122,7 +147,7 @@ class BackendApi {
         }
         byKey[key] = AvailableBankChannel(
           schemaIn: bankSchema,
-          currencyIn: currencyIn,
+          currencyIn: currencyCode,
           currencyOut: defaultStable,
           rail: rail,
           endorsementsRequired: [...endorsements],
@@ -139,7 +164,20 @@ class BackendApi {
       if (ib != -1) return 1;
       return a.currencyIn.compareTo(b.currencyIn);
     });
-    return result;
+    return (bankChannels: result, withdrawalChannels: withdrawals);
+  }
+
+  Future<List<AvailableBankChannel>> getAvailableBankChannels({
+    String? accountType,
+    bool onlyAvailable = false,
+    String? preferredCurrency,
+  }) async {
+    final bundle = await getChannelsBundle(
+      accountType: accountType,
+      onlyAvailable: onlyAvailable,
+      preferredCurrency: preferredCurrency,
+    );
+    return bundle.bankChannels;
   }
 
   Future<List<Map<String, String>>> getMetaInstitutions(
@@ -151,12 +189,12 @@ class BackendApi {
     );
     return _extractList(res, ['institutions', 'items', 'data'])
         .map((obj) {
-          final value =
-              (obj['code'] ?? obj['id'] ?? obj['institutionId'] ?? '')
-                  .toString()
-                  .trim();
-          final label =
-              (obj['name'] ?? obj['label'] ?? value).toString().trim();
+          final value = (obj['code'] ?? obj['id'] ?? obj['institutionId'] ?? '')
+              .toString()
+              .trim();
+          final label = (obj['name'] ?? obj['label'] ?? value)
+              .toString()
+              .trim();
           return value.isNotEmpty ? {'value': value, 'label': label} : null;
         })
         .whereType<Map<String, String>>()
@@ -244,9 +282,7 @@ class BackendApi {
 
   Future<List<WalletRow>> listWallets({bool sync = false}) async {
     final res = await _client.request('/api/wallets?sync=$sync');
-    return _extractList(res, ['wallets'])
-        .map(WalletRow.fromJson)
-        .toList();
+    return _extractList(res, ['wallets']).map(WalletRow.fromJson).toList();
   }
 
   Future<WalletRow> createVaultWallet() async {
@@ -258,11 +294,27 @@ class BackendApi {
     return WalletRow.fromJson(res as Map<String, dynamic>);
   }
 
-  Future<Map<String, dynamic>> getWalletBalance(String walletId) async {
+  Future<WalletRow> linkExternalWallet({
+    required String address,
+    String networkFamily = 'evm',
+    bool setPrimary = false,
+  }) async {
     final res = await _client.request(
+      '/api/wallets/external',
+      method: 'POST',
+      data: {
+        'address': address,
+        'network_family': networkFamily,
+        'set_primary': setPrimary,
+      },
+    );
+    return WalletRow.fromJson(res as Map<String, dynamic>);
+  }
+
+  Future<dynamic> getWalletBalance(String walletId) async {
+    return _client.request(
       '/api/wallets/${Uri.encodeComponent(walletId)}/balance',
     );
-    return res is Map<String, dynamic> ? res : const {};
   }
 
   // ---------- Virtual Accounts ----------
@@ -271,9 +323,9 @@ class BackendApi {
     bool sync = false,
   }) async {
     final res = await _client.request('/api/virtual-accounts?sync=$sync');
-    return _extractList(res, ['accounts'])
-        .map(VirtualAccountRow.fromJson)
-        .toList();
+    return _extractList(res, [
+      'accounts',
+    ]).map(VirtualAccountRow.fromJson).toList();
   }
 
   Future<VirtualAccountRow> createVirtualAccount({
@@ -310,9 +362,9 @@ class BackendApi {
 
   Future<List<RecipientRow>> listRecipients({bool sync = false}) async {
     final res = await _client.request('/api/recipients?sync=$sync');
-    return _extractList(res, ['recipients'])
-        .map(RecipientRow.fromJson)
-        .toList();
+    return _extractList(res, [
+      'recipients',
+    ]).map(RecipientRow.fromJson).toList();
   }
 
   Future<RecipientRow> createRecipient({
@@ -323,11 +375,7 @@ class BackendApi {
     final res = await _client.request(
       '/api/recipients',
       method: 'POST',
-      data: {
-        'name': name,
-        'is_external': isExternal,
-        'details': details,
-      },
+      data: {'name': name, 'is_external': isExternal, 'details': details},
     );
     return RecipientRow.fromJson(res as Map<String, dynamic>);
   }
@@ -343,9 +391,56 @@ class BackendApi {
 
   Future<List<TransferRow>> listTransfers({bool sync = false}) async {
     final res = await _client.request('/api/transfers?sync=$sync');
-    return _extractList(res, ['transfers'])
-        .map(TransferRow.fromJson)
-        .toList();
+    return _extractList(res, ['transfers']).map(TransferRow.fromJson).toList();
+  }
+
+  Future<TransferRow> getTransfer(String transferId, {bool sync = true}) async {
+    final res = await _client.request(
+      '/api/transfers/${Uri.encodeComponent(transferId)}?sync=$sync',
+    );
+    return TransferRow.fromJson(res as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> estimateTransfer({
+    required String sourceRail,
+    required String sourceCurrency,
+    required String sourceAmount,
+    required String destRail,
+    required String destCurrency,
+  }) async {
+    final res = await _client.request(
+      '/api/transfers/estimate',
+      method: 'POST',
+      data: {
+        'source': {
+          'rail': sourceRail,
+          'currency': sourceCurrency,
+          'amount': sourceAmount,
+        },
+        'destination': {'rail': destRail, 'currency': destCurrency},
+      },
+    );
+    return res is Map<String, dynamic> ? res : const {};
+  }
+
+  Future<Map<String, dynamic>> getFxQuote({
+    required String currencyIn,
+    required String currencyOut,
+    String? amountIn,
+    String? amountOut,
+  }) async {
+    final res = await _client.request(
+      '/api/fx/quote',
+      method: 'POST',
+      auth: false,
+      data: {
+        'currency_in': currencyIn,
+        'currency_out': currencyOut,
+        'amount_in': ?amountIn,
+        'amount_out': ?amountOut,
+      },
+    );
+    return res is Map<String, dynamic> ? res : const {};
   }
 
   Future<Map<String, dynamic>> quoteTransfer({
@@ -364,10 +459,7 @@ class BackendApi {
           'currency': sourceCurrency,
           'amount': sourceAmount,
         },
-        'destination': {
-          'rail': destRail,
-          'currency': destCurrency,
-        },
+        'destination': {'rail': destRail, 'currency': destCurrency},
       },
     );
     return res is Map<String, dynamic> ? res : const {};
@@ -399,15 +491,39 @@ class BackendApi {
 
   // ---------- Helpers ----------
 
+  /// Safely extracts non-empty strings from a JSON list or map keys.
+  /// Prevents `_JsonMap is not a subtype of List<dynamic>?` crashes on Due payloads.
+  static List<String> extractStringList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (raw is Map) {
+      return raw.keys
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
   List<Map<String, dynamic>> _extractList(dynamic raw, List<String> keys) {
     if (raw is List) {
-      return raw.whereType<Map<String, dynamic>>().toList();
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     }
-    if (raw is Map<String, dynamic>) {
+    if (raw is Map) {
       for (final k in keys) {
         final v = raw[k];
         if (v is List) {
-          return v.whereType<Map<String, dynamic>>().toList();
+          return v
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
         }
       }
     }

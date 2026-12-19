@@ -68,7 +68,8 @@ class BankRailDefinition {
     required String swiftCode,
     required String currency,
     required Map<String, String> beneficiaryAddress,
-  }) buildDetails;
+  })
+  buildDetails;
 
   List<DepositField> extractDepositFields(VirtualAccountRow acc) {
     final details = acc.details ?? const <String, dynamic>{};
@@ -99,8 +100,16 @@ class BankRailDefinition {
       );
     }
 
-    final routing = acc.routingNumber ??
-        pick(['routingNumber', 'bsbCode', 'bsb', 'sortCode', 'swiftCode', 'bic']);
+    final routing =
+        acc.routingNumber ??
+        pick([
+          'routingNumber',
+          'bsbCode',
+          'bsb',
+          'sortCode',
+          'swiftCode',
+          'bic',
+        ]);
     if (routing != null && routing.isNotEmpty) {
       final label = switch (schema) {
         'bank_au' => 'BSB Code',
@@ -118,8 +127,8 @@ class BankRailDefinition {
       );
     }
 
-    final account = acc.accountNumber ??
-        pick(['accountNumber', 'clabe', 'pixKey', 'key']);
+    final account =
+        acc.accountNumber ?? pick(['accountNumber', 'clabe', 'pixKey', 'key']);
     if (account != null && account.isNotEmpty) {
       final label = switch (schema) {
         'bank_mexico' => 'CLABE',
@@ -128,12 +137,7 @@ class BankRailDefinition {
         _ => 'Account Number',
       };
       fields.add(
-        DepositField(
-          key: 'account',
-          label: label,
-          value: account,
-          mask: true,
-        ),
+        DepositField(key: 'account', label: label, value: account, mask: true),
       );
     }
 
@@ -177,23 +181,24 @@ class BankRailRegistry {
           placeholder: 'Checking / Savings number',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_us',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'routingNumber': routing,
-        'accountNumber': account,
-        'beneficiaryAddress': beneficiaryAddress,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_us',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'routingNumber': routing,
+            'accountNumber': account,
+            'beneficiaryAddress': beneficiaryAddress,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_sepa',
@@ -212,21 +217,22 @@ class BankRailRegistry {
           placeholder: 'DE89 3704 0044 0532 0130 00',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_sepa',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'iban': iban.replaceAll(' ', '').toUpperCase(),
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_sepa',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'iban': iban.replaceAll(' ', '').toUpperCase(),
+          },
     ),
     BankRailDefinition(
       schema: 'bank_uk',
@@ -250,22 +256,23 @@ class BankRailRegistry {
           placeholder: '8-digit UK account',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_uk',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'sortCode': routing.replaceAll('-', ''),
-        'accountNumber': account,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_uk',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'sortCode': routing.replaceAll('-', ''),
+            'accountNumber': account,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_mena',
@@ -284,21 +291,22 @@ class BankRailRegistry {
           placeholder: 'AE07 0331 2345 6789 0123 456',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_mena',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'iban': iban.replaceAll(' ', '').toUpperCase(),
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_mena',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'iban': iban.replaceAll(' ', '').toUpperCase(),
+          },
     ),
     BankRailDefinition(
       schema: 'bank_au',
@@ -322,23 +330,24 @@ class BankRailRegistry {
           placeholder: 'AU account number',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_au',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'bsbCode': routing.replaceAll('-', ''),
-        'accountNumber': account,
-        'beneficiaryAddress': beneficiaryAddress,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_au',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'bsbCode': routing.replaceAll('-', ''),
+            'accountNumber': account,
+            'beneficiaryAddress': beneficiaryAddress,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_mexico',
@@ -357,21 +366,22 @@ class BankRailRegistry {
           placeholder: '18-digit CLABE',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_mexico',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'clabe': account,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_mexico',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'clabe': account,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_br_pix',
@@ -399,10 +409,7 @@ class BankRailRegistry {
         required swiftCode,
         required currency,
         required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_br_pix',
-        'pixKey': account,
-      },
+      }) => {'schema': 'bank_br_pix', 'pixKey': account},
     ),
     BankRailDefinition(
       schema: 'bank_co_breb',
@@ -430,11 +437,7 @@ class BankRailRegistry {
         required swiftCode,
         required currency,
         required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_co_breb',
-        'name': displayName,
-        'key': account,
-      },
+      }) => {'schema': 'bank_co_breb', 'name': displayName, 'key': account},
     ),
     BankRailDefinition(
       schema: 'bank_africa',
@@ -464,21 +467,22 @@ class BankRailRegistry {
           placeholder: '10-digit account number',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_africa',
-        'financialInstitutionId': routing,
-        'accountNumber': account,
-        'accountName': displayName,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_africa',
+            'financialInstitutionId': routing,
+            'accountNumber': account,
+            'accountName': displayName,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_swift',
@@ -508,24 +512,25 @@ class BankRailRegistry {
           options: ['USD', 'EUR', 'GBP'],
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_swift',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'swiftCode': swiftCode.toUpperCase(),
-        'accountNumber': account,
-        'currency': currency.isEmpty ? 'USD' : currency,
-        'beneficiaryAddress': beneficiaryAddress,
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_swift',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'swiftCode': swiftCode.toUpperCase(),
+            'accountNumber': account,
+            'currency': currency.isEmpty ? 'USD' : currency,
+            'beneficiaryAddress': beneficiaryAddress,
+          },
     ),
     BankRailDefinition(
       schema: 'bank_ch',
@@ -544,21 +549,22 @@ class BankRailRegistry {
           placeholder: 'CH93 0076 2011 6238 5295 7',
         ),
       ],
-      buildDetails: ({
-        required displayName,
-        required accountType,
-        required routing,
-        required account,
-        required iban,
-        required swiftCode,
-        required currency,
-        required beneficiaryAddress,
-      }) => {
-        'schema': 'bank_ch',
-        'accountType': accountType,
-        ..._ownerName(displayName, accountType),
-        'iban': iban.replaceAll(' ', '').toUpperCase(),
-      },
+      buildDetails:
+          ({
+            required displayName,
+            required accountType,
+            required routing,
+            required account,
+            required iban,
+            required swiftCode,
+            required currency,
+            required beneficiaryAddress,
+          }) => {
+            'schema': 'bank_ch',
+            'accountType': accountType,
+            ..._ownerName(displayName, accountType),
+            'iban': iban.replaceAll(' ', '').toUpperCase(),
+          },
     ),
   ];
 

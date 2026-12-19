@@ -49,6 +49,58 @@ class AvailableBankChannel {
   final List<String> endorsementsRequired;
 }
 
+class WithdrawalChannel {
+  const WithdrawalChannel({
+    required this.rail,
+    required this.currency,
+    required this.schemas,
+    required this.purposeCodes,
+  });
+
+  final String rail;
+  final String currency;
+  final List<String> schemas;
+  final List<String> purposeCodes;
+}
+
+/// Sums numeric balances from Due's `/v1/wallets/{id}/balance` response.
+/// Handles top-level lists as well as maps wrapping `balances`, `items`, or
+/// `tokens`, and falls back to scalar `total_usd` / `usd_value` / `balance`.
+double parseWalletBalanceUsd(dynamic raw) {
+  List<dynamic>? entries;
+  if (raw is List) {
+    entries = raw;
+  } else if (raw is Map<String, dynamic>) {
+    for (final key in const ['balances', 'items', 'tokens']) {
+      if (raw[key] is List) {
+        entries = raw[key] as List<dynamic>;
+        break;
+      }
+    }
+    if (entries == null) {
+      return double.tryParse(
+            (raw['total_usd'] ?? raw['usd_value'] ?? raw['balance'] ?? '0')
+                .toString(),
+          ) ??
+          0;
+    }
+  }
+  if (entries == null) return 0;
+
+  var total = 0.0;
+  for (final item in entries) {
+    if (item is! Map) continue;
+    final val = double.tryParse(
+      (item['usd_value'] ?? item['balance'] ?? item['amount'] ?? '0')
+          .toString(),
+    );
+    if (val != null && val.isFinite) {
+      total += val;
+    }
+  }
+  return total;
+}
+
 class VirtualAccountRow {
   const VirtualAccountRow({
     required this.id,
@@ -96,21 +148,21 @@ class VirtualAccountRow {
     return VirtualAccountRow(
       id: (json['id'] ?? '').toString(),
       userId: (json['user_id'] ?? '').toString(),
-      walletId: json['wallet_id'] as String?,
-      dueVaId: json['due_va_id'] as String?,
+      walletId: json['wallet_id']?.toString(),
+      dueVaId: json['due_va_id']?.toString(),
       dueVaKey: (json['due_va_key'] ?? '').toString(),
       schemaIn: (json['schema_in'] ?? '').toString(),
       currencyIn: (json['currency_in'] ?? '').toString(),
       railOut: (json['rail_out'] ?? '').toString(),
       currencyOut: (json['currency_out'] ?? '').toString(),
-      reference: json['reference'] as String?,
-      routingNumber: json['routing_number'] as String?,
-      accountNumber: json['account_number'] as String?,
-      iban: json['iban'] as String?,
-      bankName: json['bank_name'] as String?,
-      beneficiaryName: json['beneficiary_name'] as String?,
-      details: json['details'] is Map<String, dynamic>
-          ? json['details'] as Map<String, dynamic>
+      reference: json['reference']?.toString(),
+      routingNumber: json['routing_number']?.toString(),
+      accountNumber: json['account_number']?.toString(),
+      iban: json['iban']?.toString(),
+      bankName: json['bank_name']?.toString(),
+      beneficiaryName: json['beneficiary_name']?.toString(),
+      details: json['details'] is Map
+          ? Map<String, dynamic>.from(json['details'] as Map)
           : null,
       isNamed: json['is_named'] == true,
       status: (json['status'] ?? 'pending').toString(),
@@ -151,8 +203,8 @@ class RecipientRow {
       schema: (json['schema'] ?? '').toString(),
       isExternal: json['is_external'] == true,
       isActive: json['is_active'] != false,
-      details: json['details'] is Map<String, dynamic>
-          ? json['details'] as Map<String, dynamic>
+      details: json['details'] is Map
+          ? Map<String, dynamic>.from(json['details'] as Map)
           : const {},
       createdAt: (json['created_at'] ?? '').toString(),
     );
@@ -214,16 +266,16 @@ class TransferRow {
     return TransferRow(
       id: (json['id'] ?? '').toString(),
       userId: (json['user_id'] ?? '').toString(),
-      walletId: json['wallet_id'] as String?,
-      recipientId: json['recipient_id'] as String?,
+      walletId: json['wallet_id']?.toString(),
+      recipientId: json['recipient_id']?.toString(),
       dueTransferId: (json['due_transfer_id'] ?? '').toString(),
-      externalId: json['external_id'] as String?,
+      externalId: json['external_id']?.toString(),
       direction: (json['direction'] ?? 'out').toString(),
       amount: toDouble(json['amount']),
       currency: (json['currency'] ?? 'USD').toString(),
-      sourceCurrency: json['source_currency'] as String?,
-      destinationCurrency: json['destination_currency'] as String?,
-      rail: json['rail'] as String?,
+      sourceCurrency: json['source_currency']?.toString(),
+      destinationCurrency: json['destination_currency']?.toString(),
+      rail: json['rail']?.toString(),
       status: (json['status'] ?? 'pending').toString(),
       fxRate: toNullableDouble(json['fx_rate']),
       fee: toDouble(json['fee']),
@@ -240,19 +292,32 @@ class TransferRow {
 class RuntimeConfig {
   const RuntimeConfig({
     required this.defaultSettlementRail,
+    this.defaultSettlementCurrency,
     required this.isSandbox,
     required this.enableSandboxTools,
   });
 
   final String defaultSettlementRail;
+  final String? defaultSettlementCurrency;
   final bool isSandbox;
   final bool enableSandboxTools;
 
+  String get effectiveSettlementCurrency {
+    final c = defaultSettlementCurrency?.trim().toUpperCase();
+    if (c != null && c.isNotEmpty) return c;
+    return isSandbox ? 'USDC' : 'USDT';
+  }
+
   factory RuntimeConfig.fromJson(Map<String, dynamic> json) {
+    final isSandbox = json['is_sandbox'] == true;
+    final rail = json['default_settlement_rail']?.toString().trim();
     return RuntimeConfig(
-      defaultSettlementRail:
-          (json['default_settlement_rail'] ?? 'bsc').toString(),
-      isSandbox: json['is_sandbox'] == true,
+      defaultSettlementRail: (rail != null && rail.isNotEmpty)
+          ? rail
+          : (isSandbox ? 'base-sepolia' : 'bnb'),
+      defaultSettlementCurrency: json['default_settlement_currency']
+          ?.toString(),
+      isSandbox: isSandbox,
       enableSandboxTools: json['enable_sandbox_tools'] == true,
     );
   }

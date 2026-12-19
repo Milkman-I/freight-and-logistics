@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_tokens.dart';
@@ -50,17 +50,17 @@ class _ActivityScreenState extends State<ActivityScreen> {
               child: filtered.isEmpty
                   ? ListView(
                       padding: const EdgeInsets.all(20),
-                      children: [
-                        FlCard(
-                          child: Text(
-                            'No matching transfers.',
-                            style: TextStyle(color: fl.muted),
-                          ),
+                      children: const [
+                        EmptyStateCard(
+                          icon: Icons.receipt_long_outlined,
+                          svgAsset: 'assets/svg/transfer_money.svg',
+                          title: 'No matching transfers',
+                          subtitle: 'Pull down to refresh or switch your filter above.',
                         ),
                       ],
                     )
                   : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 108),
                       itemCount: filtered.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
@@ -98,12 +98,28 @@ class _ActivityScreenState extends State<ActivityScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 2),
-                                    Text(
-                                      '${t.rail ?? t.category} • ${t.createdAt.split('T').first}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: fl.muted,
-                                      ),
+                                    Row(
+                                      children: [
+                                        if (t.rail != null &&
+                                            t.rail!.isNotEmpty) ...[
+                                          RailIconSvg(
+                                            railOrSchema: t.rail!,
+                                            size: 14,
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Flexible(
+                                          child: Text(
+                                            '${t.rail ?? t.category} • ${t.createdAt.split('T').first}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: fl.muted,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -138,36 +154,94 @@ class _ActivityScreenState extends State<ActivityScreen> {
   }
 
   void _showDetail(BuildContext context, TransferRow t) {
+    final fl = context.fl;
+    final isIn = t.direction == 'in';
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text(
-                  '${t.direction == 'in' ? '+' : '-'}${t.amount.toStringAsFixed(2)} ${t.currency}',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: context.fl.ink,
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: isIn ? fl.spring : fl.fog,
+                  child: Icon(
+                    isIn ? Icons.south_west_rounded : Icons.north_east_rounded,
+                    color: isIn ? fl.success : fl.ink,
+                    size: 20,
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${isIn ? '+' : '-'}${t.amount.toStringAsFixed(2)} ${t.currency}',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: isIn ? fl.success : fl.ink,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isIn ? 'Inbound transfer' : 'Outbound transfer',
+                        style: TextStyle(fontSize: 12, color: fl.muted),
+                      ),
+                    ],
+                  ),
+                ),
                 StatusBadge(status: t.status),
               ],
             ),
-            const SizedBox(height: 12),
-            CopyFieldRow(label: 'Transfer ID', value: t.dueTransferId),
-            CopyFieldRow(
-              label: 'Counterparty',
-              value: t.counterparty.isNotEmpty ? t.counterparty : t.description,
+            const SizedBox(height: 16),
+            FlCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  CopyFieldRow(label: 'Transfer ID', value: t.dueTransferId),
+                  const Divider(),
+                  CopyFieldRow(
+                    label: 'Counterparty',
+                    value: t.counterparty.isNotEmpty
+                        ? t.counterparty
+                        : t.description,
+                  ),
+                  if (t.rail != null && t.rail!.isNotEmpty) ...[
+                    const Divider(),
+                    CopyFieldRow(label: 'Rail', value: t.rail!),
+                  ],
+                  const Divider(),
+                  CopyFieldRow(
+                    label: 'Fee',
+                    value: '${t.fee.toStringAsFixed(2)} ${t.currency}',
+                  ),
+                  if (t.appFee > 0) ...[
+                    const Divider(),
+                    CopyFieldRow(
+                      label: 'App Fee',
+                      value: '${t.appFee.toStringAsFixed(2)} ${t.currency}',
+                    ),
+                  ],
+                  if (t.fxRate != null) ...[
+                    const Divider(),
+                    CopyFieldRow(
+                      label: 'FX Rate',
+                      value: t.fxRate!.toStringAsFixed(4),
+                    ),
+                  ],
+                  const Divider(),
+                  CopyFieldRow(label: 'Created', value: t.createdAt),
+                ],
+              ),
             ),
-            CopyFieldRow(label: 'Fee', value: t.fee.toStringAsFixed(2)),
-            CopyFieldRow(label: 'Created', value: t.createdAt),
           ],
         ),
       ),

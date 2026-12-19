@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../banks/bank_rail.dart';
@@ -61,20 +61,47 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
           ],
           if (channels.isEmpty)
             FlCard(
-              child: Text(
-                'No virtual account rails are currently unlocked for this account. Check Compliance & RFIs.',
-                style: TextStyle(color: fl.muted),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No virtual account rails are currently unlocked for this account. Check Compliance & RFIs.',
+                    style: TextStyle(color: fl.muted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  TextButton.icon(
+                    onPressed: () => state.refreshDashboard(sync: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('Refresh Rails'),
+                  ),
+                ],
               ),
             )
           else
             DropdownButtonFormField<AvailableBankChannel>(
-              initialValue: _selected ?? channels.first,
+              key: ValueKey('va_rail_${channels.length}'),
+              initialValue: _selected != null && channels.contains(_selected)
+                  ? _selected
+                  : channels.first,
               decoration: const InputDecoration(labelText: 'Bank Rail'),
               items: channels.map((ch) {
                 final rail = BankRailRegistry.bySchema(ch.schemaIn);
                 return DropdownMenuItem(
                   value: ch,
-                  child: Text('${ch.currencyIn} · ${rail.railLabel}'),
+                  child: Row(
+                    children: [
+                      CurrencyFlagSvg(currency: ch.currencyIn, size: 20),
+                      const SizedBox(width: 8),
+                      RailIconSvg(railOrSchema: ch.schemaIn, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${ch.currencyIn} · ${rail.railLabel}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 );
               }).toList(),
               onChanged: (v) => setState(() => _selected = v),
@@ -111,6 +138,9 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
         schemaIn: channel.schemaIn,
         currencyIn: channel.currencyIn,
         currencyOut: channel.currencyOut,
+        railOut: wallet.networkFamily == 'starknet'
+            ? 'starknet'
+            : state.settlementRail,
       );
       await state.refreshDashboard(sync: true);
       if (mounted) Navigator.pop(context);

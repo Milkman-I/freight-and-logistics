@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// F&L — Lime Voltage Design Tokens.
 /// Mirrors `frontend/src/tokens.css` for Light & Dark themes.

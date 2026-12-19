@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -26,8 +27,16 @@ class _AuthScreenState extends State<AuthScreen> {
   late bool _isSignUp;
   bool _obscurePassword = true;
   bool _submitting = false;
+  int _shakeKey = 0;
   String? _error;
   String? _notice;
+
+  void _triggerError(String message) {
+    setState(() {
+      _error = message;
+      _shakeKey++;
+    });
+  }
 
   @override
   void initState() {
@@ -44,12 +53,14 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      _triggerError('Please check the highlighted fields.');
+      return;
+    }
     if (!AppConfig.hasSupabaseConfig) {
-      setState(() {
-        _error =
-            'Supabase config missing. Pass --dart-define=SUPABASE_ANON_KEY=...';
-      });
+      _triggerError(
+        'Supabase config missing. Pass --dart-define=SUPABASE_PUBLISHABLE_KEY=...',
+      );
       return;
     }
 
@@ -77,9 +88,9 @@ class _AuthScreenState extends State<AuthScreen> {
         await context.read<AppState>().bootstrap(sync: true);
       }
     } on AuthException catch (e) {
-      setState(() => _error = e.message);
+      _triggerError(e.message);
     } catch (e) {
-      setState(() => _error = e.toString());
+      _triggerError(e.toString());
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -88,7 +99,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _forgotPassword() async {
     final email = _emailCtrl.text.trim();
     if (!email.contains('@')) {
-      setState(() => _error = 'Enter your work email first to reset password.');
+      _triggerError('Enter your work email first to reset password.');
       return;
     }
     if (!AppConfig.hasSupabaseConfig) return;
@@ -102,93 +113,172 @@ class _AuthScreenState extends State<AuthScreen> {
         });
       }
     } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) _triggerError(e.message);
     }
+  }
+
+  int _passwordStrength(String value) {
+    var score = 0;
+    if (value.length >= 6) score++;
+    if (value.length >= 10) score++;
+    if (RegExp(r'[A-Z]').hasMatch(value) && RegExp(r'[0-9]').hasMatch(value)) {
+      score++;
+    }
+    if (RegExp(r'[^A-Za-z0-9]').hasMatch(value)) score++;
+    return score;
   }
 
   @override
   Widget build(BuildContext context) {
     final fl = context.fl;
-
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/welcome');
-            }
-          },
-        ),
-        title: const FlLogo(size: 24),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
+    final formBody = Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: FlShake(
+            shakeKey: _shakeKey,
+            child: Form(
+              key: _formKey,
+              child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      _isSignUp ? 'Create account' : 'Welcome back',
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        color: fl.ink,
-                        letterSpacing: -0.8,
+                    Center(
+                      child: Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          color: fl.spring,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: fl.moss.withValues(alpha: 0.22),
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: fl.moss.withValues(alpha: 0.12),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.verified_user_rounded,
+                          size: 28,
+                          color: fl.moss,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _isSignUp
-                          ? 'Open global virtual bank accounts in minutes.'
-                          : 'Sign in to your F&L treasury account.',
-                      style: TextStyle(fontSize: 14, color: fl.muted),
+                    const SizedBox(height: 16),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.15),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: Column(
+                        key: ValueKey(_isSignUp),
+                        children: [
+                          Text(
+                            _isSignUp ? 'Create account' : 'Welcome back',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              color: fl.ink,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _isSignUp
+                                ? 'Open global virtual bank accounts in minutes.'
+                                : 'Sign in to your F&L treasury account.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, color: fl.muted),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 24),
 
-                    // Clean Pill Switcher
+                    // Smooth Sliding Pill Switcher
                     Container(
+                      height: 48,
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
                         color: fl.fog,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: fl.line),
                       ),
-                      child: Row(
+                      child: Stack(
                         children: [
-                          Expanded(
-                            child: _ModeTab(
-                              label: 'Sign In',
-                              selected: !_isSignUp,
-                              onTap: _submitting
-                                  ? null
-                                  : () => setState(() {
-                                        _isSignUp = false;
-                                        _error = null;
-                                        _notice = null;
-                                      }),
+                          AnimatedAlign(
+                            alignment: _isSignUp
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            duration: const Duration(milliseconds: 240),
+                            curve: Curves.easeOutCubic,
+                            child: FractionallySizedBox(
+                              widthFactor: 0.5,
+                              heightFactor: 1,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: fl.paper,
+                                  borderRadius: BorderRadius.circular(999),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: fl.ink.withValues(alpha: 0.08),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                          Expanded(
-                            child: _ModeTab(
-                              label: 'Create Account',
-                              selected: _isSignUp,
-                              onTap: _submitting
-                                  ? null
-                                  : () => setState(() {
-                                        _isSignUp = true;
-                                        _error = null;
-                                        _notice = null;
-                                      }),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ModeTab(
+                                  label: 'Sign In',
+                                  selected: !_isSignUp,
+                                  onTap: _submitting
+                                      ? null
+                                      : () {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            _isSignUp = false;
+                                            _error = null;
+                                            _notice = null;
+                                          });
+                                        },
+                                ),
+                              ),
+                              Expanded(
+                                child: _ModeTab(
+                                  label: 'Create Account',
+                                  selected: _isSignUp,
+                                  onTap: _submitting
+                                      ? null
+                                      : () {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            _isSignUp = true;
+                                            _error = null;
+                                            _notice = null;
+                                          });
+                                        },
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -201,10 +291,29 @@ class _AuthScreenState extends State<AuthScreen> {
                         decoration: BoxDecoration(
                           color: fl.danger.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: fl.danger.withValues(alpha: 0.25),
+                          ),
                         ),
-                        child: Text(
-                          _error!,
-                          style: TextStyle(color: fl.danger, fontSize: 13),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 18,
+                              color: fl.danger,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: fl.danger,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -216,10 +325,29 @@ class _AuthScreenState extends State<AuthScreen> {
                         decoration: BoxDecoration(
                           color: fl.spring,
                           borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: fl.moss.withValues(alpha: 0.25),
+                          ),
                         ),
-                        child: Text(
-                          _notice!,
-                          style: TextStyle(color: fl.success, fontSize: 13),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 18,
+                              color: fl.success,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _notice!,
+                                style: TextStyle(
+                                  color: fl.success,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -230,14 +358,15 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: _nameCtrl,
+                        autofillHints: const [AutofillHints.name],
+                        textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.next,
                         decoration: _borderlessInput(
                           fl,
                           hint: 'Acme Logistics LLC',
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Required'
-                            : null,
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -247,6 +376,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     TextFormField(
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
+                      autocorrect: false,
                       textInputAction: TextInputAction.next,
                       decoration: _borderlessInput(
                         fl,
@@ -263,12 +394,23 @@ class _AuthScreenState extends State<AuthScreen> {
                     TextFormField(
                       controller: _passwordCtrl,
                       obscureText: _obscurePassword,
+                      autofillHints: [
+                        _isSignUp
+                            ? AutofillHints.newPassword
+                            : AutofillHints.password,
+                      ],
+                      autocorrect: false,
+                      enableSuggestions: false,
                       textInputAction: TextInputAction.done,
+                      onChanged: _isSignUp ? (_) => setState(() {}) : null,
                       onFieldSubmitted: (_) => _submit(),
                       decoration: _borderlessInput(
                         fl,
                         hint: '••••••••',
                         suffix: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
                           onPressed: () => setState(
                             () => _obscurePassword = !_obscurePassword,
                           ),
@@ -285,6 +427,13 @@ class _AuthScreenState extends State<AuthScreen> {
                           ? 'Minimum 6 characters'
                           : null,
                     ),
+
+                    if (_isSignUp && _passwordCtrl.text.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _PasswordStrengthBar(
+                        strength: _passwordStrength(_passwordCtrl.text),
+                      ),
+                    ],
 
                     if (!_isSignUp) ...[
                       const SizedBox(height: 8),
@@ -355,6 +504,14 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ],
                     ),
+                    if (_isSignUp) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'By creating an account, you agree to F&L Terms of Service and Privacy Policy.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11.5, color: fl.muted),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -362,6 +519,170 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
       ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide =
+            constraints.maxWidth >= 840 &&
+            constraints.maxWidth > constraints.maxHeight;
+        final backBtn = IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/welcome');
+            }
+          },
+        );
+
+        if (isWide) {
+          return Scaffold(
+            body: Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF163300), Color(0xFF234B07)],
+                          ),
+                        ),
+                      ),
+                      Image.asset(
+                        'assets/images/emerald_moonrise.png',
+                        fit: BoxFit.cover,
+                        cacheWidth: 900,
+                        filterQuality: FilterQuality.low,
+                        opacity: const AlwaysStoppedAnimation(0.22),
+                      ),
+                      SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.all(40),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        const TextSpan(
+                                          text: 'F',
+                                          style: TextStyle(color: Colors.white),
+                                        ),
+                                        TextSpan(
+                                          text: '&',
+                                          style: TextStyle(color: fl.lime),
+                                        ),
+                                        const TextSpan(
+                                          text: 'L',
+                                          style: TextStyle(color: Colors.white),
+                                        ),
+                                      ],
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -1.0,
+                                      height: 1.0,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Container(
+                                    width: 9,
+                                    height: 9,
+                                    margin: const EdgeInsets.only(top: 8),
+                                    decoration: BoxDecoration(
+                                      color: fl.lime,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Spacer(),
+                              const Text(
+                                'One treasury for\nglobal freight.',
+                                style: TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.08,
+                                  letterSpacing: -1.1,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                'Hold USD, EUR & GBP accounts, auto-settle in stablecoins, and pay suppliers on 11 rails.',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  height: 1.5,
+                                  color: Color(0xFFD5E6C5),
+                                ),
+                              ),
+                              const Spacer(),
+                              const Row(
+                                children: [
+                                  Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 16,
+                                    color: Color(0xFFB7D49E),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Protected by bank-grade encryption',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: Color(0xFFB7D49E),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  flex: 5,
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: backBtn,
+                          ),
+                        ),
+                        Expanded(child: formBody),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            leading: backBtn,
+            title: const FlLogo(size: 24),
+            centerTitle: true,
+          ),
+          body: SafeArea(child: formBody),
+        );
+      },
     );
   }
 
@@ -392,6 +713,54 @@ class _AuthScreenState extends State<AuthScreen> {
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: fl.danger, width: 1.2),
       ),
+    );
+  }
+}
+
+class _PasswordStrengthBar extends StatelessWidget {
+  const _PasswordStrengthBar({required this.strength});
+
+  final int strength;
+
+  @override
+  Widget build(BuildContext context) {
+    final fl = context.fl;
+    final (label, color) = switch (strength) {
+      <= 1 => ('Weak', fl.danger),
+      2 => ('Fair', fl.warning),
+      3 => ('Good', fl.moss),
+      _ => ('Strong', fl.success),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            for (var i = 0; i < 4; i++) ...[
+              Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: i < strength ? color : fl.line,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              if (i < 3) const SizedBox(width: 6),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Password strength: $label',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -428,32 +797,21 @@ class _ModeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fl = context.fl;
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? fl.paper : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
+      borderRadius: BorderRadius.circular(999),
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      child: Center(
+        child: AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           style: TextStyle(
             fontSize: 13,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? fl.ink : fl.muted,
           ),
+          child: Text(label),
         ),
       ),
     );

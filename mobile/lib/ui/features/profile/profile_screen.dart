@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,7 +23,7 @@ class ProfileScreen extends StatelessWidget {
         backgroundColor: fl.lime,
         onRefresh: () => state.refreshCompliance(sync: true),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 108),
           children: [
             FlCard(
               child: Row(
@@ -49,19 +49,42 @@ class ProfileScreen extends StatelessWidget {
                       children: [
                         Text(
                           state.userName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: fl.ink,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           state.userEmail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: fl.muted),
                         ),
+                        if (state.onboarding?.accountType != null ||
+                            state.onboarding?.country != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              if (state.onboarding?.accountType != null)
+                                '${state.onboarding!.accountType![0].toUpperCase()}${state.onboarding!.accountType!.substring(1)}',
+                              if (state.onboarding?.country != null)
+                                state.onboarding!.country!.toUpperCase(),
+                            ].join(' • '),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: fl.moss,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   StatusBadge(
                     status: state.onboarding?.kycStatus ?? 'not_started',
                   ),
@@ -105,6 +128,8 @@ class ProfileScreen extends StatelessWidget {
                           children: [
                             Text(
                               task.presetCode ?? task.kind,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: fl.ink,
@@ -169,6 +194,8 @@ class ProfileScreen extends StatelessWidget {
                       ListTile(
                         title: Text(
                           endorsements[i].code,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: fl.ink,
@@ -198,6 +225,12 @@ class ProfileScreen extends StatelessWidget {
               child: Column(
                 children: [
                   SwitchListTile(
+                    secondary: Icon(
+                      state.themeMode == ThemeMode.dark
+                          ? Icons.dark_mode_outlined
+                          : Icons.light_mode_outlined,
+                      color: fl.ink,
+                    ),
                     title: Text(
                       'Dark Mode',
                       style: TextStyle(
@@ -218,7 +251,19 @@ class ProfileScreen extends StatelessWidget {
                         color: fl.danger,
                       ),
                     ),
-                    onTap: () => state.signOut(),
+                    onTap: () async {
+                      final confirm = await showFlConfirmDialog(
+                        context: context,
+                        icon: Icons.logout_rounded,
+                        title: 'Sign out?',
+                        message: 'You will need to sign in again to access your F&L treasury account.',
+                        confirmLabel: 'Sign Out',
+                        destructive: true,
+                      );
+                      if (confirm) {
+                        await state.signOut();
+                      }
+                    },
                   ),
                 ],
               ),

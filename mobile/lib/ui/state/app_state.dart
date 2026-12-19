@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_config.dart';
@@ -47,12 +47,25 @@ class AppState extends ChangeNotifier {
   List<AvailableBankChannel> _availableChannels = const [];
   List<AvailableBankChannel> get availableChannels => _availableChannels;
 
+  List<WithdrawalChannel> _withdrawalChannels = const [];
+  List<WithdrawalChannel> get withdrawalChannels => _withdrawalChannels;
+
   RuntimeConfig? _runtimeConfig;
   RuntimeConfig? get runtimeConfig => _runtimeConfig;
 
-  bool get isSignedIn =>
-      AppConfig.hasSupabaseConfig &&
-      Supabase.instance.client.auth.currentSession != null;
+  String get settlementRail => _runtimeConfig?.defaultSettlementRail ?? 'bnb';
+
+  String get settlementCurrency =>
+      _runtimeConfig?.effectiveSettlementCurrency ?? 'USDT';
+
+  bool get isSignedIn {
+    if (!AppConfig.hasSupabaseConfig) return false;
+    try {
+      return Supabase.instance.client.auth.currentSession != null;
+    } catch (_) {
+      return false;
+    }
+  }
 
   String get userEmail =>
       Supabase.instance.client.auth.currentUser?.email ?? 'account@fandl.app';
@@ -78,8 +91,9 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleThemeMode() {
-    _themeMode =
-        _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    _themeMode = _themeMode == ThemeMode.light
+        ? ThemeMode.dark
+        : ThemeMode.light;
     notifyListeners();
   }
 
@@ -103,12 +117,13 @@ class AppState extends ChangeNotifier {
       final results = await Future.wait([
         _api.getOnboardingStatus(sync: sync),
         _api.getRuntimeConfig().catchError(
-              (_) => const RuntimeConfig(
-                defaultSettlementRail: 'bsc',
-                isSandbox: false,
-                enableSandboxTools: false,
-              ),
-            ),
+          (_) => const RuntimeConfig(
+            defaultSettlementRail: 'bnb',
+            defaultSettlementCurrency: 'USDT',
+            isSandbox: false,
+            enableSandboxTools: false,
+          ),
+        ),
       ]);
       _onboarding = results[0] as OnboardingStatus;
       _runtimeConfig = results[1] as RuntimeConfig;
@@ -128,42 +143,83 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshDashboard({bool sync = false}) async {
+    String? firstError;
+
+    void recordError(String label, Object err) {
+      debugPrint('[AppState] $label failed: $err');
+      firstError ??= '$label: $err';
+    }
+
     final results = await Future.wait([
-      _api.listWallets(sync: sync),
-      _api.listVirtualAccounts(sync: sync),
-      _api.listRecipients(sync: sync),
-      _api.listTransfers(sync: sync),
-      _api.getAvailableBankChannels(
-        accountType: _onboarding?.accountType,
-        onlyAvailable: true,
-      ),
+      _api.listWallets(sync: sync).catchError((Object e) {
+        recordError('Wallets', e);
+        return _wallets;
+      }),
+      _api.listVirtualAccounts(sync: sync).catchError((Object e) {
+        recordError('Virtual accounts', e);
+        return _virtualAccounts;
+      }),
+      _api.listRecipients(sync: sync).catchError((Object e) {
+        recordError('Recipients', e);
+        return _recipients;
+      }),
+      _api.listTransfers(sync: sync).catchError((Object e) {
+        recordError('Transfers', e);
+        return _transfers;
+      }),
+      _api
+          .getChannelsBundle(
+            accountType: _onboarding?.accountType,
+            onlyAvailable: true,
+            preferredCurrency: settlementCurrency,
+          )
+          .catchError((Object e) {
+            recordError('Channels', e);
+            return (
+              bankChannels: _availableChannels,
+              withdrawalChannels: _withdrawalChannels,
+            );
+          }),
     ]);
 
     _wallets = results[0] as List<WalletRow>;
     _virtualAccounts = results[1] as List<VirtualAccountRow>;
     _recipients = results[2] as List<RecipientRow>;
     _transfers = results[3] as List<TransferRow>;
-    _availableChannels = results[4] as List<AvailableBankChannel>;
+    final bundle =
+        results[4]
+            as ({
+              List<AvailableBankChannel> bankChannels,
+              List<WithdrawalChannel> withdrawalChannels,
+            });
+    _availableChannels = bundle.bankChannels;
+    _withdrawalChannels = bundle.withdrawalChannels;
+    _error = firstError;
 
     await Future.wait(
       _wallets.map((w) async {
         try {
           final bal = await _api.getWalletBalance(w.id);
-          final usd = double.tryParse(
-                (bal['total_usd'] ?? bal['usd_value'] ?? bal['balance'] ?? '0')
-                    .toString(),
-              ) ??
-              0;
-          _walletUsdBalances[w.id] = usd;
-        } catch (_) {}
+          _walletUsdBalances[w.id] = parseWalletBalanceUsd(bal);
+        } catch (e) {
+          debugPrint('[AppState] Balance for ${w.id} failed: $e');
+        }
       }),
     );
     notifyListeners();
   }
 
   Future<void> refreshCompliance({bool sync = false}) async {
-    _compliance = await _api.getComplianceTasks(sync: sync);
-    _onboarding = await _api.getOnboardingStatus(sync: sync);
+    try {
+      _compliance = await _api.getComplianceTasks(sync: sync);
+    } catch (e) {
+      debugPrint('[AppState] Compliance tasks failed: $e');
+    }
+    try {
+      _onboarding = await _api.getOnboardingStatus(sync: sync);
+    } catch (e) {
+      debugPrint('[AppState] Onboarding status failed: $e');
+    }
     notifyListeners();
   }
 
@@ -179,6 +235,7 @@ class AppState extends ChangeNotifier {
     _recipients = const [];
     _transfers = const [];
     _availableChannels = const [];
+    _withdrawalChannels = const [];
     notifyListeners();
   }
 

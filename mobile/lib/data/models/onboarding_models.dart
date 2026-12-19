@@ -67,11 +67,7 @@ class MetaCategory {
 }
 
 class MetaCountry {
-  const MetaCountry({
-    required this.code,
-    required this.name,
-    this.currency,
-  });
+  const MetaCountry({required this.code, required this.name, this.currency});
 
   final String code;
   final String name;

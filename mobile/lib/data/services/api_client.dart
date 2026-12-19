@@ -22,15 +22,16 @@ class ApiException implements Exception {
 
 class ApiClient {
   ApiClient({Dio? dio})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), ''),
-                connectTimeout: const Duration(seconds: 20),
-                receiveTimeout: const Duration(seconds: 30),
-                headers: const {'Accept': 'application/json'},
-              ),
-            );
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              baseUrl: AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), ''),
+              connectTimeout: const Duration(seconds: 20),
+              receiveTimeout: const Duration(seconds: 30),
+              headers: const {'Accept': 'application/json'},
+            ),
+          );
 
   final Dio _dio;
 
@@ -81,13 +82,11 @@ class ApiClient {
           final fields = detail['fields'] is Map<String, dynamic>
               ? detail['fields'] as Map<String, dynamic>
               : null;
-          final baseMsg =
-              (detail['message'] ?? 'Request failed ($status)').toString();
+          final baseMsg = (detail['message'] ?? 'Request failed ($status)')
+              .toString();
           final fieldList = fields == null
               ? ''
-              : fields.entries
-                  .map((e) => '${e.key} (${e.value})')
-                  .join(', ');
+              : fields.entries.map((e) => '${e.key} (${e.value})').join(', ');
           throw ApiException(
             statusCode: status,
             code: (detail['code'] ?? 'api_error').toString(),
