@@ -84,60 +84,34 @@ void main() {
     });
   });
 
-  test(
-    'parseWalletBalanceUsd handles Due list/map responses and fallbacks',
-    () {
-      expect(
-        parseWalletBalanceUsd({
-          'balances': [
-            {'token': 'USDC', 'balance': '125.50'},
-            {'token': 'USDT', 'balance': '74.50'},
-          ],
-        }),
-        closeTo(200.0, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd([
-          {'currency': 'USDC', 'amount': '42.25'},
-        ]),
-        closeTo(42.25, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd({
-          'items': [
-            {'usd_value': '10.0'},
-          ],
-        }),
-        closeTo(10.0, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd({'total_usd': '99.9'}),
-        closeTo(99.9, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd({
-          'data': [
-            {'token': 'USDT', 'available': '300.75'},
-          ],
-        }),
-        closeTo(300.75, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd({'USDC': '150.25', 'USDT': 49.75}),
-        closeTo(200.0, 0.001),
-      );
-      expect(
-        parseWalletBalanceUsd({
-          'balances': {
-            'USDC': {'amount': '80'},
-            'USDT': '20',
-          },
-        }),
-        closeTo(100.0, 0.001),
-      );
-      expect(parseWalletBalanceUsd(null), 0);
-    },
-  );
+  test('parseWalletBalances handles Due list/map shapes cleanly', () {
+    expect(
+      parseWalletBalances({
+        'balances': [
+          {'token': 'USDC', 'balance': '125.50'},
+          {'token': 'USDT', 'balance': '74.50'},
+        ],
+      }),
+      {'USDC': 125.50, 'USDT': 74.50},
+    );
+    expect(
+      parseWalletBalances([
+        {'currency': 'USDC', 'amount': '42.25'},
+      ]),
+      {'USDC': 42.25},
+    );
+    expect(
+      parseWalletBalances({
+        'balances': [
+          {'currency': 'USDC', 'amount': '80'},
+          {'currency': 'USDC', 'amount': '20'},
+        ],
+      }),
+      {'USDC': 100.0},
+    );
+    expect(parseWalletBalances({'balances': []}), isEmpty);
+    expect(parseWalletBalances(null), isEmpty);
+  });
 
   test('RuntimeConfig aligns default rails and currencies with backend', () {
     final live = RuntimeConfig.fromJson({'is_sandbox': false});

@@ -167,19 +167,6 @@ class BackendApi {
     return (bankChannels: result, withdrawalChannels: withdrawals);
   }
 
-  Future<List<AvailableBankChannel>> getAvailableBankChannels({
-    String? accountType,
-    bool onlyAvailable = false,
-    String? preferredCurrency,
-  }) async {
-    final bundle = await getChannelsBundle(
-      accountType: accountType,
-      onlyAvailable: onlyAvailable,
-      preferredCurrency: preferredCurrency,
-    );
-    return bundle.bankChannels;
-  }
-
   Future<List<Map<String, String>>> getMetaInstitutions(
     String country,
     String schema,
@@ -270,14 +257,6 @@ class BackendApi {
     return (res as Map<String, dynamic>)['url'] as String?;
   }
 
-  Future<void> requestEndorsement(String code) async {
-    await _client.request(
-      '/api/compliance/endorsements/${Uri.encodeComponent(code)}',
-      method: 'POST',
-      data: const <String, dynamic>{},
-    );
-  }
-
   // ---------- Wallets ----------
 
   Future<List<WalletRow>> listWallets({bool sync = false}) async {
@@ -290,23 +269,6 @@ class BackendApi {
       '/api/wallets/vault',
       method: 'POST',
       data: const <String, dynamic>{},
-    );
-    return WalletRow.fromJson(res as Map<String, dynamic>);
-  }
-
-  Future<WalletRow> linkExternalWallet({
-    required String address,
-    String networkFamily = 'evm',
-    bool setPrimary = false,
-  }) async {
-    final res = await _client.request(
-      '/api/wallets/external',
-      method: 'POST',
-      data: {
-        'address': address,
-        'network_family': networkFamily,
-        'set_primary': setPrimary,
-      },
     );
     return WalletRow.fromJson(res as Map<String, dynamic>);
   }
@@ -392,55 +354,6 @@ class BackendApi {
   Future<List<TransferRow>> listTransfers({bool sync = false}) async {
     final res = await _client.request('/api/transfers?sync=$sync');
     return _extractList(res, ['transfers']).map(TransferRow.fromJson).toList();
-  }
-
-  Future<TransferRow> getTransfer(String transferId, {bool sync = true}) async {
-    final res = await _client.request(
-      '/api/transfers/${Uri.encodeComponent(transferId)}?sync=$sync',
-    );
-    return TransferRow.fromJson(res as Map<String, dynamic>);
-  }
-
-  Future<Map<String, dynamic>> estimateTransfer({
-    required String sourceRail,
-    required String sourceCurrency,
-    required String sourceAmount,
-    required String destRail,
-    required String destCurrency,
-  }) async {
-    final res = await _client.request(
-      '/api/transfers/estimate',
-      method: 'POST',
-      data: {
-        'source': {
-          'rail': sourceRail,
-          'currency': sourceCurrency,
-          'amount': sourceAmount,
-        },
-        'destination': {'rail': destRail, 'currency': destCurrency},
-      },
-    );
-    return res is Map<String, dynamic> ? res : const {};
-  }
-
-  Future<Map<String, dynamic>> getFxQuote({
-    required String currencyIn,
-    required String currencyOut,
-    String? amountIn,
-    String? amountOut,
-  }) async {
-    final res = await _client.request(
-      '/api/fx/quote',
-      method: 'POST',
-      auth: false,
-      data: {
-        'currency_in': currencyIn,
-        'currency_out': currencyOut,
-        'amount_in': ?amountIn,
-        'amount_out': ?amountOut,
-      },
-    );
-    return res is Map<String, dynamic> ? res : const {};
   }
 
   Future<Map<String, dynamic>> quoteTransfer({

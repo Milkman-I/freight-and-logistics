@@ -63,112 +63,31 @@ class WithdrawalChannel {
   final List<String> purposeCodes;
 }
 
-/// Extracts per-currency numeric balances from Due's `/v1/wallets/{id}/balance`
-/// response. Safely handles dynamic web `_JsonMap`s, top-level lists, wrapped
-/// `balances`/`items`/`tokens`/`data` lists or maps, direct currency maps, and
-/// scalar `total_usd` / `usd_value` / `balance` fields.
+/// Extracts per-currency balances from Due's `/v1/wallets/{id}/balance` payload.
+/// Expects `{"balances": [{"currency"|"token": ..., "amount"|"balance": ...}]}`
+/// or a top-level list of those entries.
 Map<String, double> parseWalletBalances(dynamic raw) {
+  final list = raw is List
+      ? raw
+      : (raw is Map && raw['balances'] is List
+            ? raw['balances'] as List
+            : null);
+  if (list == null) return const {};
+
   final result = <String, double>{};
-
-  void addAmount(String currency, dynamic rawVal) {
-    final val = double.tryParse(rawVal?.toString().trim() ?? '');
-    if (val != null && val.isFinite && val != 0) {
-      final key = currency.trim().toUpperCase();
-      if (key.isNotEmpty) {
-        result[key] = (result[key] ?? 0) + val;
-      }
-    }
+  for (final item in list) {
+    if (item is! Map) continue;
+    final key = (item['currency'] ?? item['token'] ?? '')
+        .toString()
+        .trim()
+        .toUpperCase();
+    final val = double.tryParse(
+      (item['amount'] ?? item['balance'] ?? '').toString(),
+    );
+    if (key.isEmpty || val == null || !val.isFinite || val == 0) continue;
+    result[key] = (result[key] ?? 0) + val;
   }
-
-  void parseEntries(List<dynamic> entries) {
-    for (final item in entries) {
-      if (item is! Map) continue;
-      final currency =
-          (item['token'] ?? item['currency'] ?? item['symbol'] ?? 'USD')
-              .toString();
-      final rawVal =
-          item['usd_value'] ??
-          item['usdValue'] ??
-          item['balance'] ??
-          item['amount'] ??
-          item['available'] ??
-          item['value'] ??
-          '0';
-      addAmount(currency, rawVal);
-    }
-  }
-
-  if (raw is List) {
-    parseEntries(raw);
-    return result;
-  }
-
-  if (raw is Map) {
-    for (final key in const ['balances', 'items', 'tokens', 'data']) {
-      final nested = raw[key];
-      if (nested is List) {
-        parseEntries(nested);
-        return result;
-      }
-      if (nested is Map) {
-        for (final e in nested.entries) {
-          final v = e.value;
-          if (v is Map) {
-            addAmount(
-              e.key.toString(),
-              v['usd_value'] ??
-                  v['usdValue'] ??
-                  v['balance'] ??
-                  v['amount'] ??
-                  v['available'] ??
-                  v['value'],
-            );
-          } else {
-            addAmount(e.key.toString(), v);
-          }
-        }
-        return result;
-      }
-    }
-
-    // Scalar summary fallback
-    for (final key in const [
-      'total_usd',
-      'totalUsd',
-      'usd_value',
-      'usdValue',
-      'balance',
-      'amount',
-    ]) {
-      if (raw[key] != null) {
-        addAmount(
-          (raw['currency'] ?? raw['token'] ?? 'USD').toString(),
-          raw[key],
-        );
-        return result;
-      }
-    }
-
-    // Direct currency->amount map (e.g. {"USDC": "250.00", "USDT": 100})
-    for (final e in raw.entries) {
-      final k = e.key.toString();
-      if (k.length >= 3 && k.length <= 6 && k == k.toUpperCase()) {
-        addAmount(k, e.value);
-      }
-    }
-  }
-
   return result;
-}
-
-/// Sums numeric balances from Due's `/v1/wallets/{id}/balance` response.
-double parseWalletBalanceUsd(dynamic raw) {
-  final balances = parseWalletBalances(raw);
-  var total = 0.0;
-  for (final v in balances.values) {
-    total += v;
-  }
-  return total;
 }
 
 class VirtualAccountRow {

@@ -77,160 +77,165 @@ class HomeScreen extends StatelessWidget {
                 child: FlSlideFadeIn(
                   duration: const Duration(milliseconds: 360),
                   offsetY: 16,
-                  child: ClipRRect(
+                  child: FlEmeraldSurface(
                     borderRadius: BorderRadius.circular(22),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF163300), Color(0xFF234B07)],
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF163300)
-                                .withValues(alpha: 0.14),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
+                    imageOpacity: 0.16,
+                    imageAlignment: Alignment.centerRight,
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF163300).withValues(alpha: 0.14),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
                       ),
-                      child: Stack(
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Positioned.fill(
-                            child: Image.asset(
-                              'assets/images/emerald_moonrise.png',
-                              fit: BoxFit.cover,
-                              alignment: Alignment.centerRight,
-                              cacheWidth: 900,
-                              filterQuality: FilterQuality.low,
-                              opacity: const AlwaysStoppedAnimation(0.16),
-                            ),
+                          Row(
+                            children: [
+                              const Text(
+                                'Total Balance',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFFB7D49E),
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  state.primaryWallet != null
+                                      ? '${state.settlementCurrency} • ${state.primaryWallet!.networkFamily.toUpperCase()}'
+                                      : 'No Wallet',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFE9F5DF),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          Padding(
-                            padding: const EdgeInsets.all(22),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  state.hideBalances
+                                      ? '••••••'
+                                      : moneyFmt.format(state.totalUsdBalance),
+                                  style: const TextStyle(
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -1.2,
+                                    color: Colors.white,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: state.hideBalances
+                                    ? 'Show balance'
+                                    : 'Hide balance',
+                                onPressed: state.toggleHideBalances,
+                                icon: Icon(
+                                  state.hideBalances
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 20,
+                                  color: const Color(0xFFB7D49E),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (!state.hideBalances &&
+                              state.balanceEntries.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
                               children: [
-                                Row(
-                                  children: [
-                                    const Text(
-                                      'Total Balance',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                        color: Color(0xFFB7D49E),
+                                for (final entry in state.balanceEntries)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${entry.value.toStringAsFixed(2)} ${entry.key}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFE9F5DF),
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                     ),
-                                    const Spacer(),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.12,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        state.primaryWallet != null
-                                            ? '${state.settlementCurrency} • ${state.primaryWallet!.networkFamily.toUpperCase()}'
-                                            : 'No Wallet',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFFE9F5DF),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        state.hideBalances
-                                            ? '••••••'
-                                            : moneyFmt.format(
-                                                state.totalUsdBalance,
-                                              ),
-                                        style: const TextStyle(
-                                          fontSize: 36,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: -1.2,
-                                          color: Colors.white,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: state.hideBalances
-                                          ? 'Show balance'
-                                          : 'Hide balance',
-                                      onPressed: state.toggleHideBalances,
-                                      icon: Icon(
-                                        state.hideBalances
-                                            ? Icons.visibility_outlined
-                                            : Icons.visibility_off_outlined,
-                                        size: 20,
-                                        color: const Color(0xFFB7D49E),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 18),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: FlPillButton(
-                                        label: 'Send',
-                                        icon: Icons.arrow_upward_rounded,
-                                        onPressed: () => context.push('/send'),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: OutlinedButton.icon(
-                                        onPressed: () =>
-                                            context.go('/accounts'),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: Colors.white,
-                                          side: BorderSide(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.25,
-                                            ),
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 14,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
-                                        icon: const Icon(
-                                          Icons.arrow_downward_rounded,
-                                          size: 18,
-                                        ),
-                                        label: const Text(
-                                          'Receive',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
                               ],
                             ),
+                          ],
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FlPillButton(
+                                  label: 'Send',
+                                  icon: Icons.arrow_upward_rounded,
+                                  onPressed: () => context.push('/send'),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => context.go('/accounts'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 14,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Receive',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

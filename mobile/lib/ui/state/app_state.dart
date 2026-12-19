@@ -36,6 +36,17 @@ class AppState extends ChangeNotifier {
   final Map<String, double> _walletUsdBalances = {};
   Map<String, double> get walletUsdBalances => _walletUsdBalances;
 
+  final Map<String, double> _currencyBalances = {};
+  Map<String, double> get currencyBalances => _currencyBalances;
+
+  List<MapEntry<String, double>> get balanceEntries {
+    final list = _currencyBalances.entries
+        .where((e) => e.value.abs() > 0.000001)
+        .toList();
+    list.sort((a, b) => b.value.compareTo(a.value));
+    return list;
+  }
+
   List<VirtualAccountRow> _virtualAccounts = const [];
   List<VirtualAccountRow> get virtualAccounts => _virtualAccounts;
 
@@ -193,14 +204,25 @@ class AppState extends ChangeNotifier {
     _withdrawalChannels = bundle.withdrawalChannels;
     _error = firstError;
 
+    const usdPegged = {'USD', 'USDC', 'USDT', 'DAI', 'USDS', 'PYUSD'};
+    final aggregated = <String, double>{};
     await Future.wait(
       _wallets.map((w) async {
         try {
           final bal = await _api.getWalletBalance(w.id);
-          final parsed = parseWalletBalanceUsd(bal);
-          _walletUsdBalances[w.id] = parsed;
+          final byCurrency = parseWalletBalances(bal);
+          var usdSum = 0.0;
+          for (final entry in byCurrency.entries) {
+            aggregated[entry.key] = (aggregated[entry.key] ?? 0) + entry.value;
+            if (usdPegged.contains(entry.key)) {
+              usdSum += entry.value;
+            }
+          }
+          _walletUsdBalances[w.id] = usdSum;
           if (kDebugMode) {
-            debugPrint('[AppState] Balance ${w.id}: $parsed (raw=$bal)');
+            debugPrint(
+              '[AppState] Balance ${w.id}: $byCurrency (usd=$usdSum, raw=$bal)',
+            );
           }
         } catch (e) {
           if (kDebugMode) {
@@ -209,6 +231,9 @@ class AppState extends ChangeNotifier {
         }
       }),
     );
+    _currencyBalances
+      ..clear()
+      ..addAll(aggregated);
     notifyListeners();
   }
 
@@ -234,6 +259,7 @@ class AppState extends ChangeNotifier {
     _compliance = null;
     _wallets = const [];
     _walletUsdBalances.clear();
+    _currencyBalances.clear();
     _virtualAccounts = const [];
     _recipients = const [];
     _transfers = const [];
