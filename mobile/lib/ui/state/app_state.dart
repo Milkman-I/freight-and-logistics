@@ -68,7 +68,7 @@ class AppState extends ChangeNotifier {
   String get settlementRail => _runtimeConfig?.defaultSettlementRail ?? 'bnb';
 
   String get settlementCurrency =>
-      _runtimeConfig?.effectiveSettlementCurrency ?? 'USDT';
+      (_runtimeConfig?.isSandbox ?? false) ? 'USDC' : 'USDT';
 
   bool get isSignedIn {
     if (!AppConfig.hasSupabaseConfig) return false;
@@ -126,19 +126,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final results = await Future.wait([
-        _api.getOnboardingStatus(sync: sync),
-        _api.getRuntimeConfig().catchError(
-          (_) => const RuntimeConfig(
-            defaultSettlementRail: 'bnb',
-            defaultSettlementCurrency: 'USDT',
-            isSandbox: false,
-            enableSandboxTools: false,
-          ),
+      final statusFuture = _api.getOnboardingStatus(sync: sync);
+      final configFuture = _api.getRuntimeConfig().catchError(
+        (_) => const RuntimeConfig(
+          defaultSettlementRail: 'bnb',
+          isSandbox: false,
+          enableSandboxTools: false,
         ),
-      ]);
-      _onboarding = results[0] as OnboardingStatus;
-      _runtimeConfig = results[1] as RuntimeConfig;
+      );
+      _onboarding = await statusFuture;
+      _runtimeConfig = await configFuture;
 
       if (_onboarding?.dueAccountId != null) {
         await Future.wait([
@@ -180,7 +177,7 @@ class AppState extends ChangeNotifier {
         'Channels',
         _api.getChannelsBundle(
           accountType: _onboarding?.accountType,
-          onlyAvailable: true,
+          onlyAvailable: false,
           preferredCurrency: settlementCurrency,
         ),
         (
@@ -204,36 +201,41 @@ class AppState extends ChangeNotifier {
     _withdrawalChannels = bundle.withdrawalChannels;
     _error = firstError;
 
-    const usdPegged = {'USD', 'USDC', 'USDT', 'DAI', 'USDS', 'PYUSD'};
-    final aggregated = <String, double>{};
+    const usdPeggedCurrencies = {'USD', 'USDC', 'USDT', 'DAI', 'USDS', 'PYUSD'};
+    final aggregatedBalances = <String, double>{};
+    final refreshedUsdBalances = <String, double>{};
     await Future.wait(
-      _wallets.map((w) async {
+      _wallets.map((wallet) async {
         try {
-          final bal = await _api.getWalletBalance(w.id);
-          final byCurrency = parseWalletBalances(bal);
+          final rawBalance = await _api.getWalletBalance(wallet.id);
+          final byCurrency = parseWalletBalances(rawBalance);
           var usdSum = 0.0;
           for (final entry in byCurrency.entries) {
-            aggregated[entry.key] = (aggregated[entry.key] ?? 0) + entry.value;
-            if (usdPegged.contains(entry.key)) {
+            aggregatedBalances[entry.key] =
+                (aggregatedBalances[entry.key] ?? 0) + entry.value;
+            if (usdPeggedCurrencies.contains(entry.key)) {
               usdSum += entry.value;
             }
           }
-          _walletUsdBalances[w.id] = usdSum;
+          refreshedUsdBalances[wallet.id] = usdSum;
           if (kDebugMode) {
             debugPrint(
-              '[AppState] Balance ${w.id}: $byCurrency (usd=$usdSum, raw=$bal)',
+              '[AppState] Balance ${wallet.id}: $byCurrency (usd=$usdSum)',
             );
           }
         } catch (e) {
           if (kDebugMode) {
-            debugPrint('[AppState] Balance for ${w.id} failed: $e');
+            debugPrint('[AppState] Balance for ${wallet.id} failed: $e');
           }
         }
       }),
     );
+    _walletUsdBalances
+      ..clear()
+      ..addAll(refreshedUsdBalances);
     _currencyBalances
       ..clear()
-      ..addAll(aggregated);
+      ..addAll(aggregatedBalances);
     notifyListeners();
   }
 
@@ -251,9 +253,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Requests an endorsement and returns its hosted verification URL if opened.
+  Future<({EndorsementRequestResponse response, String? verificationUrl})>
+  requestEndorsementWithLink(String code) async {
+    final response = await _api.requestEndorsement(code);
+    String? verificationUrl;
+    if (response.openSubmissionId != null &&
+        response.openSubmissionId!.isNotEmpty) {
+      verificationUrl = await _api.getSubmissionLink(
+        response.openSubmissionId!,
+      );
+    }
+    await refreshCompliance(sync: true);
+    return (response: response, verificationUrl: verificationUrl);
+  }
+
   Future<void> signOut() async {
     if (AppConfig.hasSupabaseConfig) {
-      await Supabase.instance.client.auth.signOut();
+      try {
+        await Supabase.instance.client.auth.signOut();
+      } catch (_) {
+        // Ignore when Supabase is uninitialized (e.g. unit tests).
+      }
     }
     _onboarding = null;
     _compliance = null;

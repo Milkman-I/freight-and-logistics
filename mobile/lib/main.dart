@@ -46,6 +46,7 @@ class _FandLAppState extends State<FandLApp> {
           return MaterialApp.router(
             title: 'F&L',
             debugShowCheckedModeBanner: false,
+            scrollBehavior: const _NoScrollbarBehavior(),
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
             themeMode: state.themeMode,
@@ -55,4 +56,15 @@ class _FandLAppState extends State<FandLApp> {
       ),
     );
   }
+}
+
+class _NoScrollbarBehavior extends MaterialScrollBehavior {
+  const _NoScrollbarBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

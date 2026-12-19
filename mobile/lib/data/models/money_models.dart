@@ -281,21 +281,13 @@ class TransferRow {
 class RuntimeConfig {
   const RuntimeConfig({
     required this.defaultSettlementRail,
-    this.defaultSettlementCurrency,
     required this.isSandbox,
     required this.enableSandboxTools,
   });
 
   final String defaultSettlementRail;
-  final String? defaultSettlementCurrency;
   final bool isSandbox;
   final bool enableSandboxTools;
-
-  String get effectiveSettlementCurrency {
-    final c = defaultSettlementCurrency?.trim().toUpperCase();
-    if (c != null && c.isNotEmpty) return c;
-    return isSandbox ? 'USDC' : 'USDT';
-  }
 
   factory RuntimeConfig.fromJson(Map<String, dynamic> json) {
     final isSandbox = json['is_sandbox'] == true;
@@ -304,10 +296,58 @@ class RuntimeConfig {
       defaultSettlementRail: (rail != null && rail.isNotEmpty)
           ? rail
           : (isSandbox ? 'base-sepolia' : 'bnb'),
-      defaultSettlementCurrency: json['default_settlement_currency']
-          ?.toString(),
       isSandbox: isSandbox,
       enableSandboxTools: json['enable_sandbox_tools'] == true,
+    );
+  }
+}
+
+/// Strongly typed view over Due's `/api/transfers/quote` response.
+class TransferQuote {
+  const TransferQuote({
+    required this.token,
+    required this.destinationAmount,
+    required this.destinationCurrency,
+    required this.fee,
+    required this.fxRate,
+  });
+
+  final String token;
+  final String destinationAmount;
+  final String destinationCurrency;
+  final String fee;
+  final String fxRate;
+
+  bool get hasExecutableToken => token.isNotEmpty;
+
+  factory TransferQuote.fromJson(Map<String, dynamic> json) {
+    final source = json['source'] is Map
+        ? Map<String, dynamic>.from(json['source'] as Map)
+        : const <String, dynamic>{};
+    final destination = json['destination'] is Map
+        ? Map<String, dynamic>.from(json['destination'] as Map)
+        : const <String, dynamic>{};
+
+    final token = (json['token'] ?? json['quote_token'] ?? '').toString();
+    final destinationAmount =
+        (destination['amount'] ?? json['amount_out'] ?? '-').toString();
+    final destinationCurrency = (destination['currency'] ?? '').toString();
+    final rawFee =
+        json['totalFee'] ??
+        json['fee'] ??
+        json['total_fee'] ??
+        source['totalFee'] ??
+        source['fee'] ??
+        destination['totalFee'] ??
+        destination['fee'];
+    final rawRate = json['fxRate'] ?? json['fx_rate'] ?? json['rate'];
+
+    return TransferQuote(
+      token: token,
+      destinationAmount: destinationAmount,
+      destinationCurrency: destinationCurrency,
+      fee: rawFee?.toString() ?? '0.00',
+      fxRate: rawRate?.toString() ?? '1.00',
     );
   }
 }

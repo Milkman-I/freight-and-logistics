@@ -54,14 +54,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
     try {
       final api = context.read<AppState>().api;
-      final res = await Future.wait([
-        api.getCountries(),
-        api.getCategories(_accountType),
-      ]);
+      final countriesFuture = api.getCountries();
+      final categoriesFuture = api.getCategories(_accountType);
+      final countries = await countriesFuture;
+      final categories = await categoriesFuture;
       if (!mounted) return;
       setState(() {
-        _countries = res[0] as List<MetaCountry>;
-        _categories = res[1] as List<MetaCategory>;
+        _countries = countries;
+        _categories = categories;
         _country ??= _countries.isNotEmpty ? _countries.first.code : null;
         _category = _categories.isNotEmpty ? _categories.first.code : null;
       });
@@ -167,29 +167,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         if (_error != null) ...[
                           FlShake(
                             shakeKey: _shakeKey,
-                            child: FlCard(
-                              backgroundColor: fl.danger.withValues(alpha: 0.1),
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.error_outline_rounded,
-                                    color: fl.danger,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _error!,
-                                      style: TextStyle(
-                                        color: fl.danger,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            child: FlErrorBanner(message: _error!),
                           ),
                           const SizedBox(height: 16),
                         ],
@@ -223,6 +201,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           key: ValueKey(
                             'country_${_countries.length}_$_country',
                           ),
+                          isExpanded: true,
                           initialValue: _country,
                           decoration: const InputDecoration(
                             labelText: 'Country',

@@ -245,42 +245,10 @@ class HomeScreen extends StatelessWidget {
               ),
               if (state.error != null) ...[
                 const SizedBox(height: 14),
-                FlCard(
-                  backgroundColor: fl.danger.withValues(alpha: 0.1),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        color: fl.danger,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          state.error!,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: fl.danger,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => state.refreshDashboard(sync: true),
-                        child: Text(
-                          'Retry',
-                          style: TextStyle(
-                            color: fl.danger,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                FlErrorBanner(
+                  message: state.error!,
+                  actionLabel: 'Retry',
+                  onAction: () => state.refreshDashboard(sync: true),
                 ),
               ],
               if (kycStatus != 'approved' ||

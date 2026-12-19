@@ -260,3 +260,59 @@ class _CopyFieldRowState extends State<CopyFieldRow> {
     );
   }
 }
+
+/// Consistent inline error or warning banner used across forms and screens.
+class FlErrorBanner extends StatelessWidget {
+  const FlErrorBanner({
+    super.key,
+    required this.message,
+    this.isWarning = false,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String message;
+  final bool isWarning;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final fl = context.fl;
+    final accent = isWarning ? fl.warning : fl.danger;
+    return FlCard(
+      backgroundColor: accent.withValues(alpha: 0.1),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Icon(
+            isWarning
+                ? Icons.info_outline_rounded
+                : Icons.error_outline_rounded,
+            color: accent,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: isWarning ? fl.ink : fl.danger,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (actionLabel != null && onAction != null)
+            TextButton(
+              onPressed: onAction,
+              child: Text(
+                actionLabel!,
+                style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

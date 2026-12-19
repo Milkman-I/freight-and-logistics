@@ -231,7 +231,7 @@ class BankRailRegistry {
             'schema': 'bank_sepa',
             'accountType': accountType,
             ..._ownerName(displayName, accountType),
-            'iban': iban.replaceAll(' ', '').toUpperCase(),
+            'IBAN': iban.replaceAll(' ', '').toUpperCase(),
           },
     ),
     BankRailDefinition(
@@ -305,7 +305,7 @@ class BankRailRegistry {
             'schema': 'bank_mena',
             'accountType': accountType,
             ..._ownerName(displayName, accountType),
-            'iban': iban.replaceAll(' ', '').toUpperCase(),
+            'IBAN': iban.replaceAll(' ', '').toUpperCase(),
           },
     ),
     BankRailDefinition(
@@ -563,7 +563,7 @@ class BankRailRegistry {
             'schema': 'bank_ch',
             'accountType': accountType,
             ..._ownerName(displayName, accountType),
-            'iban': iban.replaceAll(' ', '').toUpperCase(),
+            'IBAN': iban.replaceAll(' ', '').toUpperCase(),
           },
     ),
   ];

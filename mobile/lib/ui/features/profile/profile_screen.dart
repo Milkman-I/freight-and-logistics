@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/fl_widgets.dart';
+import '../../../data/models/onboarding_models.dart';
 import '../../state/app_state.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -14,7 +15,19 @@ class ProfileScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final fl = context.fl;
     final tasks = state.compliance?.tasks ?? const [];
-    final endorsements = state.compliance?.endorsements ?? const [];
+    final serverEndorsements = state.compliance?.endorsements ?? const [];
+    final hasNamedEur = serverEndorsements.any(
+      (e) => e.code == 'eur_va_named_v1',
+    );
+    final isBusiness = state.onboarding?.accountType == 'business';
+    final endorsements = [
+      ...serverEndorsements,
+      if (state.onboarding?.dueAccountId != null && !hasNamedEur)
+        EndorsementSummary(
+          code: 'eur_va_named_v1',
+          status: isBusiness ? 'required' : 'optional',
+        ),
+    ];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile & Compliance')),
@@ -92,6 +105,85 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
+
+            if (state.onboarding?.dueAccountId != null &&
+                (state.onboarding!.tosStatus != 'accepted' ||
+                    state.onboarding!.kycStatus != 'approved')) ...[
+              Text(
+                'Account Setup',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: fl.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              FlCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (state.onboarding!.tosStatus != 'accepted') ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Terms of Service',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: fl.ink,
+                              ),
+                            ),
+                          ),
+                          StatusBadge(status: state.onboarding!.tosStatus),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      FlPillButton(
+                        label: 'Accept ToS',
+                        icon: Icons.open_in_new_rounded,
+                        height: 44,
+                        expand: true,
+                        onPressed: () => _openExternal(
+                          context,
+                          () => state.api.getTosLink(),
+                        ),
+                      ),
+                    ],
+                    if (state.onboarding!.tosStatus != 'accepted' &&
+                        state.onboarding!.kycStatus != 'approved')
+                      const SizedBox(height: 14),
+                    if (state.onboarding!.kycStatus != 'approved') ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Identity Verification (KYC)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: fl.ink,
+                              ),
+                            ),
+                          ),
+                          StatusBadge(status: state.onboarding!.kycStatus),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      FlPillButton(
+                        label: 'Complete KYC',
+                        icon: Icons.open_in_new_rounded,
+                        height: 44,
+                        expand: true,
+                        onPressed: () => _openExternal(
+                          context,
+                          () => state.api.getKycLink(),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+            ],
 
             Text(
               'Verification & RFIs',
@@ -201,7 +293,23 @@ class ProfileScreen extends StatelessWidget {
                             color: fl.ink,
                           ),
                         ),
-                        trailing: StatusBadge(status: endorsements[i].status),
+                        trailing: endorsements[i].status == 'approved'
+                            ? StatusBadge(status: endorsements[i].status)
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  StatusBadge(status: endorsements[i].status),
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    onPressed: () => _requestEndorsement(
+                                      context,
+                                      state,
+                                      endorsements[i].code,
+                                    ),
+                                    child: const Text('Request'),
+                                  ),
+                                ],
+                              ),
                       ),
                       if (i < endorsements.length - 1) const Divider(),
                     ],
@@ -272,5 +380,59 @@ class ProfileScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _openExternal(
+    BuildContext context,
+    Future<String?> Function() fetchUrl,
+  ) async {
+    try {
+      final url = await fetchUrl();
+      if (url != null && url.isNotEmpty) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      } else if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No link available right now.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> _requestEndorsement(
+    BuildContext context,
+    AppState state,
+    String code,
+  ) async {
+    try {
+      final result = await state.requestEndorsementWithLink(code);
+      if (result.verificationUrl != null &&
+          result.verificationUrl!.isNotEmpty) {
+        await launchUrl(
+          Uri.parse(result.verificationUrl!),
+          mode: LaunchMode.externalApplication,
+        );
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.verificationUrl != null
+                  ? 'Complete the $code verification in your browser.'
+                  : 'Endorsement $code requested (${result.response.status}).',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
   }
 }

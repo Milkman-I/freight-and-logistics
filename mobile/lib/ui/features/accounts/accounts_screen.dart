@@ -8,6 +8,7 @@ import '../../../core/widgets/fl_widgets.dart';
 import '../../../data/models/money_models.dart';
 import '../../state/app_state.dart';
 import 'accounts_widgets.dart';
+import 'link_wallet_sheet.dart';
 import 'open_va_sheet.dart';
 import 'recipient_form_sheet.dart';
 
@@ -70,21 +71,41 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   builder: (_) => const OpenVirtualAccountSheet(),
                 ),
               ),
-              AccountsTab.wallets => FlPillButton(
-                label: 'Create Vault Wallet',
-                icon: Icons.account_balance_wallet_outlined,
-                expand: true,
-                onPressed: () async {
-                  try {
-                    await state.api.createVaultWallet();
-                    await state.refreshDashboard(sync: true);
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text(e.toString())));
-                    }
-                  }
-                },
+              AccountsTab.wallets => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FlPillButton(
+                    label: 'Create Vault Wallet',
+                    icon: Icons.account_balance_wallet_outlined,
+                    expand: true,
+                    onPressed: () async {
+                      try {
+                        await state.api.createVaultWallet();
+                        await state.refreshDashboard(sync: true);
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(e.toString())));
+                        }
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  FlPillButton(
+                    label: 'Link External Wallet',
+                    icon: Icons.link_rounded,
+                    primary: false,
+                    height: 44,
+                    expand: true,
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      useRootNavigator: true,
+                      isScrollControlled: true,
+                      builder: (_) => const LinkExternalWalletSheet(),
+                    ),
+                  ),
+                ],
               ),
               AccountsTab.recipients => FlPillButton(
                 label: 'Add Recipient',

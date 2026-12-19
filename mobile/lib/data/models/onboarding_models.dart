@@ -123,6 +123,26 @@ class EndorsementSummary {
   }
 }
 
+class EndorsementRequestResponse {
+  const EndorsementRequestResponse({
+    required this.code,
+    required this.status,
+    this.openSubmissionId,
+  });
+
+  final String code;
+  final String status;
+  final String? openSubmissionId;
+
+  factory EndorsementRequestResponse.fromJson(Map<String, dynamic> json) {
+    return EndorsementRequestResponse(
+      code: (json['code'] ?? '').toString(),
+      status: (json['status'] ?? '').toString(),
+      openSubmissionId: json['open_submission_id'] as String?,
+    );
+  }
+}
+
 class ComplianceTasksResponse {
   const ComplianceTasksResponse({
     required this.tasks,

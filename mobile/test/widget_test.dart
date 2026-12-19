@@ -113,22 +113,23 @@ void main() {
     expect(parseWalletBalances(null), isEmpty);
   });
 
-  test('RuntimeConfig aligns default rails and currencies with backend', () {
+  test('RuntimeConfig matches /api/meta/config schema', () {
     final live = RuntimeConfig.fromJson({'is_sandbox': false});
     expect(live.defaultSettlementRail, 'bnb');
-    expect(live.effectiveSettlementCurrency, 'USDT');
+    expect(live.isSandbox, isFalse);
+    expect(live.enableSandboxTools, isFalse);
 
     final sandbox = RuntimeConfig.fromJson({'is_sandbox': true});
     expect(sandbox.defaultSettlementRail, 'base-sepolia');
-    expect(sandbox.effectiveSettlementCurrency, 'USDC');
+    expect(sandbox.isSandbox, isTrue);
 
     final explicit = RuntimeConfig.fromJson({
       'default_settlement_rail': 'base',
-      'default_settlement_currency': 'EURC',
       'is_sandbox': false,
+      'enable_sandbox_tools': true,
     });
     expect(explicit.defaultSettlementRail, 'base');
-    expect(explicit.effectiveSettlementCurrency, 'EURC');
+    expect(explicit.enableSandboxTools, isTrue);
   });
 
   test(
@@ -167,5 +168,25 @@ void main() {
       RailIconSvg.assetForRail('base-sepolia'),
       'assets/svg/rails/crypto.svg',
     );
+  });
+
+  test('TransferQuote parses nested Due fee, rate, and executable token', () {
+    final quote = TransferQuote.fromJson({
+      'token': 'qt_abc123456789',
+      'fxRate': '0.92',
+      'source': {'totalFee': '1.25'},
+      'destination': {'amount': '91.00', 'currency': 'EUR'},
+    });
+    expect(quote.hasExecutableToken, isTrue);
+    expect(quote.token, 'qt_abc123456789');
+    expect(quote.destinationAmount, '91.00');
+    expect(quote.destinationCurrency, 'EUR');
+    expect(quote.fee, '1.25');
+    expect(quote.fxRate, '0.92');
+
+    final empty = TransferQuote.fromJson(const {});
+    expect(empty.hasExecutableToken, isFalse);
+    expect(empty.fee, '0.00');
+    expect(empty.fxRate, '1.00');
   });
 }

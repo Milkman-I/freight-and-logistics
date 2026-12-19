@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../banks/bank_rail.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/fl_widgets.dart';
 import '../../../data/models/money_models.dart';
+import '../../../data/services/api_client.dart';
 import '../../state/app_state.dart';
 
 class OpenVirtualAccountSheet extends StatefulWidget {
@@ -18,13 +20,35 @@ class OpenVirtualAccountSheet extends StatefulWidget {
 class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
   AvailableBankChannel? _selected;
   bool _submitting = false;
+  bool _requestingEndorsement = false;
   String? _error;
+  List<String> _missingEndorsements = const [];
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final fl = context.fl;
     final channels = state.availableChannels;
+    final activeChannel = _selected != null && channels.contains(_selected)
+        ? _selected
+        : channels.firstOrNull;
+    final approvedCodes = {
+      for (final e in state.compliance?.endorsements ?? const [])
+        if (e.status == 'approved') e.code,
+    };
+    final isBusiness = state.onboarding?.accountType == 'business';
+    final isSepaEur =
+        activeChannel?.schemaIn == 'bank_sepa' &&
+        activeChannel?.currencyIn == 'EUR';
+    final requiredCodes = {
+      ...?activeChannel?.endorsementsRequired,
+      if (isBusiness && isSepaEur) 'eur_va_named_v1',
+    };
+    final unapprovedForSelected = requiredCodes
+        .where((c) => !approvedCodes.contains(c))
+        .toList();
+    final optionalNamedEurAvailable =
+        isSepaEur && !isBusiness && !approvedCodes.contains('eur_va_named_v1');
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -53,9 +77,38 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
           const SizedBox(height: 16),
           if (_error != null) ...[
             FlCard(
-              backgroundColor: fl.danger.withValues(alpha: 0.1),
+              backgroundColor: _missingEndorsements.isNotEmpty
+                  ? fl.warning.withValues(alpha: 0.12)
+                  : fl.danger.withValues(alpha: 0.1),
               padding: const EdgeInsets.all(12),
-              child: Text(_error!, style: TextStyle(color: fl.danger)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: _missingEndorsements.isNotEmpty
+                          ? fl.ink
+                          : fl.danger,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (_missingEndorsements.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    FlPillButton(
+                      label: 'Request Endorsement',
+                      icon: Icons.open_in_new_rounded,
+                      loading: _requestingEndorsement,
+                      height: 44,
+                      expand: true,
+                      onPressed: () => _requestEndorsement(
+                        state,
+                        _missingEndorsements.first,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(height: 12),
           ],
@@ -77,12 +130,11 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
                 ],
               ),
             )
-          else
+          else ...[
             DropdownButtonFormField<AvailableBankChannel>(
               key: ValueKey('va_rail_${channels.length}'),
-              initialValue: _selected != null && channels.contains(_selected)
-                  ? _selected
-                  : channels.first,
+              isExpanded: true,
+              initialValue: activeChannel,
               decoration: const InputDecoration(labelText: 'Bank Rail'),
               items: channels.map((ch) {
                 final rail = BankRailRegistry.bySchema(ch.schemaIn);
@@ -104,8 +156,38 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
                   ),
                 );
               }).toList(),
-              onChanged: (v) => setState(() => _selected = v),
+              onChanged: (v) => setState(() {
+                _selected = v;
+                _error = null;
+                _missingEndorsements = const [];
+              }),
             ),
+            if (unapprovedForSelected.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              FlErrorBanner(
+                isWarning: true,
+                message:
+                    'Requires endorsement: ${unapprovedForSelected.join(', ')}',
+                actionLabel: 'Request',
+                onAction: _requestingEndorsement
+                    ? null
+                    : () => _requestEndorsement(
+                        state,
+                        unapprovedForSelected.first,
+                      ),
+              ),
+            ] else if (optionalNamedEurAvailable) ...[
+              const SizedBox(height: 10),
+              FlErrorBanner(
+                isWarning: true,
+                message: 'Optional: request eur_va_named_v1 to unlock a named EUR IBAN.',
+                actionLabel: 'Request',
+                onAction: _requestingEndorsement
+                    ? null
+                    : () => _requestEndorsement(state, 'eur_va_named_v1'),
+              ),
+            ],
+          ],
           const SizedBox(height: 20),
           FlPillButton(
             label: 'Create Virtual Account',
@@ -130,6 +212,7 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
     setState(() {
       _submitting = true;
       _error = null;
+      _missingEndorsements = const [];
     });
 
     try {
@@ -144,10 +227,54 @@ class _OpenVirtualAccountSheetState extends State<OpenVirtualAccountSheet> {
       );
       await state.refreshDashboard(sync: true);
       if (mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'endorsement_required') {
+        final rawMissing = e.fields?['missing_endorsements'];
+        final missing = rawMissing is List
+            ? rawMissing.map((x) => x.toString()).toList()
+            : channel.endorsementsRequired;
+        setState(() {
+          _error = e.message;
+          _missingEndorsements = missing;
+        });
+      } else {
+        setState(() => _error = e.toString());
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _requestEndorsement(AppState state, String code) async {
+    setState(() => _requestingEndorsement = true);
+    try {
+      final result = await state.requestEndorsementWithLink(code);
+      if (result.verificationUrl != null &&
+          result.verificationUrl!.isNotEmpty) {
+        await launchUrl(
+          Uri.parse(result.verificationUrl!),
+          mode: LaunchMode.externalApplication,
+        );
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.verificationUrl != null
+                  ? 'Complete the $code verification in your browser.'
+                  : 'Endorsement $code requested (${result.response.status}).',
+            ),
+          ),
+        );
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _requestingEndorsement = false);
     }
   }
 }

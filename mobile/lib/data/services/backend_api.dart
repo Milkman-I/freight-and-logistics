@@ -77,10 +77,12 @@ class BackendApi {
     final preferred = preferredCurrency?.trim().toUpperCase();
     final defaultStable = (preferred != null && stables.contains(preferred))
         ? preferred
-        : ['USDT', 'USDC', 'EURC', 'BRLA'].firstWhere(
-            (c) => stables.contains(c),
-            orElse: () => preferred ?? 'USDT',
-          );
+        : [
+            'USDT',
+            'USDC',
+            'EURC',
+            'BRLA',
+          ].firstWhere(stables.contains, orElse: () => preferred ?? 'USDT');
 
     const priority = [
       'USD',
@@ -257,6 +259,15 @@ class BackendApi {
     return (res as Map<String, dynamic>)['url'] as String?;
   }
 
+  Future<EndorsementRequestResponse> requestEndorsement(String code) async {
+    final res = await _client.request(
+      '/api/compliance/endorsements/${Uri.encodeComponent(code)}',
+      method: 'POST',
+      data: const <String, dynamic>{},
+    );
+    return EndorsementRequestResponse.fromJson(res as Map<String, dynamic>);
+  }
+
   // ---------- Wallets ----------
 
   Future<List<WalletRow>> listWallets({bool sync = false}) async {
@@ -269,6 +280,23 @@ class BackendApi {
       '/api/wallets/vault',
       method: 'POST',
       data: const <String, dynamic>{},
+    );
+    return WalletRow.fromJson(res as Map<String, dynamic>);
+  }
+
+  Future<WalletRow> linkExternalWallet({
+    required String address,
+    String networkFamily = 'evm',
+    bool setPrimary = false,
+  }) async {
+    final res = await _client.request(
+      '/api/wallets/external',
+      method: 'POST',
+      data: {
+        'address': address,
+        'network_family': networkFamily,
+        'set_primary': setPrimary,
+      },
     );
     return WalletRow.fromJson(res as Map<String, dynamic>);
   }
@@ -356,7 +384,7 @@ class BackendApi {
     return _extractList(res, ['transfers']).map(TransferRow.fromJson).toList();
   }
 
-  Future<Map<String, dynamic>> quoteTransfer({
+  Future<TransferQuote> quoteTransfer({
     required String sourceRail,
     required String sourceCurrency,
     required String sourceAmount,
@@ -375,7 +403,9 @@ class BackendApi {
         'destination': {'rail': destRail, 'currency': destCurrency},
       },
     );
-    return res is Map<String, dynamic> ? res : const {};
+    return TransferQuote.fromJson(
+      res is Map ? Map<String, dynamic>.from(res) : const {},
+    );
   }
 
   Future<Map<String, dynamic>> createTransfer({
@@ -424,19 +454,13 @@ class BackendApi {
 
   List<Map<String, dynamic>> _extractList(dynamic raw, List<String> keys) {
     if (raw is List) {
-      return raw
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+      return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
     }
     if (raw is Map) {
       for (final k in keys) {
         final v = raw[k];
         if (v is List) {
-          return v
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+          return v.whereType<Map>().map(Map<String, dynamic>.from).toList();
         }
       }
     }

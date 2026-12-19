@@ -20,7 +20,7 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
 
   WalletRow? _wallet;
   RecipientRow? _recipient;
-  Map<String, dynamic>? _quote;
+  TransferQuote? _quote;
   String? _quoteExternalId;
   bool _quoting = false;
   bool _sending = false;
@@ -125,9 +125,8 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
   }
 
   Future<void> _confirmAndSend() async {
-    final token =
-        _quote?['token']?.toString() ?? _quote?['quote_token']?.toString();
-    if (token == null || token.isEmpty || _recipient == null) {
+    final quote = _quote;
+    if (quote == null || !quote.hasExecutableToken || _recipient == null) {
       setState(() => _error = 'Get a quote first before sending.');
       return;
     }
@@ -168,10 +167,10 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
                   _QuoteRow(
                     label: 'Recipient receives',
                     value:
-                        '${_quote!['destination']?['amount'] ?? _quote!['amount_out'] ?? '-'} ${_quote!['destination']?['currency'] ?? ''}',
+                        '${quote.destinationAmount} ${quote.destinationCurrency}',
                   ),
-                  _QuoteRow(label: 'Fee', value: _quoteFeeDisplay(_quote!)),
-                  _QuoteRow(label: 'Rate', value: _quoteRateDisplay(_quote!)),
+                  _QuoteRow(label: 'Fee', value: quote.fee),
+                  _QuoteRow(label: 'Rate', value: quote.fxRate),
                 ],
               ),
             ),
@@ -196,9 +195,8 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
   }
 
   Future<void> _send() async {
-    final token =
-        _quote?['token']?.toString() ?? _quote?['quote_token']?.toString();
-    if (token == null || token.isEmpty || _recipient == null) {
+    final quote = _quote;
+    if (quote == null || !quote.hasExecutableToken || _recipient == null) {
       setState(() => _error = 'Get a quote first before sending.');
       return;
     }
@@ -213,7 +211,7 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
       final externalId =
           _quoteExternalId ?? 'mob_${DateTime.now().millisecondsSinceEpoch}';
       await state.api.createTransfer(
-        quoteToken: token,
+        quoteToken: quote.token,
         recipientId: _recipient!.id,
         sourceWalletId: _wallet?.id,
         memo: _memoCtrl.text.trim(),
@@ -230,25 +228,6 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
-  }
-
-  String _quoteFeeDisplay(Map<String, dynamic> quote) {
-    final src = quote['source'];
-    final dst = quote['destination'];
-    final srcFee = src is Map ? (src['totalFee'] ?? src['fee']) : null;
-    final dstFee = dst is Map ? (dst['totalFee'] ?? dst['fee']) : null;
-    final fee =
-        quote['totalFee'] ??
-        quote['fee'] ??
-        quote['total_fee'] ??
-        srcFee ??
-        dstFee;
-    return fee?.toString() ?? '0.00';
-  }
-
-  String _quoteRateDisplay(Map<String, dynamic> quote) {
-    final rate = quote['fxRate'] ?? quote['fx_rate'] ?? quote['rate'];
-    return rate?.toString() ?? '1.00';
   }
 
   @override
@@ -308,26 +287,7 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
                 FlShake(
                   shakeKey: _shakeKey,
                   haptic: false,
-                  child: FlCard(
-                    backgroundColor: fl.danger.withValues(alpha: 0.1),
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.error_outline_rounded,
-                          color: fl.danger,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: fl.danger, fontSize: 13),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  child: FlErrorBanner(message: _error!),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -347,7 +307,11 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
                       )
                     else
                       DropdownButtonFormField<WalletRow>(
-                        initialValue: _wallet ?? state.wallets.first,
+                        key: ValueKey('send_wallet_${state.wallets.length}'),
+                        initialValue:
+                            _wallet != null && state.wallets.contains(_wallet)
+                            ? _wallet
+                            : state.wallets.first,
                         items: state.wallets
                             .map(
                               (w) => DropdownMenuItem(
@@ -385,7 +349,14 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
                       )
                     else
                       DropdownButtonFormField<RecipientRow>(
-                        initialValue: _recipient ?? state.recipients.first,
+                        key: ValueKey(
+                          'send_recipient_${state.recipients.length}',
+                        ),
+                        initialValue:
+                            _recipient != null &&
+                                state.recipients.contains(_recipient)
+                            ? _recipient
+                            : state.recipients.first,
                         items: state.recipients
                             .map(
                               (r) => DropdownMenuItem(
@@ -451,15 +422,12 @@ class _SendTransferScreenState extends State<SendTransferScreen> {
                         _QuoteRow(
                           label: 'Recipient receives',
                           value:
-                              '${_quote!['destination']?['amount'] ?? _quote!['amount_out'] ?? '-'} ${_quote!['destination']?['currency'] ?? ''}',
+                              '${_quote!.destinationAmount} ${_quote!.destinationCurrency}',
                         ),
-                        _QuoteRow(
-                          label: 'Fee',
-                          value: _quoteFeeDisplay(_quote!),
-                        ),
+                        _QuoteRow(label: 'Fee', value: _quote!.fee),
                         _QuoteRow(
                           label: 'Exchange rate',
-                          value: _quoteRateDisplay(_quote!),
+                          value: _quote!.fxRate,
                         ),
                       ],
                     ),
