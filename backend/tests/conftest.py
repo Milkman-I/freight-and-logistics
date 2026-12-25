@@ -182,6 +182,8 @@ def make_test_settings(**overrides: Any) -> Settings:
         "due_vault_private_key_pem": priv_pem,
         "default_settlement_rail": "base-sepolia",
         "default_settlement_currency": "USDC",
+        "default_payout_rail": "base-sepolia",
+        "default_payout_currency": "USDC",
         "max_transfer_usd": 1000.0,
         "daily_transfer_limit_usd": 1500.0,
         "enable_sandbox_tools": True,

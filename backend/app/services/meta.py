@@ -14,6 +14,8 @@ def get_runtime_config(*, settings: Settings | None = None) -> dict[str, Any]:
     return {
         "default_settlement_rail": settings.default_settlement_rail,
         "default_settlement_currency": settings.default_settlement_currency,
+        "default_payout_rail": settings.default_payout_rail,
+        "default_payout_currency": settings.default_payout_currency,
         "is_sandbox": settings.is_sandbox,
         "enable_sandbox_tools": settings.enable_sandbox_tools and settings.is_sandbox,
     }

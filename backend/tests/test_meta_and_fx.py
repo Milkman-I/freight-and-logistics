@@ -45,6 +45,8 @@ def test_meta_and_fx_endpoints_and_validation(env) -> None:
         assert cfg.json() == {
             "default_settlement_rail": "base-sepolia",
             "default_settlement_currency": "USDC",
+            "default_payout_rail": "base-sepolia",
+            "default_payout_currency": "USDC",
             "is_sandbox": True,
             "enable_sandbox_tools": True,
         }

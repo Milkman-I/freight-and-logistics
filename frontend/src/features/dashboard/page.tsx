@@ -62,6 +62,8 @@ export function Dashboard({ session }: { session: Session }) {
     isVerified,
     settlementRail,
     settlementCurrency,
+    payoutRail,
+    payoutCurrency,
   } = useDashboardData(user.id)
 
   useEffect(() => {
@@ -214,8 +216,8 @@ export function Dashboard({ session }: { session: Session }) {
         <SendModal
           wallets={wallets}
           recipients={recipients}
-          settlementRail={settlementRail}
-          settlementCurrency={settlementCurrency}
+          settlementRail={payoutRail}
+          settlementCurrency={payoutCurrency}
           onClose={() => setShowSend(false)}
           onCreated={() => reload(true, true)}
         />
