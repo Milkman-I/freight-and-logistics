@@ -32,12 +32,12 @@ export function History({
       id="history"
       title="Transfers & Activity"
       action={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <input
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            placeholder="Filter by ID, rail…"
-            className="h-11 w-44 rounded-full border border-line bg-fog px-4 text-xs text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper"
+            placeholder="Filter…"
+            className="h-10 min-w-0 flex-1 rounded-full border border-line bg-fog px-3.5 text-xs text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper sm:h-11 sm:w-44 sm:flex-none sm:px-4"
           />
           <Select
             value={typeFilter}
@@ -47,11 +47,11 @@ export function History({
               { value: 'in', label: 'Money in' },
               { value: 'out', label: 'Money out' },
             ]}
-            className="w-36"
+            className="w-28 shrink-0 sm:w-36"
           />
           <Link
             to="/activity"
-            className="inline-flex h-11 items-center rounded-full border border-line bg-fog px-4 text-xs font-bold text-ink transition-colors hover:bg-spring"
+            className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-line bg-fog px-3 text-xs font-bold text-ink transition-colors hover:bg-spring sm:h-11 sm:px-4"
           >
             View all →
           </Link>

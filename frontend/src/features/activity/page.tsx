@@ -282,12 +282,12 @@ export function ActivityPage({ session }: { session: Session }) {
           subtitle="Click any transfer row to inspect IDs, rails, FX rates, and fee details."
           className="mt-6"
         >
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_160px_170px_160px]">
+          <div className="mt-5 flex items-center gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:pb-0 lg:grid-cols-[1fr_160px_170px_160px]">
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search description, counterparty, rail, ID…"
-              className="h-11 rounded-full border border-line bg-fog px-4 text-sm text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper"
+              className="h-10 min-w-[160px] flex-1 rounded-full border border-line bg-fog px-3.5 text-xs text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper sm:h-11 sm:min-w-0 sm:px-4 sm:text-sm"
             />
             <Select
               value={direction}
@@ -297,6 +297,7 @@ export function ActivityPage({ session }: { session: Session }) {
                 { value: 'in', label: 'Money in' },
                 { value: 'out', label: 'Money out' },
               ]}
+              className="w-28 shrink-0 sm:w-auto"
             />
             <Select
               value={statusGroup}
@@ -307,6 +308,7 @@ export function ActivityPage({ session }: { session: Session }) {
                 { value: 'pending', label: 'Pending' },
                 { value: 'failed', label: 'Failed / Canceled' },
               ]}
+              className="w-32 shrink-0 sm:w-auto"
             />
             <Select
               value={currencyFilter}
@@ -315,6 +317,7 @@ export function ActivityPage({ session }: { session: Session }) {
                 { value: 'all', label: 'All currencies' },
                 ...currencies.map((c) => ({ value: c, label: c })),
               ]}
+              className="w-32 shrink-0 sm:w-auto"
             />
           </div>
 
