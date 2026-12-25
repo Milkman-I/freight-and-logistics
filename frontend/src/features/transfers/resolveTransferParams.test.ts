@@ -94,7 +94,7 @@ const baseBankChannels: AvailableBankChannel[] = [
 
 describe('resolveTransferParams', () => {
   it.each([
-    { schema: 'evm', expectedDstRail: 'base', expectedCurrency: 'USDC' },
+    { schema: 'evm', expectedDstRail: 'base', expectedCurrency: 'USDT' },
     { schema: 'solana', expectedDstRail: 'solana', expectedCurrency: 'USDC' },
     { schema: 'starknet', expectedDstRail: 'starknet', expectedCurrency: 'USDC' },
     { schema: 'tron', expectedDstRail: 'tron', expectedCurrency: 'USDT' },
@@ -147,7 +147,7 @@ describe('resolveTransferParams', () => {
     expect(res.srcCurrency).toBe('USDT')
   })
 
-  it('falls back to first crypto token or USDC when requested cryptoToken is unavailable', () => {
+  it('falls back to USDT or first crypto token when requested cryptoToken is unavailable', () => {
     const tronRecipient = makeRecipient({ id: 'rec-tron', schema: 'tron' })
     const res = resolveTransferParams({
       wallets: [makeWallet()],
@@ -177,7 +177,7 @@ describe('resolveTransferParams', () => {
       purposeCode: '',
     })
     expect(emptyRailsRes.cryptoTokenOptions).toEqual([])
-    expect(emptyRailsRes.effectiveCryptoToken).toBe('USDC')
+    expect(emptyRailsRes.effectiveCryptoToken).toBe('USDT')
   })
 
   it('matches fiat bank recipients by schema and currency, resolving purpose codes and bank fallback', () => {
@@ -205,7 +205,7 @@ describe('resolveTransferParams', () => {
     expect(sepaRes.purposeCodeOptions).toEqual(['invoice', 'payroll'])
     expect(sepaRes.effectivePurposeCode).toBe('payroll')
     expect(sepaRes.srcRail).toBe('base')
-    expect(sepaRes.srcCurrency).toBe('EURC')
+    expect(sepaRes.srcCurrency).toBe('USDT')
 
     const ukRecipient = makeRecipient({
       id: 'rec-uk',
@@ -229,7 +229,7 @@ describe('resolveTransferParams', () => {
     expect(ukRes.dstCurrency).toBe('GBP')
     expect(ukRes.purposeCodeOptions).toEqual([])
     expect(ukRes.effectivePurposeCode).toBe('')
-    expect(ukRes.srcCurrency).toBe('USDC')
+    expect(ukRes.srcCurrency).toBe('USDT')
   })
 
   it('builds payFromOptions with wallets plus bank sourceRails only, and resolves fiat vs starknet sources', () => {

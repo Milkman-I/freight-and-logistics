@@ -201,6 +201,7 @@ export type FxQuote = {
 
 export type RuntimeConfig = {
   default_settlement_rail: string
+  default_settlement_currency: string
   is_sandbox: boolean
   enable_sandbox_tools: boolean
 }

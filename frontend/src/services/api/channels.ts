@@ -16,25 +16,13 @@ export function extractChannelList(raw: unknown): Record<string, unknown>[] {
   )
 }
 
-export function pickDefaultStable(rawList: Record<string, unknown>[]): string {
-  const availableCryptoCurrencies = new Set<string>()
-  for (const ch of rawList) {
-    const cur = String(ch.currencyCode || '').toUpperCase()
-    const rail = String(ch.rail || '').toLowerCase()
-    if (cur && ['USDC', 'EURC', 'USDT', 'BRLA'].includes(cur) && rail) {
-      availableCryptoCurrencies.add(cur)
-    }
-  }
-  return ['USDC', 'USDT', 'EURC', 'BRLA'].find((c) => availableCryptoCurrencies.has(c)) ?? 'USDC'
-}
-
 const BANK_CURRENCY_PRIORITY = ['USD', 'EUR', 'GBP', 'AED', 'AUD', 'MXN', 'BRL', 'COP', 'NGN']
 
 function parseAvailableBankChannels(
   rawList: Record<string, unknown>[],
   accountType?: string | null,
+  defaultCurrency = 'USDT',
 ): AvailableBankChannel[] {
-  const defaultStable = pickDefaultStable(rawList)
   const byKey = new Map<string, AvailableBankChannel>()
 
   for (const ch of rawList) {
@@ -57,7 +45,7 @@ function parseAvailableBankChannels(
       ? (ch.endorsementsRequired as unknown[]).map((x) => String(x)).filter(Boolean)
       : []
 
-    const currencyOut = defaultStable
+    const currencyOut = defaultCurrency.toUpperCase()
 
     for (const bankSchema of bankSchemas) {
       const needEurNamed =
@@ -216,9 +204,10 @@ async function fetchChannelsRaw(onlyAvailable: boolean): Promise<Record<string, 
 export async function getAvailableBankChannels(
   accountType?: string | null,
   onlyAvailable = false,
+  defaultCurrency = 'USDT',
 ): Promise<AvailableBankChannel[]> {
   const rawList = await fetchChannelsRaw(onlyAvailable)
-  return parseAvailableBankChannels(rawList, accountType)
+  return parseAvailableBankChannels(rawList, accountType, defaultCurrency)
 }
 
 export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
@@ -240,6 +229,7 @@ export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
 export async function getChannelsBundle(
   onlyAvailable = true,
   accountType?: string | null,
+  defaultCurrency = 'USDT',
 ): Promise<{
   bankChannels: AvailableBankChannel[]
   quoteRails: {
@@ -249,7 +239,7 @@ export async function getChannelsBundle(
 }> {
   const rawList = await fetchChannelsRaw(onlyAvailable)
   return {
-    bankChannels: parseAvailableBankChannels(rawList, accountType),
+    bankChannels: parseAvailableBankChannels(rawList, accountType, defaultCurrency),
     quoteRails: flattenQuoteRailOptions(parseQuoteCurrencyOptions(rawList)),
   }
 }

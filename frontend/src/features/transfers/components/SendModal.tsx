@@ -35,12 +35,14 @@ export function SendModal({
   wallets,
   recipients,
   settlementRail,
+  settlementCurrency,
   onClose,
   onCreated,
 }: {
   wallets: WalletRow[]
   recipients: RecipientRow[]
   settlementRail: string
+  settlementCurrency: string
   onClose: () => void
   onCreated: () => Promise<void>
 }) {
@@ -81,7 +83,7 @@ export function SendModal({
     async function loadMeta() {
       const [schemas, bundle] = await Promise.all([
         getMetaSchemas().catch(() => []),
-        getChannelsBundle(true).catch(() => ({
+        getChannelsBundle(true, undefined, settlementCurrency).catch(() => ({
           bankChannels: [] as AvailableBankChannel[],
           quoteRails: { sources: [] as QuoteRailOption[], destinations: [] as QuoteRailOption[] },
         })),
@@ -96,7 +98,7 @@ export function SendModal({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [settlementCurrency])
 
   const {
     recipientId,
@@ -122,6 +124,7 @@ export function SendModal({
         quoteRails,
         bankChannels,
         settlementRail,
+        settlementCurrency,
         selectedRecipientId,
         sourceWalletId,
         cryptoToken,
@@ -134,6 +137,7 @@ export function SendModal({
       quoteRails,
       bankChannels,
       settlementRail,
+      settlementCurrency,
       selectedRecipientId,
       sourceWalletId,
       cryptoToken,

@@ -175,7 +175,8 @@ export function useDashboardData(userId: string) {
   const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
   const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
   const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
-  const settlementRail = accounts[0]?.rail_out || runtimeConfig?.default_settlement_rail || 'bnb'
+  const settlementRail = runtimeConfig?.default_settlement_rail || 'bnb'
+  const settlementCurrency = runtimeConfig?.default_settlement_currency || 'USDT'
 
   return {
     profile,
@@ -201,5 +202,6 @@ export function useDashboardData(userId: string) {
     tosStatus,
     isVerified,
     settlementRail,
+    settlementCurrency,
   }
 }

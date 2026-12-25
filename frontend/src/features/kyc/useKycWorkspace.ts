@@ -132,7 +132,11 @@ export function useKycWorkspace(userId: string) {
           ? await Promise.all([
               listWallets(sync),
               listVirtualAccounts(sync),
-              getAvailableBankChannels(st.account_type ?? p?.account_type).catch(() => null),
+              getAvailableBankChannels(
+                st.account_type ?? p?.account_type,
+                false,
+                cfg.default_settlement_currency,
+              ).catch(() => null),
             ])
           : [[], [], []]
 

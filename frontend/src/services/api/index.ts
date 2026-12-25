@@ -23,7 +23,6 @@ export {
   getChannelsBundle,
   getQuoteCurrencyOptions,
   getQuoteRailOptions,
-  pickDefaultStable,
 } from './channels'
 export {
   createOnboardingAccount,

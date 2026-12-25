@@ -19,6 +19,7 @@ export type ResolveTransferParamsInput = {
   quoteRails: QuoteRailOption[]
   bankChannels: AvailableBankChannel[]
   settlementRail: string
+  settlementCurrency?: string
   selectedRecipientId: string
   sourceWalletId: string
   cryptoToken: string
@@ -50,6 +51,7 @@ export function resolveTransferParams({
   quoteRails,
   bankChannels,
   settlementRail,
+  settlementCurrency = 'USDT',
   selectedRecipientId,
   sourceWalletId,
   cryptoToken,
@@ -96,10 +98,13 @@ export function resolveTransferParams({
     ),
   ).map((t) => ({ value: t, label: t }))
 
+  const preferredCurrency = settlementCurrency.toUpperCase()
   const effectiveCryptoToken =
     cryptoToken && cryptoTokenOptions.some((o) => o.value === cryptoToken)
       ? cryptoToken
-      : (cryptoTokenOptions[0]?.value ?? 'USDC')
+      : (cryptoTokenOptions.find((o) => o.value === preferredCurrency)?.value ??
+        cryptoTokenOptions[0]?.value ??
+        preferredCurrency)
 
   const walletOpts = wallets.map((w) => ({
     value: w.id,
@@ -136,7 +141,7 @@ export function resolveTransferParams({
     ? fiatSrcCurrency
     : isCryptoRecipient
       ? effectiveCryptoToken
-      : (matchedBank?.currency_out ?? 'USDT')
+      : preferredCurrency
 
   return {
     recipientId,

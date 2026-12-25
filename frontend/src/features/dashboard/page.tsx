@@ -61,6 +61,7 @@ export function Dashboard({ session }: { session: Session }) {
     tosStatus,
     isVerified,
     settlementRail,
+    settlementCurrency,
   } = useDashboardData(user.id)
 
   useEffect(() => {
@@ -213,6 +214,7 @@ export function Dashboard({ session }: { session: Session }) {
           wallets={wallets}
           recipients={recipients}
           settlementRail={settlementRail}
+          settlementCurrency={settlementCurrency}
           onClose={() => setShowSend(false)}
           onCreated={() => reload(true, true)}
         />
