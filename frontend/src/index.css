@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 /*
   F&L — Tailwind v4 theme mapping
   Design tokens from DESIGN-SYSTEM.md exposed as utilities:
