@@ -581,6 +581,16 @@ def test_get_funding_address_and_list_transfers_preloaded_sweep_map(env) -> None
     respx.post("https://api.sandbox.due.network/v1/transfers/tf_due_fund_1/funding_address").mock(
         return_value=httpx.Response(200, json={"address": "0xfund_direct", "chain": "base"})
     )
+    respx.get("https://api.sandbox.due.network/v1/transfers/tf_due_fund_1").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "tf_due_fund_1",
+                "source": {"amount": "100"},
+                "destination": {"amount": "77.04"},
+            },
+        )
+    )
     respx.get("https://api.sandbox.due.network/v1/transfers").mock(
         return_value=httpx.Response(
             200,
@@ -628,7 +638,12 @@ def test_get_funding_address_and_list_transfers_preloaded_sweep_map(env) -> None
     with TestClient(app) as client:
         ok_fund = client.post("/api/transfers/tx_owned_1/funding-address")
         assert ok_fund.status_code == 200
-        assert ok_fund.json() == {"address": "0xfund_direct", "chain": "base"}
+        assert ok_fund.json() == {
+            "address": "0xfund_direct",
+            "chain": "base",
+            "source_amount": "100",
+            "destination_amount": "77.04",
+        }
         assert profile_reads == 1
 
         unowned_fund = client.post("/api/transfers/tx_other_user/funding-address")

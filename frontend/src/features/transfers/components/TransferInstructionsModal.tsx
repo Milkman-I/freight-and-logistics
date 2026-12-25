@@ -29,6 +29,8 @@ export function TransferInstructionsModal({
   const [fundingAddress, setFundingAddress] = useState<{
     address?: string
     details?: { address?: string; schema?: string }
+    source_amount?: string | null
+    destination_amount?: string | null
   } | null>(null)
 
   useEffect(() => {
@@ -104,10 +106,18 @@ export function TransferInstructionsModal({
         ) : (
           <SendResultView
             result={result}
-            amount={String(transfer.amount)}
+            amount={fundingAddress?.source_amount ?? String(transfer.amount)}
             srcRail={transfer.rail ?? ''}
             srcCurrency={transfer.source_currency ?? transfer.currency}
             dstCurrency={transfer.destination_currency ?? transfer.currency}
+            quoteSrc={
+              fundingAddress?.source_amount ? { amount: fundingAddress.source_amount } : undefined
+            }
+            quoteDst={
+              fundingAddress?.destination_amount
+                ? { amount: fundingAddress.destination_amount }
+                : undefined
+            }
             selectedRecipient={
               transfer.counterparty
                 ? {

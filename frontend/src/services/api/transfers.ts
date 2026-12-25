@@ -78,11 +78,19 @@ export async function listTransferInformationRequests(
   return res.information_requests ?? []
 }
 
-export async function getTransferFundingAddress(
-  transferId: string,
-): Promise<{ address?: string; details?: { address?: string; schema?: string } }> {
-  return apiRequest<{ address?: string; details?: { address?: string; schema?: string } }>(
-    `/api/transfers/${encodeURIComponent(transferId)}/funding-address`,
-    { method: 'POST', body: {} },
-  )
+export async function getTransferFundingAddress(transferId: string): Promise<{
+  address?: string
+  details?: { address?: string; schema?: string }
+  source_amount?: string | null
+  destination_amount?: string | null
+}> {
+  return apiRequest<{
+    address?: string
+    details?: { address?: string; schema?: string }
+    source_amount?: string | null
+    destination_amount?: string | null
+  }>(`/api/transfers/${encodeURIComponent(transferId)}/funding-address`, {
+    method: 'POST',
+    body: {},
+  })
 }

@@ -552,9 +552,19 @@ async def get_funding_address(
     due_tf_id = row.get("due_transfer_id")
     if not due_tf_id:
         raise DueAPIError(409, "missing_due_transfer_id", "Transfer has no Due ID.")
-    return await due.post(
+    funding = await due.post(
         f"/v1/transfers/{due_tf_id}/funding_address", account_id=due_account_id, json_body={}
     )
+    transfer = await due.get(f"/v1/transfers/{due_tf_id}", account_id=due_account_id)
+    if isinstance(funding, dict) and isinstance(transfer, dict):
+        src = transfer.get("source") if isinstance(transfer.get("source"), dict) else {}
+        dst = transfer.get("destination") if isinstance(transfer.get("destination"), dict) else {}
+        return {
+            **funding,
+            "source_amount": src.get("amount"),
+            "destination_amount": dst.get("amount"),
+        }
+    return funding
 
 
 async def get_transfer_information_requests(
