@@ -121,7 +121,7 @@ export function useKycWorkspace(userId: string) {
         }
         const [st, cfg] = await Promise.all([
           getOnboardingStatus(sync),
-          getRuntimeConfig().catch(() => null),
+          getRuntimeConfig(),
         ])
         const comp = st.due_account_id
           ? await getComplianceTasks(sync)
@@ -135,7 +135,7 @@ export function useKycWorkspace(userId: string) {
               getAvailableBankChannels(
                 st.account_type ?? p?.account_type,
                 false,
-                cfg?.default_settlement_currency,
+                cfg.default_settlement_currency,
               ).catch(() => null),
             ])
           : [[], [], []]

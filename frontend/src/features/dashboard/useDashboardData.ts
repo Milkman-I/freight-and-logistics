@@ -67,11 +67,11 @@ export function useDashboardData(userId: string) {
         }
         const [onb, cfg, moneyData] = await Promise.all([
           getOnboardingStatus(sync).catch(() => null),
-          getRuntimeConfig().catch(() => null),
+          getRuntimeConfig(),
           fetchDashboardMoney(sync),
         ])
         setOnboarding(onb)
-        if (cfg) setRuntimeConfig(cfg)
+        setRuntimeConfig(cfg)
         setWallets(moneyData.wallets)
         setAccounts(moneyData.accounts)
         setTxns(moneyData.transfers)
