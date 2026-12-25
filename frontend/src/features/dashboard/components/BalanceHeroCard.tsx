@@ -6,10 +6,9 @@ import { useState } from 'react'
 import { PillButton } from '../../../components/ui'
 import { money } from '../../../utils/format'
 
-const DEFAULT_CURRENCY_ORDER = ['USDC', 'EURC', 'USD']
-
 export function BalanceHeroCard({
   settlementRail,
+  settlementCurrency,
   totalBalance,
   balanceEntries,
   isVerified,
@@ -17,6 +16,7 @@ export function BalanceHeroCard({
   onOpenKyc,
 }: {
   settlementRail: string
+  settlementCurrency: string
   totalBalance: string
   balanceEntries: [string, number][]
   isVerified: boolean
@@ -26,8 +26,7 @@ export function BalanceHeroCard({
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null)
 
   const defaultEntry =
-    DEFAULT_CURRENCY_ORDER.map((code) => balanceEntries.find(([c]) => c === code)).find(Boolean) ??
-    balanceEntries[0]
+    balanceEntries.find(([c]) => c === settlementCurrency.toUpperCase()) ?? balanceEntries[0]
   const activeEntry =
     (selectedCurrency ? balanceEntries.find(([c]) => c === selectedCurrency) : undefined) ??
     defaultEntry

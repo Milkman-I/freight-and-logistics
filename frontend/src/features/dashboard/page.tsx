@@ -158,6 +158,7 @@ export function Dashboard({ session }: { session: Session }) {
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.25fr_1fr]">
               <BalanceHeroCard
                 settlementRail={settlementRail}
+                settlementCurrency={settlementCurrency}
                 totalBalance={totalBalance}
                 balanceEntries={balanceEntries}
                 isVerified={isVerified}
