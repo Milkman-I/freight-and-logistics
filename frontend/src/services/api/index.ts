@@ -44,6 +44,7 @@ export {
   createTransfer,
   deleteRecipient,
   estimateTransfer,
+  getTransferFundingAddress,
   listRecipients,
   listTransferInformationRequests,
   listTransfers,

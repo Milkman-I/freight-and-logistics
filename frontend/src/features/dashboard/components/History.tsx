@@ -2,9 +2,11 @@
    Transactions history — real rows with search, type filter & status pills.
    ============================================================ */
 
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EmptyState, SectionCard, Select } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
+import { TransferInstructionsModal } from '../../transfers/components/TransferInstructionsModal'
 import { TransferRowItem } from '../../transfers/components/TransferRowItem'
 
 export type TypeFilter = 'all' | 'in' | 'out'
@@ -24,6 +26,7 @@ export function History({
   typeFilter: TypeFilter
   onTypeFilter: (v: TypeFilter) => void
 }) {
+  const [instructionsTransfer, setInstructionsTransfer] = useState<TransferRow | null>(null)
   return (
     <SectionCard
       id="history"
@@ -73,15 +76,26 @@ export function History({
                 <th className="pb-3 pr-4">Rail</th>
                 <th className="pb-3 pr-4">Status</th>
                 <th className="pb-3 text-right">Amount</th>
+                <th className="w-10 pb-3" />
               </tr>
             </thead>
             <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
               {visible.map((t) => (
-                <TransferRowItem key={t.id} transfer={t} />
+                <TransferRowItem
+                  key={t.id}
+                  transfer={t}
+                  onViewInstructions={setInstructionsTransfer}
+                />
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {instructionsTransfer && (
+        <TransferInstructionsModal
+          transfer={instructionsTransfer}
+          onClose={() => setInstructionsTransfer(null)}
+        />
       )}
     </SectionCard>
   )

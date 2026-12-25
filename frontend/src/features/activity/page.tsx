@@ -33,6 +33,7 @@ import type { TransferInformationRequest, TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
 import { isSettled, money, sumSettledUsd } from '../../utils/format'
 import { statusTone } from '../../utils/status'
+import { TransferInstructionsModal } from '../transfers/components/TransferInstructionsModal'
 import { TransferRowItem } from '../transfers/components/TransferRowItem'
 
 type StatusGroup = 'all' | 'settled' | 'pending' | 'failed'
@@ -62,6 +63,7 @@ export function ActivityPage({ session }: { session: Session }) {
   const [statusGroup, setStatusGroup] = useState<StatusGroup>('all')
   const [currencyFilter, setCurrencyFilter] = useState('all')
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [instructionsTransfer, setInstructionsTransfer] = useState<TransferRow | null>(null)
   const [rfisByTransferId, setRfisByTransferId] = useState<
     Record<string, TransferInformationRequest[]>
   >({})
@@ -334,6 +336,7 @@ export function ActivityPage({ session }: { session: Session }) {
                     <th className="pb-3 pr-4">Status</th>
                     <th className="pb-3 pr-4">Date</th>
                     <th className="pb-3 text-right">Amount</th>
+                    <th className="w-10 pb-3" />
                   </tr>
                 </thead>
                 <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -347,11 +350,12 @@ export function ActivityPage({ session }: { session: Session }) {
                           transfer={t}
                           showDateColumn
                           onClick={() => void handleToggleTransfer(t)}
+                          onViewInstructions={setInstructionsTransfer}
                         />
 
                         {isOpen && (
                           <tr className="border-b border-line bg-fog/45">
-                            <td colSpan={5} className="px-4 py-4">
+                            <td colSpan={6} className="px-4 py-4">
                               <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                                 <div className="rounded-2xl border border-line bg-paper p-3">
                                   <div className="flex items-center justify-between gap-2">
@@ -464,6 +468,12 @@ export function ActivityPage({ session }: { session: Session }) {
           )}
         </SectionCard>
       </div>
+      {instructionsTransfer && (
+        <TransferInstructionsModal
+          transfer={instructionsTransfer}
+          onClose={() => setInstructionsTransfer(null)}
+        />
+      )}
     </main>
   )
 }

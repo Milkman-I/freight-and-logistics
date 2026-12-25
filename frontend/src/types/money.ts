@@ -146,6 +146,7 @@ export type TransferRow = {
   description: string
   counterparty: string
   category: string
+  expires_at?: string | null
   created_at: string
 }
 
