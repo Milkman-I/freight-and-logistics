@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import type { Tone } from '../../utils/status'
 
 const TONE_CLS: Record<Tone, string> = {
-  ok: 'bg-[#D6F5C0] text-[#2E5B12]',
-  warn: 'bg-[#FFE9B8] text-[#8A5A00]',
-  bad: 'bg-[#FDD9D7] text-[#9B1C12]',
+  ok: 'bg-[#D6F5C0] text-[#2E5B12] dark:border dark:border-[#9FE870]/30 dark:bg-[#9FE870]/15 dark:text-[#9FE870]',
+  warn: 'bg-[#FFE9B8] text-[#8A5A00] dark:border dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200',
+  bad: 'bg-[#FDD9D7] text-[#9B1C12] dark:border dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-200',
   neutral: 'border border-line bg-fog text-muted',
   lime: 'bg-lime text-on-lime',
 }
