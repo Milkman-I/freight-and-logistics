@@ -135,7 +135,7 @@ export function useKycWorkspace(userId: string) {
               getAvailableBankChannels(
                 st.account_type ?? p?.account_type,
                 false,
-                cfg.default_settlement_currency,
+                cfg?.default_settlement_currency,
               ).catch(() => null),
             ])
           : [[], [], []]
