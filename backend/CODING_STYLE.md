@@ -16,7 +16,7 @@ backend/
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
     ├── core/        # Auth guards, StrEnum domain types, DueAPIError, Due error mapping, rate limiting, crypto
-    ├── clients/     # Stateful async clients (DueClient, VaultClient)
+    ├── clients/     # External I/O clients (DueClient, VaultClient, SMTP email)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
     │                #  compliance.py, virtual_accounts.py, recipients.py, transfers.py)

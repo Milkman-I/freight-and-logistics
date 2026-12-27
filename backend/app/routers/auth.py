@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
+from app.clients.email import PasswordResetEmailSender, get_password_reset_email_sender
 from app.core.auth import get_current_user
 from app.core.rate_limit import rate_limit_auth
 from app.schemas.auth import (
@@ -18,7 +19,6 @@ from app.schemas.auth import (
     UserProfileResponse,
 )
 from app.services import auth as svc
-from app.services.auth import PasswordResetEmailSender, get_password_reset_email_sender
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
