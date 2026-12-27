@@ -1,12 +1,14 @@
 import json
+from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 import httpx
 import respx
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import make_quote_jwt
+from tests.conftest import TestEnv, make_quote_jwt
 
 BANK_RAILS: list[dict[str, Any]] = [
     {
@@ -83,102 +85,109 @@ BANK_RAILS: list[dict[str, Any]] = [
     },
 ]
 
+_DEFAULT_ADDRESS: dict[str, str] = {
+    "street_line_1": "100 Harbor Way",
+    "city": "Austin",
+    "state": "TX",
+    "postal_code": "78701",
+    "country": "US",
+}
+
+
+@dataclass(frozen=True)
+class AccountActor:
+    """Identity and onboarding metadata for one E2E test account."""
+
+    user_id: UUID
+    email: str
+    due_account_id: str
+    account_type: str
+    display_name: str
+    country: str
+    category: str
+    owner_label: str
+    ext_address: str
+
+
+@dataclass
+class MockDueState:
+    """Mutable state shared across respx handlers in the E2E scenario."""
+
+    user_a_id: UUID
+    seq: dict[str, int] = field(
+        default_factory=lambda: {
+            "vault": 0,
+            "wallet": 0,
+            "va": 0,
+            "recipient": 0,
+            "transfer": 0,
+        }
+    )
+    approved_endorsements: dict[str, set[str]] = field(default_factory=dict)
+    vas_by_account: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    transfers_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+
 
 def _va_details(schema_in: str, owner_label: str) -> dict[str, Any]:
-    if schema_in == "bank_us":
-        return {
+    digit = "1" if owner_label == "Alpha" else "2"
+    details_by_schema: dict[str, dict[str, Any]] = {
+        "bank_us": {
             "routingNumber": "021000021",
-            "accountNumber": f"1000{owner_label[-1]}99",
+            "accountNumber": f"1000{digit}990",
             "bankName": "Lead Bank",
             "accountName": owner_label,
-        }
-    if schema_in == "bank_sepa":
-        return {
-            "IBAN": f"DE8937040044053201{owner_label[-1]}0",
+            "beneficiaryAddress": dict(_DEFAULT_ADDRESS),
+        },
+        "bank_sepa": {
+            "IBAN": f"DE893704004405320130{digit}0",
             "swiftCode": "COBADEFFXXX",
             "bankName": "Commerzbank",
             "accountName": owner_label,
-        }
-    if schema_in == "bank_uk":
-        return {
+        },
+        "bank_uk": {
             "sortCode": "040075",
-            "accountNumber": f"123456{owner_label[-1]}0",
+            "accountNumber": f"123456{digit}0",
             "bankName": "ClearBank",
             "accountName": owner_label,
-        }
-    if schema_in == "bank_mexico":
-        return {
-            "clabe": f"64618015700000000{owner_label[-1]}",
+        },
+        "bank_mexico": {
+            "clabe": f"64618015700000000{digit}",
             "bankName": "STP",
             "beneficiaryName": owner_label,
-        }
-    if schema_in == "bank_br_pix":
-        return {
+        },
+        "bank_br_pix": {
             "pixKey": f"{owner_label.lower()}@pix.br",
             "bankName": "Banco do Brasil",
             "beneficiaryName": owner_label,
-        }
-    if schema_in == "bank_mena":
-        return {
-            "IBAN": f"AE0703312345678901234{owner_label[-1]}0",
+        },
+        "bank_mena": {
+            "IBAN": f"AE0703312345678901234{digit}0",
             "swiftCode": "EBILAEAD",
             "bankName": "Emirates NBD",
             "accountName": owner_label,
-        }
-    if schema_in == "bank_au":
-        return {
+            "beneficiaryAddress": dict(_DEFAULT_ADDRESS),
+        },
+        "bank_au": {
             "bsbCode": "062000",
-            "accountNumber": f"123456{owner_label[-1]}0",
+            "accountNumber": f"123456{digit}0",
             "bankName": "Commonwealth Bank",
             "accountName": owner_label,
-        }
-    if schema_in == "bank_africa":
-        return {
+            "beneficiaryAddress": dict(_DEFAULT_ADDRESS),
+        },
+        "bank_africa": {
             "financialInstitutionId": "inst_ng_1",
-            "accountNumber": f"01234567{owner_label[-1]}0",
+            "accountNumber": f"01234567{digit}0",
             "accountName": owner_label,
             "bankName": "Access Bank",
-        }
-    return {
-        "accountNumber": f"ACC-{schema_in}-{owner_label}",
-        "bankName": f"{schema_in.upper()} Partner Bank",
-        "accountName": owner_label,
+        },
     }
+    return details_by_schema[schema_in]
 
 
-@respx.mock
-def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) -> None:
-    """End-to-end: 2 accounts -> KYC/ToS/Endorsements -> all 8 bank VAs -> 16 two-way transfers."""
-    # Seed two Supabase users (Account A: Business, Account B: Individual)
-    env.seed_profile(
-        user_id="user-a",
-        email="alpha@freight.io",
-        due_account_id=None,
-        kyc_status="not_started",
-        tos_status="pending",
-    )
-    env.seed_profile(
-        user_id="user-b",
-        email="beta@logistics.io",
-        due_account_id=None,
-        kyc_status="not_started",
-        tos_status="pending",
-    )
-
-    state: dict[str, int] = {
-        "acct_seq": 0,
-        "vault_seq": 0,
-        "wlt_seq": 0,
-        "va_seq": 0,
-        "rcp_seq": 0,
-        "tf_seq": 0,
-    }
-    transfers_by_id: dict[str, dict[str, Any]] = {}
-
+def _setup_onboarding_and_compliance_mocks(mock_state: MockDueState) -> None:
     def handle_create_account(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
-        state["acct_seq"] += 1
-        due_id = "acct_biz_a" if body["externalId"] == "user-a" else "acct_ind_b"
+        due_id = "acct_biz_a" if body["externalId"] == str(mock_state.user_a_id) else "acct_ind_b"
         return httpx.Response(
             200,
             json={
@@ -195,20 +204,15 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     respx.post("https://api.sandbox.due.network/v1/kyc/session").mock(
         return_value=httpx.Response(200, json={"link": "https://app.sandbox.due.network/kyc/sess"})
     )
-    respx.post("https://api.sandbox.due.network/dev/sumsub/applicants/acct_biz_a/approve").mock(
-        return_value=httpx.Response(200, json={"approved": True})
-    )
-    respx.post("https://api.sandbox.due.network/dev/sumsub/applicants/acct_ind_b/approve").mock(
-        return_value=httpx.Response(200, json={"approved": True})
-    )
-
-    # Endorsements
-    def handle_endorsement(request: httpx.Request) -> httpx.Response:
-        code = request.url.path.rsplit("/", 1)[-1]
-        return httpx.Response(200, json={"code": code, "status": "requested"})
+    for acct in ("acct_biz_a", "acct_ind_b"):
+        respx.post(f"https://api.sandbox.due.network/dev/sumsub/applicants/{acct}/approve").mock(
+            return_value=httpx.Response(200, json={"approved": True})
+        )
 
     respx.post(url__regex=r"https://api\.sandbox\.due\.network/v1/kyc/endorsements/.*").mock(
-        side_effect=handle_endorsement
+        side_effect=lambda req: httpx.Response(
+            200, json={"code": req.url.path.rsplit("/", 1)[-1], "status": "requested"}
+        )
     )
     respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/accounts/[^/]+$").mock(
         side_effect=lambda req: httpx.Response(
@@ -227,7 +231,6 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     respx.get("https://api.sandbox.due.network/v1/kyc/submissions").mock(
         return_value=httpx.Response(200, json={"items": []})
     )
-    approved_endorsements: dict[str, set[str]] = {}
     respx.get("https://api.sandbox.due.network/v1/kyc/endorsements").mock(
         side_effect=lambda req: httpx.Response(
             200,
@@ -235,50 +238,32 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
                 "items": [
                     {"code": c, "status": "approved"}
                     for c in sorted(
-                        approved_endorsements.get(req.headers.get("Due-Account-Id", ""), set())
+                        mock_state.approved_endorsements.get(
+                            req.headers.get("Due-Account-Id", ""), set()
+                        )
                     )
                 ]
             },
         )
     )
 
-    # Vaults & Wallets
+
+def _setup_wallet_va_and_recipient_mocks(mock_state: MockDueState) -> None:
     def handle_create_vault(_request: httpx.Request) -> httpx.Response:
-        state["vault_seq"] += 1
-        n = state["vault_seq"]
+        mock_state.seq["vault"] += 1
+        n = mock_state.seq["vault"]
         return httpx.Response(200, json={"id": f"key_v{n}", "address": f"0x{'a' * 39}{n}"})
 
     def handle_link_wallet(_request: httpx.Request) -> httpx.Response:
-        state["wlt_seq"] += 1
-        return httpx.Response(200, json={"id": f"wlt_{state['wlt_seq']}"})
-
-    respx.post("https://api.sandbox.due.network/v1/vaults").mock(side_effect=handle_create_vault)
-    respx.post("https://api.sandbox.due.network/v1/wallets").mock(side_effect=handle_link_wallet)
-
-    # Channels discovery (all 8 bank rails)
-    channels_payload = [
-        {
-            "type": "static_deposit",
-            "currencyCode": rail["currency_in"],
-            "rail": rail["rail"],
-            "railSettings": {"schemas": [rail["schema_in"]]},
-            "endorsementsRequired": [rail["endorsement"]] if rail["endorsement"] else [],
-        }
-        for rail in BANK_RAILS
-    ]
-    respx.get("https://api.sandbox.due.network/v1/channels").mock(
-        return_value=httpx.Response(200, json=channels_payload)
-    )
-
-    # Virtual accounts
-    vas_by_account: dict[str, list[dict[str, Any]]] = {}
+        mock_state.seq["wallet"] += 1
+        return httpx.Response(200, json={"id": f"wlt_{mock_state.seq['wallet']}"})
 
     def handle_create_va(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
         acct = request.headers["Due-Account-Id"]
         owner_label = "Alpha" if acct == "acct_biz_a" else "Beta"
-        state["va_seq"] += 1
-        va_id = f"va_{state['va_seq']}"
+        mock_state.seq["va"] += 1
+        va_id = f"va_{mock_state.seq['va']}"
         va_key = (
             f"{body['destination']}/{body['schemaIn']}/{body['currencyIn']}/"
             f"{body['railOut']}/{body['currencyOut']}/{body['reference']}"
@@ -296,16 +281,48 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             "reference": body["reference"],
             "details": details,
         }
-        vas_by_account.setdefault(acct, []).append(va_obj)
+        mock_state.vas_by_account.setdefault(acct, []).append(va_obj)
         return httpx.Response(200, json=va_obj)
 
+    def handle_create_recipient(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        mock_state.seq["recipient"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": f"rcp_due_{mock_state.seq['recipient']}",
+                "label": body["name"],
+                "isExternal": body["isExternal"],
+                "isActive": True,
+                "details": body["details"],
+            },
+        )
+
+    respx.post("https://api.sandbox.due.network/v1/vaults").mock(side_effect=handle_create_vault)
+    respx.post("https://api.sandbox.due.network/v1/wallets").mock(side_effect=handle_link_wallet)
+
+    channels_payload = [
+        {
+            "type": "static_deposit",
+            "currencyCode": rail["currency_in"],
+            "rail": rail["rail"],
+            "railSettings": {"schemas": [rail["schema_in"]]},
+            "endorsementsRequired": [rail["endorsement"]] if rail["endorsement"] else [],
+        }
+        for rail in BANK_RAILS
+    ]
+    respx.get("https://api.sandbox.due.network/v1/channels").mock(
+        return_value=httpx.Response(200, json=channels_payload)
+    )
     respx.post("https://api.sandbox.due.network/v1/virtual_accounts").mock(
         side_effect=handle_create_va
     )
     respx.get("https://api.sandbox.due.network/v1/virtual_accounts/list").mock(
         side_effect=lambda req: httpx.Response(
             200,
-            json={"items": vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])},
+            json={
+                "items": mock_state.vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])
+            },
         )
     )
     respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/virtual_accounts/.+").mock(
@@ -314,7 +331,9 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             json=next(
                 (
                     va
-                    for va in vas_by_account.get(req.headers.get("Due-Account-Id", ""), [])
+                    for va in mock_state.vas_by_account.get(
+                        req.headers.get("Due-Account-Id", ""), []
+                    )
                     if req.url.path.endswith(va["key"])
                 ),
                 {},
@@ -324,39 +343,16 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     respx.post("https://api.sandbox.due.network/dev/payin").mock(
         return_value=httpx.Response(200, json={"status": "sent"})
     )
-
-    # Recipients
-    def handle_create_recipient(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content.decode("utf-8"))
-        state["rcp_seq"] += 1
-        return httpx.Response(
-            200,
-            json={
-                "id": f"rcp_due_{state['rcp_seq']}",
-                "label": body["name"],
-                "isExternal": body["isExternal"],
-                "isActive": True,
-                "details": body["details"],
-            },
-        )
-
     respx.post("https://api.sandbox.due.network/v1/recipients").mock(
         side_effect=handle_create_recipient
     )
 
-    # FX quote (keep all transfers comfortably within daily limits)
-    respx.post("https://api.due.network/fx/quote").mock(
-        return_value=httpx.Response(200, json={"amountOut": "50.00"})
-    )
-    respx.post("https://api.sandbox.due.network/v1/transfers/quote").mock(
-        return_value=httpx.Response(200, json={"token": make_quote_jwt("50.00")})
-    )
 
-    # Transfers, Intents, Vault Signing, and Funding Address
+def _setup_transfer_mocks(mock_state: MockDueState) -> None:
     def handle_create_transfer(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
-        state["tf_seq"] += 1
-        tf_id = f"tf_e2e_{state['tf_seq']}"
+        mock_state.seq["transfer"] += 1
+        tf_id = f"tf_e2e_{mock_state.seq['transfer']}"
         tf_obj = {
             "id": tf_id,
             "ownerId": request.headers["Due-Account-Id"],
@@ -371,9 +367,15 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             },
             "transferInstructions": {"reference": f"REF-{tf_id}"},
         }
-        transfers_by_id[tf_id] = tf_obj
+        mock_state.transfers_by_id[tf_id] = tf_obj
         return httpx.Response(200, json=tf_obj)
 
+    respx.post("https://api.due.network/fx/quote").mock(
+        return_value=httpx.Response(200, json={"amountOut": "50.00"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfers/quote").mock(
+        return_value=httpx.Response(200, json={"token": make_quote_jwt("50.00")})
+    )
     respx.post("https://api.sandbox.due.network/v1/transfers").mock(
         side_effect=handle_create_transfer
     )
@@ -383,7 +385,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
             json={
                 "items": [
                     t
-                    for t in transfers_by_id.values()
+                    for t in mock_state.transfers_by_id.values()
                     if t.get("ownerId") == req.headers.get("Due-Account-Id", "")
                 ]
             },
@@ -391,8 +393,7 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
     )
     respx.get(url__regex=r"https://api\.sandbox\.due\.network/v1/transfers/[^/]+$").mock(
         side_effect=lambda req: httpx.Response(
-            200,
-            json=transfers_by_id.get(req.url.path.rsplit("/", 1)[-1], {}),
+            200, json=mock_state.transfers_by_id.get(req.url.path.rsplit("/", 1)[-1], {})
         )
     )
     respx.post(
@@ -408,216 +409,294 @@ def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(env) 
         url__regex=r"https://api\.sandbox\.due\.network/v1/transfers/[^/]+/funding_address"
     ).mock(return_value=httpx.Response(200, json={"address": "0xfunding_e2e"}))
 
-    with TestClient(app) as client:
-        # 1. Onboard Account A (Business) and Account B (Individual)
-        env.set_user("user-a", "alpha@freight.io")
-        onb_a = client.post(
+
+def _onboard_and_approve_accounts(
+    client: TestClient, env: TestEnv, actors: tuple[AccountActor, AccountActor]
+) -> None:
+    for actor in actors:
+        env.set_user(actor.user_id, actor.email)
+        onb = client.post(
             "/api/onboarding/account",
             json={
-                "type": "business",
-                "name": "Alpha Freight Corp",
-                "country": "US",
-                "category": "freight_forwarding",
+                "type": actor.account_type,
+                "name": actor.display_name,
+                "country": actor.country,
+                "category": actor.category,
             },
         )
-        assert onb_a.status_code == 200 and onb_a.json()["due_account_id"] == "acct_biz_a"
+        assert onb.status_code == 200
+        assert onb.json()["due_account_id"] == actor.due_account_id
         assert client.post("/api/dev/kyc/approve").status_code == 200
 
-        env.set_user("user-b", "beta@logistics.io")
-        onb_b = client.post(
-            "/api/onboarding/account",
-            json={
-                "type": "individual",
-                "name": "Beta Logistics",
-                "country": "GB",
-                "category": "employed",
-            },
+        status_res = client.get("/api/onboarding/status?sync=true")
+        assert status_res.status_code == 200
+        assert status_res.json()["kyc_status"] == "approved"
+        assert status_res.json()["tos_status"] == "accepted"
+
+
+def _sync_endorsements_for_accounts(
+    client: TestClient,
+    env: TestEnv,
+    actors: tuple[AccountActor, AccountActor],
+    mock_state: MockDueState,
+) -> None:
+    endorsement_codes = sorted({r["endorsement"] for r in BANK_RAILS if r["endorsement"]})
+    for actor in actors:
+        env.set_user(actor.user_id, actor.email)
+        for code in endorsement_codes:
+            assert client.post(f"/api/compliance/endorsements/{code}").status_code == 200
+            mock_state.approved_endorsements.setdefault(actor.due_account_id, set()).add(code)
+        tasks_res = client.get("/api/compliance/tasks?sync=true")
+        assert tasks_res.status_code == 200
+        assert all(e["status"] == "approved" for e in tasks_res.json()["endorsements"])
+
+
+def _provision_wallets_for_accounts(
+    client: TestClient, env: TestEnv, actors: tuple[AccountActor, AccountActor]
+) -> dict[UUID, dict[str, str]]:
+    wallets: dict[UUID, dict[str, str]] = {}
+    for actor in actors:
+        env.set_user(actor.user_id, actor.email)
+        vault_res = client.post("/api/wallets/vault")
+        ext_res = client.post(
+            "/api/wallets/external",
+            json={"address": actor.ext_address, "network_family": "evm"},
         )
-        assert onb_b.status_code == 200 and onb_b.json()["due_account_id"] == "acct_ind_b"
-        assert client.post("/api/dev/kyc/approve").status_code == 200
+        assert vault_res.status_code == 200
+        assert ext_res.status_code == 200
+        wallets[actor.user_id] = {"vault": vault_res.json()["id"], "external": ext_res.json()["id"]}
+    return wallets
 
-        # 2. Sync KYC + ToS status for both accounts via polling (?sync=true)
-        for uid, email in (("user-a", "alpha@freight.io"), ("user-b", "beta@logistics.io")):
-            env.set_user(uid, email)
-            status_res = client.get("/api/onboarding/status?sync=true")
-            assert status_res.status_code == 200
-            assert status_res.json()["kyc_status"] == "approved"
-            assert status_res.json()["tos_status"] == "accepted"
 
-        # 3. Request & sync all required endorsements for both accounts
-        endorsement_codes = sorted({r["endorsement"] for r in BANK_RAILS if r["endorsement"]})
-        for uid, email, due_acct in (
-            ("user-a", "alpha@freight.io", "acct_biz_a"),
-            ("user-b", "beta@logistics.io", "acct_ind_b"),
-        ):
-            env.set_user(uid, email)
-            for code in endorsement_codes:
-                assert client.post(f"/api/compliance/endorsements/{code}").status_code == 200
-                approved_endorsements.setdefault(due_acct, set()).add(code)
-            tasks_res = client.get("/api/compliance/tasks?sync=true")
-            assert tasks_res.status_code == 200
-            assert all(e["status"] == "approved" for e in tasks_res.json()["endorsements"])
+def _provision_virtual_accounts_and_payins(
+    client: TestClient,
+    env: TestEnv,
+    actors: tuple[AccountActor, AccountActor],
+    wallets: dict[UUID, dict[str, str]],
+    mock_state: MockDueState,
+) -> dict[UUID, dict[str, dict[str, Any]]]:
+    vas_by_user: dict[UUID, dict[str, dict[str, Any]]] = {a.user_id: {} for a in actors}
+    for actor in actors:
+        env.set_user(actor.user_id, actor.email)
+        channels = client.get("/api/meta/channels").json()
+        assert len(channels) == len(BANK_RAILS)
 
-        # 4. Provision MPC Vault + External wallet for both accounts
-        wallets: dict[str, dict[str, str]] = {}
-        for uid, email, ext_addr in (
-            ("user-a", "alpha@freight.io", "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa9"),
-            ("user-b", "beta@logistics.io", "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb9"),
-        ):
-            env.set_user(uid, email)
-            vault_res = client.post("/api/wallets/vault")
-            ext_res = client.post(
-                "/api/wallets/external",
-                json={"address": ext_addr, "network_family": "evm"},
-            )
-            assert vault_res.status_code == 200 and ext_res.status_code == 200
-            wallets[uid] = {"vault": vault_res.json()["id"], "external": ext_res.json()["id"]}
-
-        # 5. Discover channels & provision ALL 8 bank accounts for BOTH Account A and Account B
-        vas_by_user: dict[str, dict[str, dict[str, Any]]] = {"user-a": {}, "user-b": {}}
-        for uid, email, due_acct, owner_label in (
-            ("user-a", "alpha@freight.io", "acct_biz_a", "Alpha"),
-            ("user-b", "beta@logistics.io", "acct_ind_b", "Beta"),
-        ):
-            env.set_user(uid, email)
-            channels = client.get("/api/meta/channels").json()
-            assert len(channels) == len(BANK_RAILS)
-
-            for rail_cfg in BANK_RAILS:
-                va_res = client.post(
-                    "/api/virtual-accounts",
-                    json={
-                        "wallet_id": wallets[uid]["vault"],
-                        "schema_in": rail_cfg["schema_in"],
-                        "currency_in": rail_cfg["currency_in"],
-                        "currency_out": rail_cfg["currency_out"],
-                        "reference": f"{uid}-{rail_cfg['schema_in']}",
-                    },
-                )
-                assert va_res.status_code == 200
-                va_row = va_res.json()
-                if rail_cfg["async_va"]:
-                    assert va_row["status"] == "pending"
-                    va_details = _va_details(rail_cfg["schema_in"], owner_label)
-                    for va_item in vas_by_account.get(due_acct, []):
-                        if va_item["id"] == va_row["due_va_id"]:
-                            va_item["details"] = va_details
-                    va_row = client.get(f"/api/virtual-accounts/{va_row['id']}?refresh=true").json()
-                assert va_row["status"] == "active"
-                vas_by_user[uid][rail_cfg["schema_in"]] = va_row
-
-            assert len(client.get("/api/virtual-accounts").json()["accounts"]) == len(BANK_RAILS)
-
-            # Simulate incoming pay-ins on USD & EUR VAs
-            for schema_in in ("bank_us", "bank_sepa"):
-                assert (
-                    client.post(
-                        "/api/dev/payin",
-                        json={
-                            "virtual_account_id": vas_by_user[uid][schema_in]["id"],
-                            "amount": "500.00",
-                            "reference": f"SEED-{uid}-{schema_in}",
-                        },
-                    ).status_code
-                    == 200
-                )
-
-        # 6. Register Account B's bank accounts as recipients on A, and A's on B
-        rcps_for_a: dict[str, str] = {}
-        rcps_for_b: dict[str, str] = {}
         for rail_cfg in BANK_RAILS:
-            schema = rail_cfg["schema_in"]
-            env.set_user("user-a", "alpha@freight.io")
-            r_b = client.post(
-                "/api/recipients",
+            va_res = client.post(
+                "/api/virtual-accounts",
                 json={
-                    "name": f"Beta {rail_cfg['currency_in']}",
-                    "details": {"schema": schema, **vas_by_user["user-b"][schema]["details"]},
+                    "wallet_id": wallets[actor.user_id]["vault"],
+                    "schema_in": rail_cfg["schema_in"],
+                    "currency_in": rail_cfg["currency_in"],
+                    "currency_out": rail_cfg["currency_out"],
+                    "reference": f"{actor.owner_label.lower()}-{rail_cfg['schema_in']}",
                 },
             )
-            assert r_b.status_code == 200
-            rcps_for_a[schema] = r_b.json()["id"]
+            assert va_res.status_code == 200
+            va_row = va_res.json()
+            if rail_cfg["async_va"]:
+                assert va_row["status"] == "pending"
+                va_details = _va_details(rail_cfg["schema_in"], actor.owner_label)
+                for va_item in mock_state.vas_by_account.get(actor.due_account_id, []):
+                    if va_item["id"] == va_row["due_va_id"]:
+                        va_item["details"] = va_details
+                va_row = client.get(f"/api/virtual-accounts/{va_row['id']}?refresh=true").json()
+            assert va_row["status"] == "active"
+            vas_by_user[actor.user_id][rail_cfg["schema_in"]] = va_row
 
-            env.set_user("user-b", "beta@logistics.io")
-            r_a = client.post(
-                "/api/recipients",
+        assert len(client.get("/api/virtual-accounts").json()["accounts"]) == len(BANK_RAILS)
+        for schema_in in ("bank_us", "bank_sepa"):
+            payin = client.post(
+                "/api/dev/payin",
                 json={
-                    "name": f"Alpha {rail_cfg['currency_in']}",
-                    "details": {"schema": schema, **vas_by_user["user-a"][schema]["details"]},
+                    "virtual_account_id": vas_by_user[actor.user_id][schema_in]["id"],
+                    "amount": "500.00",
+                    "reference": f"SEED-{actor.owner_label}-{schema_in}",
                 },
             )
-            assert r_a.status_code == 200
-            rcps_for_b[schema] = r_a.json()["id"]
+            assert payin.status_code == 200
+    return vas_by_user
 
-        # 7. Execute 16 two-way transfers (A -> B and B -> A across ALL 8 bank rails)
-        for idx, rail_cfg in enumerate(BANK_RAILS):
-            schema = rail_cfg["schema_in"]
-            # A -> B (alternate between vault-signed, external-wallet funding_address, and fiat)
-            env.set_user("user-a", "alpha@freight.io")
-            wallet_mode = (
-                wallets["user-a"]["vault"]
-                if idx % 3 == 0
-                else (wallets["user-a"]["external"] if idx % 3 == 1 else None)
-            )
-            q_a = client.post(
-                "/api/transfers/quote",
-                json={
-                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "50.00"},
-                    "destination": {"rail": rail_cfg["rail"], "currency": rail_cfg["currency_in"]},
-                },
-            )
-            assert q_a.status_code == 200
-            t_ab = client.post(
-                "/api/transfers",
-                json={
-                    "quote_token": q_a.json()["token"],
-                    "recipient_id": rcps_for_a[schema],
-                    "source_wallet_id": wallet_mode,
-                    "memo": f"A-to-B {schema}",
-                    "external_id": f"e2e-ab-{schema}",
-                },
-            )
-            assert t_ab.status_code == 201
-            expected_mode = (
-                "vault_submitted"
-                if idx % 3 == 0
-                else ("funding_address" if idx % 3 == 1 else "fiat_instructions")
-            )
-            assert t_ab.json()["execution_mode"] == expected_mode
 
-            # B -> A (vault-signed)
-            env.set_user("user-b", "beta@logistics.io")
-            t_ba = client.post(
-                "/api/transfers",
-                json={
-                    "quote_token": make_quote_jwt("50.00"),
-                    "recipient_id": rcps_for_b[schema],
-                    "source_wallet_id": wallets["user-b"]["vault"],
-                    "memo": f"B-to-A {schema}",
-                    "external_id": f"e2e-ba-{schema}",
-                },
-            )
-            assert t_ba.status_code == 201
-            assert t_ba.json()["execution_mode"] == "vault_submitted"
+def _register_cross_recipients(
+    client: TestClient,
+    env: TestEnv,
+    actor_a: AccountActor,
+    actor_b: AccountActor,
+    vas_by_user: dict[UUID, dict[str, dict[str, Any]]],
+) -> tuple[dict[str, str], dict[str, str]]:
+    rcps_for_a: dict[str, str] = {}
+    rcps_for_b: dict[str, str] = {}
+    for rail_cfg in BANK_RAILS:
+        schema = rail_cfg["schema_in"]
+        env.set_user(actor_a.user_id, actor_a.email)
+        r_b = client.post(
+            "/api/recipients",
+            json={
+                "name": f"Beta {rail_cfg['currency_in']}",
+                "details": {"schema": schema, **vas_by_user[actor_b.user_id][schema]["details"]},
+            },
+        )
+        assert r_b.status_code == 200
+        rcps_for_a[schema] = r_b.json()["id"]
 
-            # Mark transfers as settled on Due for polling sync
-            for tf_id in (
-                t_ab.json()["transfer"]["due_transfer_id"],
-                t_ba.json()["transfer"]["due_transfer_id"],
-            ):
-                transfers_by_id[tf_id]["status"] = "payment_processed"
+        env.set_user(actor_b.user_id, actor_b.email)
+        r_a = client.post(
+            "/api/recipients",
+            json={
+                "name": f"Alpha {rail_cfg['currency_in']}",
+                "details": {"schema": schema, **vas_by_user[actor_a.user_id][schema]["details"]},
+            },
+        )
+        assert r_a.status_code == 200
+        rcps_for_b[schema] = r_a.json()["id"]
+    return rcps_for_a, rcps_for_b
 
-        # 8. Verify final state via ?sync=true polling & strict cross-account isolation
-        env.set_user("user-a", "alpha@freight.io")
-        a_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
-        assert len(a_transfers) == len(BANK_RAILS)
-        assert all(t["status"] == "payment_processed" for t in a_transfers)
-        # Account A cannot access Account B's VA, recipient, or wallet
-        b_va_id = vas_by_user["user-b"]["bank_us"]["id"]
-        assert client.get(f"/api/virtual-accounts/{b_va_id}").status_code == 404
-        assert client.get(f"/api/wallets/{wallets['user-b']['vault']}/balance").status_code == 404
 
-        env.set_user("user-b", "beta@logistics.io")
-        b_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
-        assert len(b_transfers) == len(BANK_RAILS)
-        assert all(t["status"] == "payment_processed" for t in b_transfers)
+def _execute_two_way_transfers(
+    client: TestClient,
+    env: TestEnv,
+    actor_a: AccountActor,
+    actor_b: AccountActor,
+    wallets: dict[UUID, dict[str, str]],
+    rcps_for_a: dict[str, str],
+    rcps_for_b: dict[str, str],
+    mock_state: MockDueState,
+) -> None:
+    modes = ("vault_submitted", "funding_address", "fiat_instructions")
+    for idx, rail_cfg in enumerate(BANK_RAILS):
+        schema = rail_cfg["schema_in"]
+        env.set_user(actor_a.user_id, actor_a.email)
+        wallet_choices = (
+            wallets[actor_a.user_id]["vault"],
+            wallets[actor_a.user_id]["external"],
+            None,
+        )
+        q_a = client.post(
+            "/api/transfers/quote",
+            json={
+                "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "50.00"},
+                "destination": {"rail": rail_cfg["rail"], "currency": rail_cfg["currency_in"]},
+            },
+        )
+        assert q_a.status_code == 200
+        t_ab = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": q_a.json()["token"],
+                "recipient_id": rcps_for_a[schema],
+                "source_wallet_id": wallet_choices[idx % 3],
+                "memo": f"A-to-B {schema}",
+                "external_id": f"e2e-ab-{schema}",
+            },
+        )
+        assert t_ab.status_code == 201
+        assert t_ab.json()["execution_mode"] == modes[idx % 3]
+
+        env.set_user(actor_b.user_id, actor_b.email)
+        t_ba = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": make_quote_jwt("50.00"),
+                "recipient_id": rcps_for_b[schema],
+                "source_wallet_id": wallets[actor_b.user_id]["vault"],
+                "memo": f"B-to-A {schema}",
+                "external_id": f"e2e-ba-{schema}",
+            },
+        )
+        assert t_ba.status_code == 201
+        assert t_ba.json()["execution_mode"] == "vault_submitted"
+
+        for tf_id in (
+            t_ab.json()["transfer"]["due_transfer_id"],
+            t_ba.json()["transfer"]["due_transfer_id"],
+        ):
+            mock_state.transfers_by_id[tf_id]["status"] = "payment_processed"
+
+
+def _verify_final_sync_and_isolation(
+    client: TestClient,
+    env: TestEnv,
+    actor_a: AccountActor,
+    actor_b: AccountActor,
+    wallets: dict[UUID, dict[str, str]],
+    vas_by_user: dict[UUID, dict[str, dict[str, Any]]],
+) -> None:
+    env.set_user(actor_a.user_id, actor_a.email)
+    a_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
+    assert len(a_transfers) == len(BANK_RAILS)
+    assert all(t["status"] == "payment_processed" for t in a_transfers)
+
+    b_va_id = vas_by_user[actor_b.user_id]["bank_us"]["id"]
+    assert client.get(f"/api/virtual-accounts/{b_va_id}").status_code == 404
+    assert (
+        client.get(f"/api/wallets/{wallets[actor_b.user_id]['vault']}/balance").status_code == 404
+    )
+
+    env.set_user(actor_b.user_id, actor_b.email)
+    b_transfers = client.get("/api/transfers?sync=true").json()["transfers"]
+    assert len(b_transfers) == len(BANK_RAILS)
+    assert all(t["status"] == "payment_processed" for t in b_transfers)
+
+
+@respx.mock
+async def test_e2e_two_accounts_kyc_all_bank_accounts_and_many_two_way_transfers(
+    env: TestEnv,
+) -> None:
+    """End-to-end: 2 accounts -> KYC/ToS/Endorsements -> all 8 bank VAs -> 16 two-way transfers."""
+    prof_a = await env.seed_profile(
+        email="alpha@freight.io",
+        due_account_id=None,
+        kyc_status="not_started",
+        tos_status="pending",
+    )
+    prof_b = await env.seed_profile(
+        email="beta@logistics.io",
+        due_account_id=None,
+        kyc_status="not_started",
+        tos_status="pending",
+    )
+
+    actor_a = AccountActor(
+        user_id=prof_a.id,
+        email=prof_a.email,
+        due_account_id="acct_biz_a",
+        account_type="business",
+        display_name="Alpha Freight Corp",
+        country="US",
+        category="freight_forwarding",
+        owner_label="Alpha",
+        ext_address="0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa9",
+    )
+    actor_b = AccountActor(
+        user_id=prof_b.id,
+        email=prof_b.email,
+        due_account_id="acct_ind_b",
+        account_type="individual",
+        display_name="Beta Logistics",
+        country="GB",
+        category="employed",
+        owner_label="Beta",
+        ext_address="0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb9",
+    )
+    actors = (actor_a, actor_b)
+
+    mock_state = MockDueState(user_a_id=actor_a.user_id)
+    _setup_onboarding_and_compliance_mocks(mock_state)
+    _setup_wallet_va_and_recipient_mocks(mock_state)
+    _setup_transfer_mocks(mock_state)
+
+    with TestClient(app) as client:
+        _onboard_and_approve_accounts(client, env, actors)
+        _sync_endorsements_for_accounts(client, env, actors, mock_state)
+        wallets = _provision_wallets_for_accounts(client, env, actors)
+        vas_by_user = _provision_virtual_accounts_and_payins(
+            client, env, actors, wallets, mock_state
+        )
+        rcps_for_a, rcps_for_b = _register_cross_recipients(
+            client, env, actor_a, actor_b, vas_by_user
+        )
+        _execute_two_way_transfers(
+            client, env, actor_a, actor_b, wallets, rcps_for_a, rcps_for_b, mock_state
+        )
+        _verify_final_sync_and_isolation(client, env, actor_a, actor_b, wallets, vas_by_user)

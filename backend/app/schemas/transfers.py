@@ -1,9 +1,19 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal, Self
+from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
-from app.utils.money import parse_decimal
+from app.schemas.meta import JsonValue
+from app.utils.money import format_decimal, parse_decimal
 
 
 class FxQuoteRequest(BaseModel):
@@ -34,6 +44,36 @@ class CreateRecipientRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     is_external: bool = True
     details: dict[str, Any]
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class RecipientResponse(BaseModel):
+    """Serialized payout recipient record."""
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID
+    user_id: UUID
+    due_recipient_id: str
+    label: str
+    schema_name: str = Field(alias="schema")
+    is_external: bool
+    is_active: bool
+    details: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+class RecipientListResponse(BaseModel):
+    """Collection envelope for user payout recipients."""
+
+    recipients: list[RecipientResponse]
 
 
 class QuoteSideInput(BaseModel):
@@ -80,8 +120,88 @@ class CreateTransferRequest(BaseModel):
     """Payload to execute a quoted transfer."""
 
     quote_token: str = Field(min_length=10)
-    recipient_id: str = Field(min_length=1)
-    source_wallet_id: str | None = None
+    recipient_id: UUID
+    source_wallet_id: UUID | None = None
     memo: str | None = Field(default=None, max_length=140)
     purpose_code: str | None = None
     external_id: str = Field(min_length=1, max_length=120)
+
+    @field_validator("quote_token", "external_id", mode="before")
+    @classmethod
+    def _strip_required_strings(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class TransferResponse(BaseModel):
+    """Serialized transfer record with fixed-point JSON decimal formatting."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    wallet_id: UUID | None
+    recipient_id: UUID | None
+    due_transfer_id: str
+    external_id: str | None
+    direction: Literal["in", "out"]
+    amount: Decimal
+    currency: str
+    source_currency: str | None
+    destination_currency: str | None
+    rail: str | None
+    status: str
+    fx_rate: Decimal | None
+    fee: Decimal
+    app_fee: Decimal
+    usd_equivalent: Decimal | None
+    description: str
+    counterparty: str
+    category: str
+    expires_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_serializer("amount", "fee", "app_fee", "usd_equivalent", "fx_rate", when_used="json")
+    def _serialize_decimal(self, value: Decimal | None) -> str | None:
+        return format_decimal(value) if value is not None else None
+
+
+class TransferExecutionResponse(BaseModel):
+    """Execution envelope returned after creating or replaying an outbound transfer."""
+
+    transfer: TransferResponse
+    execution_mode: Literal[
+        "vault_submitted",
+        "funding_address",
+        "fiat_instructions",
+        "idempotent_replay",
+    ]
+    funding_address: dict[str, Any] | None = None
+    transfer_instructions: JsonValue = None
+
+
+class TransferListResponse(BaseModel):
+    """Collection envelope for user transfers."""
+
+    transfers: list[TransferResponse]
+
+
+class TransferInformationRequestItem(BaseModel):
+    """Summary of a compliance information request attached to a transfer."""
+
+    id: str | None = None
+    kind: str
+    status: str
+    reason: str | None = None
+    preset_code: str | None = None
+    submission_id: str | None = None
+    submission_status: str | None = None
+    created_at: str | None = None
+
+
+class TransferInformationRequestsResponse(BaseModel):
+    """Collection envelope for transfer-level compliance RFIs."""
+
+    information_requests: list[TransferInformationRequestItem]

@@ -1,63 +1,72 @@
 from typing import Any
+from uuid import UUID
 
 from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client, require_field
-from app.core.auth import CurrentUser, require_due_account, require_verified_user
+from app.core.auth import require_due_account, require_verified_user
 from app.core.errors import DueAPIError
+from app.db.models import Recipient
 from app.db.recipients import (
-    deactivate_recipient,
+    deactivate_user_recipient,
     get_user_recipient,
-    list_active_recipients,
+    list_user_active_recipients,
     save_recipient,
 )
-from app.schemas.transfers import CreateRecipientRequest
+from app.schemas.auth import CurrentUser
+from app.schemas.transfers import CreateRecipientRequest, RecipientResponse
 
 
-async def upsert_recipient(user_id: str, recipient: dict[str, Any]) -> dict[str, Any]:
-    """Upsert a Due recipient record into Supabase."""
-    details = recipient.get("details") or {}
-    row = {
-        "user_id": user_id,
-        "due_recipient_id": require_field(recipient, "id", context="recipient"),
-        "label": recipient.get("label") or recipient.get("name") or "",
-        "schema": details.get("schema") or "" if isinstance(details, dict) else "",
-        "is_external": bool(recipient.get("isExternal", True)),
-        "is_active": bool(recipient.get("isActive", True)),
-        "details": details,
-    }
-    return await save_recipient(row)
+async def _upsert_recipient(user_id: UUID, recipient: dict[str, Any]) -> Recipient:
+    """Upsert a Due recipient record into PostgreSQL."""
+    raw_details = recipient.get("details")
+    details = raw_details if isinstance(raw_details, dict) else {}
+    due_recipient_id = str(require_field(recipient, "id", context="recipient"))
+    label = str(recipient.get("label") or recipient.get("name") or "")
+    schema = str(details.get("schema") or "").strip().lower()
+    return await save_recipient(
+        user_id=user_id,
+        due_recipient_id=due_recipient_id,
+        label=label,
+        schema=schema,
+        is_external=bool(recipient.get("isExternal", True)),
+        is_active=bool(recipient.get("isActive", True)),
+        details=details,
+    )
 
 
 async def list_recipients(
     user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
-) -> list[dict[str, Any]]:
+) -> list[RecipientResponse]:
     """List active recipients for the current user, optionally syncing from Due."""
-    due = due or get_due_client()
+    client = due or get_due_client()
     _, due_account_id = await require_due_account(user)
 
     if sync:
-        for recipient in await due.paginate_items(
+        for recipient in await client.paginate_items(
             "/v1/recipients",
             params={"withDeleted": "true"},
             account_id=due_account_id,
         ):
             if recipient.get("id"):
-                await upsert_recipient(user.id, recipient)
+                await _upsert_recipient(user.id, recipient)
 
-    return await list_active_recipients(user.id)
+    rows = await list_user_active_recipients(user.id)
+    return [RecipientResponse.model_validate(r) for r in rows]
 
 
 async def create_recipient(
     user: CurrentUser, payload: CreateRecipientRequest, *, due: DueClient | None = None
-) -> dict[str, Any]:
+) -> RecipientResponse:
     """Register a new payout recipient on Due and persist it locally."""
-    due = due or get_due_client()
-    _, due_account_id = await require_verified_user(user)
+    client = due or get_due_client()
+    _, due_account_id = await require_verified_user(user, due=client)
+
     details = payload.details
-    schema = str(details.get("schema") or "") if isinstance(details, dict) else ""
+    schema = str(details.get("schema") or "").strip().lower()
     if schema.startswith("bank_"):
         details = get_bank_rail(schema).validate_and_normalize_recipient(details)
-    recipient = await due.post(
+
+    recipient = await client.post(
         "/v1/recipients",
         account_id=due_account_id,
         json_body={
@@ -66,37 +75,56 @@ async def create_recipient(
             "details": details,
         },
     )
-    return await upsert_recipient(user.id, recipient)
+    if not isinstance(recipient, dict):
+        raise DueAPIError(
+            502,
+            "due_malformed_response",
+            "Due API returned an unexpected recipient payload.",
+        )
+    saved = await _upsert_recipient(user.id, recipient)
+    return RecipientResponse.model_validate(saved)
 
 
 async def get_recipient(
-    user: CurrentUser, recipient_id: str, *, due: DueClient | None = None
-) -> dict[str, Any]:
-    """Fetch and refresh a recipient by local ID."""
-    due = due or get_due_client()
+    user: CurrentUser,
+    recipient_id: UUID,
+    *,
+    sync: bool = True,
+    due: DueClient | None = None,
+) -> RecipientResponse:
+    """Fetch a recipient by local ID, optionally refreshing from Due."""
+    client = due or get_due_client()
     _, due_account_id = await require_due_account(user)
     row = await get_user_recipient(user.id, recipient_id)
-    if not row:
+    if row is None:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
-    due_recipient = await due.get(
-        f"/v1/recipients/{row['due_recipient_id']}",
-        account_id=due_account_id,
-    )
-    return await upsert_recipient(user.id, due_recipient)
+    if sync:
+        due_recipient = await client.get(
+            f"/v1/recipients/{row.due_recipient_id}",
+            account_id=due_account_id,
+        )
+        if not isinstance(due_recipient, dict):
+            raise DueAPIError(
+                502,
+                "due_malformed_response",
+                "Due API returned an unexpected recipient payload.",
+            )
+        row = await _upsert_recipient(user.id, due_recipient)
+    return RecipientResponse.model_validate(row)
 
 
 async def delete_recipient(
-    user: CurrentUser, recipient_id: str, *, due: DueClient | None = None
-) -> dict[str, Any]:
-    """Delete a recipient on Due and soft-deactivate it locally."""
-    due = due or get_due_client()
+    user: CurrentUser, recipient_id: UUID, *, due: DueClient | None = None
+) -> RecipientResponse:
+    """Delete an active recipient on Due and soft-deactivate it locally."""
+    client = due or get_due_client()
     _, due_account_id = await require_due_account(user)
-    row = await get_user_recipient(user.id, recipient_id)
-    if not row:
+    row = await get_user_recipient(user.id, recipient_id, active_only=True)
+    if row is None:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
 
-    await due.delete(f"/v1/recipients/{row['due_recipient_id']}", account_id=due_account_id)
-    updated = await deactivate_recipient(user.id, recipient_id)
-    if not updated:
+    await client.delete(f"/v1/recipients/{row.due_recipient_id}", account_id=due_account_id)
+    updated = await deactivate_user_recipient(user.id, recipient_id)
+    if updated is None:
         raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
-    return updated[0]
+    return RecipientResponse.model_validate(updated)

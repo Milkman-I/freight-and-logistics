@@ -1,7 +1,9 @@
 import re
+from datetime import datetime
 from typing import Literal, Self
+from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _EVM_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 _STARKNET_RE = re.compile(r"^0x[a-fA-F0-9]{1,64}$")
@@ -36,3 +38,26 @@ class LinkExternalWalletRequest(BaseModel):
             raise ValueError("Invalid Starknet address.")
         self.address = addr.lower()
         return self
+
+
+class WalletResponse(BaseModel):
+    """Serialized wallet record returned by wallet endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    kind: Literal["due_vault", "external"]
+    due_wallet_id: str | None
+    due_vault_key_id: str | None
+    address: str
+    network_family: Literal["evm", "starknet"]
+    is_primary: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class WalletListResponse(BaseModel):
+    """Collection envelope for user wallets."""
+
+    wallets: list[WalletResponse]

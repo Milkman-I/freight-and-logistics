@@ -20,7 +20,9 @@ from app.core.auth import (
 )
 from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
 from app.core.security import create_access_token
+from app.db.compliance import save_rfi, save_submission
 from app.db.profiles import get_profile
+from app.main import app as full_app
 from app.routers import auth as auth_router
 from app.schemas.auth import CurrentUser
 from tests.conftest import TestEnv, make_test_settings
@@ -325,3 +327,38 @@ async def test_require_verified_user_blocks_immediately_when_due_sync_returns_de
     reloaded = await get_profile(profile.id)
     assert reloaded is not None
     assert reloaded.status == "deactivated"
+
+
+async def test_cross_user_idor_protection_across_resources(env: TestEnv) -> None:
+    victim = await env.seed_profile(email="victim@example.com", due_account_id="acct_u1")
+    attacker = await env.seed_profile(email="evil@example.com", due_account_id="acct_evil")
+
+    wallet = await env.seed_wallet(
+        victim.id,
+        kind="external",
+        due_wallet_id="wlt_u1",
+        address="0x1111111111111111111111111111111111111111",
+    )
+    va = await env.seed_virtual_account(victim.id, due_va_key="k_u1", status="active")
+    rcp = await env.seed_recipient(victim.id, due_recipient_id="rcp_due_u1", is_active=True)
+    tf = await env.seed_transfer(victim.id, due_transfer_id="due_tf_u1", direction="out")
+    await save_submission(user_id=victim.id, due_submission_id="ksub_u1", status="open")
+    await save_rfi(
+        user_id=victim.id,
+        due_rfi_id="ir_u1",
+        kind="due_diligence",
+        status="requested",
+    )
+
+    env.set_user(attacker.id, attacker.email)
+    with TestClient(full_app) as client:
+        assert client.get(f"/api/wallets/{wallet.id}/balance").status_code == 404
+        assert client.get(f"/api/virtual-accounts/{va.id}").status_code == 404
+        assert client.delete(f"/api/virtual-accounts/{va.id}").status_code == 405
+        assert client.get(f"/api/virtual-accounts/{va.id}/micro-deposits").status_code == 404
+        assert client.get(f"/api/recipients/{rcp.id}").status_code == 404
+        assert client.delete(f"/api/recipients/{rcp.id}").status_code == 404
+        assert client.get(f"/api/transfers/{tf.id}").status_code == 404
+        assert client.post(f"/api/transfers/{tf.id}/funding-address").status_code == 404
+        assert client.post("/api/compliance/submissions/ksub_u1/link").status_code == 404
+        assert client.post("/api/compliance/rfi/ir_u1/link").status_code == 404

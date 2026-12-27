@@ -1,41 +1,47 @@
-from typing import Annotated, Any
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.auth import CurrentUser, get_current_user
-from app.schemas.wallets import LinkExternalWalletRequest
+from app.core.auth import get_current_user
+from app.schemas.auth import CurrentUser
+from app.schemas.meta import JsonValue
+from app.schemas.wallets import LinkExternalWalletRequest, WalletListResponse, WalletResponse
 from app.services import wallets as svc
 
 router = APIRouter(prefix="/api/wallets", tags=["wallets"])
 
 
-@router.get("")
+@router.get("", response_model=WalletListResponse)
 async def list_wallets(
-    user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=False)
-) -> dict[str, list[dict[str, Any]]]:
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    sync: bool = Query(default=False),
+) -> WalletListResponse:
     """List all wallets belonging to the authenticated user."""
-    return {"wallets": await svc.list_wallets(user, sync=sync)}
+    return WalletListResponse(wallets=await svc.list_wallets(user, sync=sync))
 
 
-@router.post("/vault")
+@router.post("/vault", response_model=WalletResponse)
 async def create_vault_wallet(
     user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> dict[str, Any]:
+) -> WalletResponse:
     """Provision or return the user's Due MPC Vault wallet."""
     return await svc.create_vault_wallet(user)
 
 
-@router.post("/external")
+@router.post("/external", response_model=WalletResponse)
 async def link_external_wallet(
-    payload: LinkExternalWalletRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> dict[str, Any]:
+    payload: LinkExternalWalletRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> WalletResponse:
     """Link an external EVM or Starknet wallet to the user's Due account."""
     return await svc.link_external_wallet(user, payload)
 
 
 @router.get("/{wallet_id}/balance")
 async def get_balance(
-    wallet_id: str, user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> dict[str, Any]:
+    wallet_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> JsonValue:
     """Fetch balances for a linked wallet."""
     return await svc.get_wallet_balance(user, wallet_id)

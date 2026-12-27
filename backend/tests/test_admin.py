@@ -1,12 +1,16 @@
+import json
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import httpx
+import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
 from app.db.profiles import get_profile
+from app.main import app as full_app
 from app.routers import admin as admin_router
 from tests.conftest import TestEnv, make_test_settings
 
@@ -291,3 +295,103 @@ async def test_admin_deactivate_reactivate_and_reject_blocked_status(env: TestEn
         )
         assert missing.status_code == 404
         assert missing.json()["detail"]["code"] == "user_not_found"
+
+
+@respx.mock
+async def test_per_user_fee_injected_in_quote_estimate_and_va(env: TestEnv) -> None:
+    profile = await env.seed_profile(
+        email="jane@example.com",
+        due_account_id="acct_fee_1",
+        kyc_status="approved",
+        tos_status="accepted",
+        app_fee_bps=50,
+        app_fee_amount=Decimal("1.5"),
+    )
+    env.set_user(profile.id, profile.email)
+    wallet = await env.seed_wallet(
+        profile.id,
+        kind="due_vault",
+        due_wallet_id="wlt_fee_1",
+        due_vault_key_id="vk_fee_1",
+        address="0x1111111111111111111111111111111111111111",
+        network_family="evm",
+        is_primary=True,
+    )
+
+    captured_quote_bodies: list[dict[str, object]] = []
+    captured_va_bodies: list[dict[str, object]] = []
+
+    def capture_quote(request: httpx.Request) -> httpx.Response:
+        captured_quote_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "quoteToken": "qt_1",
+                "source": {"rail": "base", "currency": "USDC", "amount": "100"},
+                "destination": {"rail": "sepa", "currency": "EUR", "amount": "90"},
+                "fxRate": "0.90",
+            },
+        )
+
+    def capture_va(request: httpx.Request) -> httpx.Response:
+        captured_va_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            201,
+            json={
+                "id": "va_fee_1",
+                "key": "k_fee_1",
+                "schemaIn": "bank_sepa",
+                "currencyIn": "EUR",
+                "railOut": "base",
+                "currencyOut": "EURC",
+                "details": {"IBAN": "DE89370400440532013000"},
+            },
+        )
+
+    base = env.settings.due_api_url
+    respx.post(f"{base}/v1/transfers/estimate").mock(side_effect=capture_quote)
+    respx.post(f"{base}/v1/transfers/quote").mock(side_effect=capture_quote)
+    respx.get(f"{base}/v1/channels").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "channels": [
+                    {
+                        "type": "static_deposit",
+                        "currencyCode": "EUR",
+                        "railSettings": {"schemas": ["bank_sepa"]},
+                        "endorsementsRequired": [],
+                    }
+                ]
+            },
+        )
+    )
+    respx.post(f"{base}/v1/virtual_accounts").mock(side_effect=capture_va)
+
+    with TestClient(full_app) as client:
+        q_payload = {
+            "source": {"rail": "base", "currency": "USDC", "amount": "100"},
+            "destination": {"rail": "sepa", "currency": "EUR"},
+        }
+        assert client.post("/api/transfers/estimate", json=q_payload).status_code == 200
+        assert client.post("/api/transfers/quote", json=q_payload).status_code == 200
+        assert len(captured_quote_bodies) == 2
+        for body in captured_quote_bodies:
+            src = body["source"]
+            assert isinstance(src, dict)
+            assert src["applicationFeeBps"] == 50
+            assert src["applicationFeeAmount"] == "1.5"
+
+        va_res = client.post(
+            "/api/virtual-accounts",
+            json={
+                "wallet_id": str(wallet.id),
+                "schema_in": "bank_sepa",
+                "currency_in": "EUR",
+                "rail_out": "base",
+                "currency_out": "EURC",
+            },
+        )
+        assert va_res.status_code == 200
+        assert captured_va_bodies[0]["applicationFeeBps"] == 50
+        assert captured_va_bodies[0]["applicationFeeAmount"] == "1.5"

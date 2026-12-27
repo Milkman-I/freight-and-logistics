@@ -422,7 +422,7 @@ def test_recipient_validation_unconditional_address_required_fields_formats_and_
 def test_build_va_payload_uses_decimal_application_fees() -> None:
     rail = get_bank_rail("bank_us")
     settings = Settings(_env_file=None, default_app_fee_bps=250, default_app_fee_amount="0")
-    payload = CreateVirtualAccountRequest(wallet_id="w1", schema_in="bank_us", currency_in="USD")
+    payload = CreateVirtualAccountRequest(wallet_id=uuid4(), schema_in="bank_us", currency_in="USD")
     body = rail.build_va_payload(
         uuid4(),
         "wlt_1234567890",

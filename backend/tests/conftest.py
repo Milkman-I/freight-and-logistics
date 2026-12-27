@@ -8,25 +8,17 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.clients.due import DueClient
 from app.config import Settings, get_settings
-from app.core.auth import CurrentUser, get_current_user
+from app.core.auth import get_current_user
 from app.core.rate_limit import reset_auth_rate_limiter
 from app.core.security import generate_ec_p256_keypair
 from app.db.models import Base, Profile, Recipient, Transfer, VirtualAccount, Wallet
 from app.db.session import close_db, configure_engine, create_engine_from_url
-
-
-def _get_fastapi_app() -> FastAPI | None:
-    """Return the FastAPI app if all routers/services are currently importable."""
-    try:
-        from app.main import app
-    except ImportError:
-        return None
-    return app
+from app.main import app as fastapi_app
+from app.schemas.auth import CurrentUser
 
 
 def make_test_settings(**overrides: Any) -> Settings:
@@ -81,16 +73,12 @@ class TestEnv:
     def set_user(self, user_id: UUID, email: str = "jane@example.com") -> CurrentUser:
         """Override FastAPI get_current_user dependency for the given user."""
         cu = CurrentUser(id=user_id, email=email)
-        fastapi_app = _get_fastapi_app()
-        if fastapi_app is not None:
-            fastapi_app.dependency_overrides[get_current_user] = lambda: cu
+        fastapi_app.dependency_overrides[get_current_user] = lambda: cu
         return cu
 
     def clear_user(self) -> None:
         """Remove get_current_user dependency override."""
-        fastapi_app = _get_fastapi_app()
-        if fastapi_app is not None:
-            fastapi_app.dependency_overrides.pop(get_current_user, None)
+        fastapi_app.dependency_overrides.pop(get_current_user, None)
 
     async def seed_profile(
         self,
@@ -260,7 +248,9 @@ class TestEnv:
             user_id=user_id,
             wallet_id=wallet_id,
             recipient_id=recipient_id,
-            due_transfer_id=due_transfer_id or f"tx_{tid.hex[:12]}",
+            due_transfer_id=(
+                due_transfer_id if due_transfer_id is not None else f"tx_{tid.hex[:12]}"
+            ),
             external_id=external_id,
             direction=direction,
             amount=amount,
@@ -315,18 +305,13 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
         "app.services.recipients",
         "app.services.transfers",
     ):
-        try:
-            module = __import__(mod, fromlist=["*"])
-        except ImportError:
-            continue
+        module = __import__(mod, fromlist=["*"])
         if hasattr(module, "get_settings"):
             monkeypatch.setattr(module, "get_settings", lambda: test_settings)
         if hasattr(module, "get_due_client"):
             monkeypatch.setattr(module, "get_due_client", lambda: due_client)
 
-    fastapi_app = _get_fastapi_app()
-    if fastapi_app is not None:
-        fastapi_app.dependency_overrides[get_settings] = lambda: test_settings
+    fastapi_app.dependency_overrides[get_settings] = lambda: test_settings
     try:
         yield TestEnv(
             engine=engine,
@@ -337,8 +322,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
         )
     finally:
         reset_auth_rate_limiter()
-        if fastapi_app is not None:
-            fastapi_app.dependency_overrides.clear()
+        fastapi_app.dependency_overrides.clear()
         await due_client.aclose()
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
