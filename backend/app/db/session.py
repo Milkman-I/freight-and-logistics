@@ -3,6 +3,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import event
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
@@ -14,7 +16,14 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings, get_settings
-from app.core.errors import DueAPIError
+from app.core.errors import (
+    AppError,
+    ConflictError,
+    DatabaseError,
+    InvalidInputError,
+    ServiceUnavailableError,
+    app_error_handler,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +84,7 @@ def get_engine(settings: Settings | None = None) -> AsyncEngine:
     cfg = settings or get_settings()
     database_url = cfg.database_url.strip()
     if not database_url:
-        raise DueAPIError(
-            503,
+        raise ServiceUnavailableError(
             "database_not_configured",
             "DATABASE_URL is not configured.",
         )
@@ -116,16 +124,25 @@ async def close_db() -> None:
     _session_factory = None
 
 
-def translate_db_error(exc: SQLAlchemyError) -> DueAPIError:
-    """Map a SQLAlchemy exception to a normalized DueAPIError without leaking SQL."""
+def translate_db_error(exc: SQLAlchemyError) -> AppError:
+    """Map a SQLAlchemy exception to a normalized AppError without leaking SQL."""
     if isinstance(exc, IntegrityError):
         logger.warning("Database %s: %s", type(exc).__name__, exc)
-        return DueAPIError(409, "db_conflict", "A database conflict occurred.")
+        return ConflictError("db_conflict", "A database conflict occurred.")
     if isinstance(exc, DataError):
         logger.warning("Database %s: %s", type(exc).__name__, exc)
-        return DueAPIError(422, "invalid_db_input", "Invalid data provided for database operation.")
+        return InvalidInputError(
+            "invalid_db_input", "Invalid data provided for database operation."
+        )
     if isinstance(exc, OperationalError):
         logger.error("Database %s: %s", type(exc).__name__, exc, exc_info=exc)
-        return DueAPIError(503, "database_unavailable", "Database is temporarily unavailable.")
+        return ServiceUnavailableError(
+            "database_unavailable", "Database is temporarily unavailable."
+        )
     logger.error("Database %s: %s", type(exc).__name__, exc, exc_info=exc)
-    return DueAPIError(500, "database_error", "An unexpected database error occurred.")
+    return DatabaseError("database_error", "An unexpected database error occurred.")
+
+
+async def sqlalchemy_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    """Translate unexpected SQLAlchemy errors into the unified API error response."""
+    return await app_error_handler(request, translate_db_error(exc))

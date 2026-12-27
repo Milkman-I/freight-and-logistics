@@ -8,7 +8,7 @@ from app.config import Settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
 from app.core.enums import NetworkFamily, WalletKind
-from app.core.errors import DueAPIError
+from app.core.errors import ConflictError, InvalidInputError, NotFoundError
 from app.db.models import Wallet
 from app.db.wallets import (
     get_user_vault_wallet,
@@ -53,7 +53,7 @@ async def get_owned_wallet(user_id: UUID, wallet_id: UUID) -> Wallet:
     """Fetch a wallet row owned by user_id or raise 404."""
     row = await get_user_wallet(user_id, wallet_id)
     if row is None:
-        raise DueAPIError(404, "wallet_not_found", "Wallet not found.")
+        raise NotFoundError("wallet_not_found", "Wallet not found.")
     return row
 
 
@@ -77,7 +77,7 @@ async def list_wallets(
             due_wallet_id = str(raw_id)
             try:
                 network_family, bare_addr = normalize_wallet_address(str(raw_addr))
-            except DueAPIError:
+            except InvalidInputError:
                 logger.warning(
                     "Skipping Due wallet %s with unsupported address format %r",
                     due_wallet_id,
@@ -139,22 +139,21 @@ async def create_vault_wallet(
             make_primary=is_primary,
         )
         return WalletResponse.model_validate(saved)
-    except DueAPIError as exc:
-        if exc.code == "db_conflict":
-            race_winner = await get_user_vault_wallet(user.id)
-            if race_winner is not None:
-                return WalletResponse.model_validate(race_winner)
-            if is_primary:
-                retried = await save_wallet(
-                    user_id=user.id,
-                    kind=WalletKind.DUE_VAULT,
-                    due_wallet_id=due_wallet_id,
-                    due_vault_key_id=key_id,
-                    address=address,
-                    network_family=NetworkFamily.EVM,
-                    make_primary=False,
-                )
-                return WalletResponse.model_validate(retried)
+    except ConflictError:
+        race_winner = await get_user_vault_wallet(user.id)
+        if race_winner is not None:
+            return WalletResponse.model_validate(race_winner)
+        if is_primary:
+            retried = await save_wallet(
+                user_id=user.id,
+                kind=WalletKind.DUE_VAULT,
+                due_wallet_id=due_wallet_id,
+                due_vault_key_id=key_id,
+                address=address,
+                network_family=NetworkFamily.EVM,
+                make_primary=False,
+            )
+            return WalletResponse.model_validate(retried)
         raise
 
 
@@ -170,7 +169,7 @@ async def link_external_wallet(
         if payload.set_primary and not existing.is_primary:
             promoted = await promote_wallet_primary(user.id, existing.id)
             if promoted is None:
-                raise DueAPIError(404, "wallet_not_found", "Wallet not found.")
+                raise NotFoundError("wallet_not_found", "Wallet not found.")
             return WalletResponse.model_validate(promoted)
         return WalletResponse.model_validate(existing)
 
@@ -201,7 +200,7 @@ async def get_wallet_balance(
     _, due_account_id = await require_due_account(user)
     wallet = await get_owned_wallet(user.id, wallet_id)
     if not wallet.due_wallet_id:
-        raise DueAPIError(409, "wallet_not_linked", "Wallet is not linked to Due.")
+        raise ConflictError("wallet_not_linked", "Wallet is not linked to Due.")
     return cast(
         JsonValue,
         await client.get(f"/v1/wallets/{wallet.due_wallet_id}/balance", account_id=due_account_id),

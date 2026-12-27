@@ -2,13 +2,17 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from fastapi import status
-
 from app.clients.email import PasswordResetEmailSender, send_password_reset_email
 from app.config import Settings, get_settings
 from app.core.auth import get_user_profile
 from app.core.enums import UserStatus
-from app.core.errors import DueAPIError
+from app.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.core.rate_limit import enforce_email_rate_limit
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
@@ -57,14 +61,12 @@ _LOCKED_POST_ONBOARDING_FIELDS = ("account_type", "country", "category")
 def _require_active_unlocked_profile(profile: Profile) -> str:
     """Enforce active account status and completed password reset, returning password_hash."""
     if profile.status != UserStatus.ACTIVE:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "account_blocked",
             "Your account has been suspended. Please contact support.",
         )
     if profile.password_hash is None or profile.must_reset_password:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "password_reset_required",
             "Please reset your password to activate your account.",
         )
@@ -98,8 +100,7 @@ async def signup_user(payload: SignupRequest) -> AuthTokenResponse:
 
     existing = await get_profile_by_canonical_email(canonical)
     if existing is not None:
-        raise DueAPIError(
-            status.HTTP_409_CONFLICT,
+        raise ConflictError(
             "email_already_registered",
             "An account with this email already exists.",
         )
@@ -115,14 +116,11 @@ async def signup_user(payload: SignupRequest) -> AuthTokenResponse:
             app_fee_bps=settings.default_app_fee_bps,
             app_fee_amount=settings.default_app_fee_amount,
         )
-    except DueAPIError as exc:
-        if exc.code == "db_conflict":
-            raise DueAPIError(
-                status.HTTP_409_CONFLICT,
-                "email_already_registered",
-                "An account with this email already exists.",
-            ) from exc
-        raise
+    except ConflictError as exc:
+        raise ConflictError(
+            "email_already_registered",
+            "An account with this email already exists.",
+        ) from exc
 
     return await _issue_new_session(profile, settings)
 
@@ -136,8 +134,7 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
     profile = await get_profile_by_canonical_email(canonical)
     if profile is None:
         await asyncio.to_thread(verify_password, payload.password, DUMMY_PASSWORD_HASH)
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_credentials",
             "Invalid email or password.",
         )
@@ -145,8 +142,7 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
     password_hash = _require_active_unlocked_profile(profile)
 
     if not await asyncio.to_thread(verify_password, payload.password, password_hash):
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_credentials",
             "Invalid email or password.",
         )
@@ -161,31 +157,27 @@ async def refresh_session(payload: RefreshTokenRequest) -> AuthTokenResponse:
     token = await get_refresh_token_by_hash(token_hash)
 
     if token is None:
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_refresh_token",
             "Invalid or expired refresh token.",
         )
 
     if token.revoked_at is not None:
         await revoke_refresh_family(token.family_id)
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_refresh_token",
             "Invalid or expired refresh token.",
         )
 
     if ensure_utc(token.expires_at) <= datetime.now(UTC):
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_refresh_token",
             "Invalid or expired refresh token.",
         )
 
     profile = await get_profile(token.user_id)
     if profile is None:
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_refresh_token",
             "Invalid or expired refresh token.",
         )
@@ -206,8 +198,7 @@ async def refresh_session(payload: RefreshTokenRequest) -> AuthTokenResponse:
         )
     except ValueError as exc:
         await revoke_refresh_family(token.family_id)
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "invalid_refresh_token",
             "Invalid or expired refresh token.",
         ) from exc
@@ -262,10 +253,10 @@ async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
     token_hash = hash_opaque_token(payload.token)
     existing = await get_valid_password_reset_token_by_hash(token_hash)
     if existing is None:
-        raise DueAPIError(
-            status.HTTP_400_BAD_REQUEST,
+        raise InvalidInputError(
             "invalid_or_expired_reset_token",
             "Password reset link is invalid or has expired.",
+            status_code=400,
         )
     new_hash = await asyncio.to_thread(hash_password, payload.new_password)
     profile = await consume_password_reset_and_set_password(
@@ -273,10 +264,10 @@ async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
         new_password_hash=new_hash,
     )
     if profile is None:
-        raise DueAPIError(
-            status.HTTP_400_BAD_REQUEST,
+        raise InvalidInputError(
             "invalid_or_expired_reset_token",
             "Password reset link is invalid or has expired.",
+            status_code=400,
         )
     return MessageResponse(message="Password updated successfully.")
 
@@ -297,8 +288,7 @@ async def update_current_user_profile(
     if profile.due_account_id is not None and any(
         getattr(payload, field) is not None for field in _LOCKED_POST_ONBOARDING_FIELDS
     ):
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "onboarding_profile_locked",
             "Account type, country, and category cannot be changed after onboarding has started.",
         )
@@ -316,8 +306,7 @@ async def update_current_user_profile(
     if updates:
         updated = await update_profile(profile.id, **updates)
         if updated is None:
-            raise DueAPIError(
-                status.HTTP_404_NOT_FOUND,
+            raise NotFoundError(
                 "profile_not_found",
                 "User profile does not exist.",
             )

@@ -3,13 +3,139 @@ from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger(__name__)
 
 
-class DueAPIError(Exception):
-    """Normalized error raised when Due API rejects a request or platform rules fail."""
+class AppError(Exception):
+    """Base application exception rendered in the unified API error shape."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.fields = fields
+
+
+class InvalidInputError(AppError):
+    """Raised when caller input or bank rail details fail validation (422 or 400)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        status_code: int = 422,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(status_code, code, message, fields=fields)
+
+
+class AuthenticationError(AppError):
+    """Raised when credentials or bearer/refresh tokens are missing or invalid (401)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(401, code, message, fields=fields)
+
+
+class PermissionDeniedError(AppError):
+    """Raised when an authenticated caller lacks permission or account eligibility (403)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(403, code, message, fields=fields)
+
+
+class NotFoundError(AppError):
+    """Raised when a requested resource does not exist or is not owned by the caller (404)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(404, code, message, fields=fields)
+
+
+class ConflictError(AppError):
+    """Raised on database uniqueness conflicts or invalid resource state transitions (409)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(409, code, message, fields=fields)
+
+
+class RateLimitError(AppError):
+    """Raised when an auth or API sliding-window rate limit is exceeded (429)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(429, code, message, fields=fields)
+
+
+class TransferLimitError(AppError):
+    """Raised when an outbound transfer breaches per-tx (400) or 24h rolling (429) limits."""
+
+
+class ServiceUnavailableError(AppError):
+    """Raised when required server configuration or database connectivity is unavailable (503)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(503, code, message, fields=fields)
+
+
+class DatabaseError(AppError):
+    """Raised on unexpected internal database failures (500)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(500, code, message, fields=fields)
+
+
+class DueUpstreamError(AppError):
+    """Raised when the Due Network or MPC Vault API fails, times out, or returns invalid data."""
 
     def __init__(
         self,
@@ -21,23 +147,20 @@ class DueAPIError(Exception):
         request_id: str | None = None,
         raw: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-        self.fields = fields
+        super().__init__(status_code, code, message, fields=fields)
         self.request_id = request_id
         self.raw = raw or {}
 
 
-async def due_api_error_handler(_request: Request, exc: DueAPIError) -> JSONResponse:
-    """Render DueAPIError in the unified API error shape."""
-    if exc.request_id or exc.status_code >= 500:
+async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
+    """Render AppError in the unified API error shape."""
+    request_id = exc.request_id if isinstance(exc, DueUpstreamError) else None
+    if request_id or exc.status_code >= 500:
         logger.warning(
             "API error status=%s code=%s request_id=%s message=%s",
             exc.status_code,
             exc.code,
-            exc.request_id,
+            request_id,
             exc.message,
         )
     return JSONResponse(
@@ -50,10 +173,3 @@ async def due_api_error_handler(_request: Request, exc: DueAPIError) -> JSONResp
             }
         },
     )
-
-
-async def sqlalchemy_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
-    """Translate unexpected SQLAlchemy errors into the unified API error response."""
-    from app.db.session import translate_db_error
-
-    return await due_api_error_handler(request, translate_db_error(exc))

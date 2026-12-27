@@ -3,7 +3,7 @@ from typing import Any, cast
 from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client
 from app.core.auth import require_due_account
-from app.core.errors import DueAPIError
+from app.core.errors import ConflictError, InvalidInputError, NotFoundError
 from app.db.virtual_accounts import get_user_virtual_account
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
@@ -56,8 +56,7 @@ async def simulate_payin(
     await require_due_account(user)
 
     if payload.virtual_account_id is not None and payload.recipient is not None:
-        raise DueAPIError(
-            422,
+        raise InvalidInputError(
             "conflicting_payin_target",
             "Provide either virtual_account_id or recipient, not both.",
         )
@@ -69,10 +68,9 @@ async def simulate_payin(
     if payload.virtual_account_id is not None:
         row = await get_user_virtual_account(user.id, payload.virtual_account_id)
         if row is None:
-            raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
+            raise NotFoundError("virtual_account_not_found", "Virtual account not found.")
         if not row.details:
-            raise DueAPIError(
-                409,
+            raise ConflictError(
                 "virtual_account_pending",
                 "Virtual account details are not provisioned yet.",
             )

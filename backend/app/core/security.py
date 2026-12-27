@@ -14,7 +14,7 @@ from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 
 from app.config import Settings
-from app.core.errors import DueAPIError
+from app.core.errors import AuthenticationError, DueUpstreamError, ServiceUnavailableError
 from app.schemas.auth import CurrentUser
 
 _JWT_ALGORITHM = "HS256"
@@ -24,8 +24,7 @@ _PASSWORD_HASHER = PasswordHash((Argon2Hasher(),))
 def _require_jwt_secret(settings: Settings) -> str:
     secret = settings.jwt_secret_key.strip()
     if not secret:
-        raise DueAPIError(
-            503,
+        raise ServiceUnavailableError(
             "auth_not_configured",
             "JWT authentication is not configured on this server.",
         )
@@ -76,23 +75,20 @@ def decode_access_token(token: str, settings: Settings) -> CurrentUser:
             options={"require": ["sub", "exp", "type"]},
         )
     except InvalidTokenError as exc:
-        raise DueAPIError(
-            401,
+        raise AuthenticationError(
             "invalid_token",
             "Invalid or expired session token.",
         ) from exc
 
     if payload.get("type") != "access":
-        raise DueAPIError(
-            401,
+        raise AuthenticationError(
             "invalid_token",
             "Invalid or expired session token.",
         )
 
     sub = payload.get("sub")
     if not isinstance(sub, str):
-        raise DueAPIError(
-            401,
+        raise AuthenticationError(
             "invalid_token",
             "Invalid or expired session token.",
         )
@@ -100,8 +96,7 @@ def decode_access_token(token: str, settings: Settings) -> CurrentUser:
     try:
         user_id = UUID(sub)
     except ValueError as exc:
-        raise DueAPIError(
-            401,
+        raise AuthenticationError(
             "invalid_token",
             "Invalid or expired session token.",
         ) from exc
@@ -157,7 +152,7 @@ def sign_ecdsa_p256_hex(private_key: ec.EllipticCurvePrivateKey, data: bytes) ->
 def sign_ecdsa_p256_base64url(private_key: ec.EllipticCurvePrivateKey, client_data_b64: str) -> str:
     """Pattern 2 signing: decode base64url clientData, sign raw bytes once, encode base64url."""
     if not client_data_b64:
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "vault_challenge_malformed",
             "Invalid base64url clientData in Due vault challenge.",
@@ -166,7 +161,7 @@ def sign_ecdsa_p256_base64url(private_key: ec.EllipticCurvePrivateKey, client_da
     try:
         raw_client_data = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "vault_challenge_malformed",
             "Invalid base64url clientData in Due vault challenge.",

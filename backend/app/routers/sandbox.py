@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.config import get_settings
 from app.core.auth import get_current_user
-from app.core.errors import DueAPIError
+from app.core.errors import NotFoundError
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.sandbox import SandboxKycResponse, SandboxPayinRequest, SandboxRejectRequest
@@ -14,7 +14,7 @@ from app.services import sandbox as svc
 def _ensure_sandbox_enabled() -> None:
     settings = get_settings()
     if not settings.enable_sandbox_tools or not settings.is_sandbox:
-        raise DueAPIError(404, "not_found", "Not found")
+        raise NotFoundError("not_found", "Not found")
 
 
 router = APIRouter(

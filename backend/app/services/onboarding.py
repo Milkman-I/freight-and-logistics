@@ -5,7 +5,7 @@ from app.config import Settings, get_settings
 from app.core.auth import get_user_profile, require_due_account, sync_profile_from_due
 from app.core.due_errors import DueErrorCode
 from app.core.enums import AccountType, KycStatus, TosStatus
-from app.core.errors import DueAPIError
+from app.core.errors import ConflictError, PermissionDeniedError
 from app.db.models import Profile
 from app.db.profiles import update_profile
 from app.schemas.auth import CurrentUser
@@ -22,7 +22,7 @@ from app.utils.due_mappers import build_tos_url, extract_account_updates
 
 def _require_kyc_not_rejected(profile: Profile) -> None:
     if profile.kyc_status == KycStatus.REJECTED:
-        raise DueAPIError(403, "kyc_rejected", "Identity verification was rejected.")
+        raise PermissionDeniedError("kyc_rejected", "Identity verification was rejected.")
 
 
 async def _find_due_account_by_external_id(due: DueClient, user_id: str) -> dict[str, Any] | None:
@@ -160,7 +160,7 @@ async def create_kyc_link(
     profile, due_account_id = await require_due_account(user)
     _require_kyc_not_rejected(profile)
     if profile.kyc_status == KycStatus.APPROVED:
-        raise DueAPIError(409, "kyc_already_approved", "Identity verification is already approved.")
+        raise ConflictError("kyc_already_approved", "Identity verification is already approved.")
     body = {"force": True} if force else {}
     session = await client.post("/v1/kyc/session", account_id=due_account_id, json_body=body)
     return KycLinkResponse(

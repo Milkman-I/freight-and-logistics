@@ -4,7 +4,7 @@ from uuid import UUID
 from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client, require_field
 from app.core.auth import require_due_account, require_verified_user
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError, NotFoundError
 from app.db.models import Recipient
 from app.db.recipients import (
     deactivate_user_recipient,
@@ -76,7 +76,7 @@ async def create_recipient(
         },
     )
     if not isinstance(recipient, dict):
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             "Due API returned an unexpected recipient payload.",
@@ -97,14 +97,14 @@ async def get_recipient(
     _, due_account_id = await require_due_account(user)
     row = await get_user_recipient(user.id, recipient_id)
     if row is None:
-        raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
+        raise NotFoundError("recipient_not_found", "Recipient not found.")
     if sync:
         due_recipient = await client.get(
             f"/v1/recipients/{row.due_recipient_id}",
             account_id=due_account_id,
         )
         if not isinstance(due_recipient, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due API returned an unexpected recipient payload.",
@@ -121,10 +121,10 @@ async def delete_recipient(
     _, due_account_id = await require_due_account(user)
     row = await get_user_recipient(user.id, recipient_id, active_only=True)
     if row is None:
-        raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
+        raise NotFoundError("recipient_not_found", "Recipient not found.")
 
     await client.delete(f"/v1/recipients/{row.due_recipient_id}", account_id=due_account_id)
     updated = await deactivate_user_recipient(user.id, recipient_id)
     if updated is None:
-        raise DueAPIError(404, "recipient_not_found", "Recipient not found.")
+        raise NotFoundError("recipient_not_found", "Recipient not found.")
     return RecipientResponse.model_validate(updated)

@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError
 
 
 class DueErrorCode(StrEnum):
@@ -13,6 +13,6 @@ class DueErrorCode(StrEnum):
     ACTION_SIGNATURE_REQUIRED = "ACTION_SIGNATURE_REQUIRED"
 
 
-def is_due_conflict(exc: DueAPIError, *codes: DueErrorCode) -> bool:
-    """Return True if a DueAPIError is HTTP 409 or matches one of the given DueErrorCodes."""
+def is_due_conflict(exc: DueUpstreamError, *codes: DueErrorCode) -> bool:
+    """Return True if a DueUpstreamError is HTTP 409 or matches one of the given DueErrorCodes."""
     return exc.status_code == 409 or exc.code in {c.value for c in codes}

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import command
 from app.config import get_settings
-from app.core.errors import DueAPIError
+from app.core.errors import ConflictError
 from app.db.auth_tokens import (
     consume_password_reset_and_set_password,
     create_password_reset_token,
@@ -469,8 +469,8 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     assert len(await list_user_outbound_transfers_since(user.id, since)) == 1
     assert await list_user_outbound_transfers_since(user.id, since, exclude_transfer_id=tf.id) == []
 
-    # DB integrity conflict translates to DueAPIError(409, "db_conflict")
-    with pytest.raises(DueAPIError) as conflict:
+    # DB integrity conflict translates to ConflictError("db_conflict")
+    with pytest.raises(ConflictError) as conflict:
         await create_profile(
             email="REPOS@example.com", canonical_email="repos@example.com", password_hash="x"
         )

@@ -15,7 +15,7 @@ backend/
     ├── main.py      # FastAPI app factory, CORS, lifespan, error handler
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
-    ├── core/        # Auth guards, StrEnum domain types, DueAPIError, Due error mapping, rate limiting, crypto
+    ├── core/        # Auth guards, StrEnum domain types, AppError hierarchy, Due error mapping, rate limiting, crypto
     ├── clients/     # External I/O clients (DueClient, VaultClient, SMTP email)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
@@ -37,7 +37,7 @@ Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfer
   - Stateful infrastructure wrappers (`DueClient`, `VaultClient`, `SlidingWindowRateLimiter`)
   - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`)
   - Configuration & data contracts (`Settings`, Pydantic `BaseModel` schemas, `CurrentUser`)
-  - Exceptions (`DueAPIError`)
+  - Exceptions (`AppError`, `InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`)
 
 ---
 
@@ -52,7 +52,7 @@ Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfer
 | Variables & parameters | `snake_case` | `due_account_id`, `usd_equivalent`, `tx_row` |
 | Constants & lookup maps | `UPPER_SNAKE_CASE` | `DUE_KYC_STATUS_MAP`, `_SUBMISSION_STATUS_ORDER`, `BANK_REGISTRY` |
 | Schemas & ORM models | `PascalCase` (`*Request` / `*Response` for API schemas) | `CreateTransferRequest`, `OnboardingStatusResponse`, `Profile`, `Transfer` |
-| Clients & exceptions | `PascalCase` | `DueClient`, `VaultClient`, `DueAPIError` |
+| Clients & exceptions | `PascalCase` | `DueClient`, `VaultClient`, `AppError`, `DueUpstreamError` |
 | Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth.py`, `test_recipients_and_transfers.py`, `test_migration_script.py` |
 
 ---
@@ -91,7 +91,7 @@ async def create_transfer(
   - Open sessions via `async with session_scope() as session:` and commit only after the local DB writes for that unit of work complete.
   - **Never** hold an open database transaction across outbound Due HTTP calls — perform DB reads, close/exit the DB transaction before calling `DueClient`, then open a short transaction to persist the result.
 - **Uniform errors**:
-  - Raise `DueAPIError(status_code, code, message, ...)` for domain, validation, auth, and upstream Due errors; avoid plain-string `HTTPException`.
+  - Raise a typed `AppError` subclass (`InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`) instead of plain-string `HTTPException`.
   - Catch `SQLAlchemyError` in repository/service boundaries and map it via `translate_db_error(exc)` ([app/db/session.py](app/db/session.py)) so raw SQL details never leak to API clients.
 - **Idempotency & Due ↔ PostgreSQL sync**:
   - Use `DueClient.post_or_recover(...)` ([app/clients/due.py](app/clients/due.py)) when a Due `POST` can return `409 Conflict` on retry so the existing Due resource is recovered via `GET` and persisted locally.

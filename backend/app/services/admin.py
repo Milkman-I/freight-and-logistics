@@ -2,7 +2,7 @@ from uuid import UUID
 
 from app.config import Settings, get_settings
 from app.core.enums import AccountType, KycStatus, UserStatus
-from app.core.errors import DueAPIError
+from app.core.errors import InvalidInputError, NotFoundError
 from app.db.models import Profile
 from app.db.profiles import get_profile, list_profiles, update_profile
 from app.schemas.admin import (
@@ -51,10 +51,10 @@ async def _update_user_profile(
 ) -> AdminUserUpdateResponse:
     existing = await get_profile(user_id)
     if existing is None:
-        raise DueAPIError(404, "user_not_found", f"User '{user_id}' does not exist.")
+        raise NotFoundError("user_not_found", f"User '{user_id}' does not exist.")
     updated = await update_profile(user_id, **updates)
     if updated is None:
-        raise DueAPIError(404, "user_not_found", f"User '{user_id}' does not exist.")
+        raise NotFoundError("user_not_found", f"User '{user_id}' does not exist.")
     return AdminUserUpdateResponse(user=_format_user_fee_row(updated, settings))
 
 
@@ -100,10 +100,10 @@ async def update_user_fees(
         )
 
     if not updates:
-        raise DueAPIError(
-            400,
+        raise InvalidInputError(
             "no_fee_fields_provided",
             "Provide at least one of 'app_fee_bps' or 'app_fee_amount'.",
+            status_code=400,
         )
 
     return await _update_user_profile(user_id, updates, resolved_settings)

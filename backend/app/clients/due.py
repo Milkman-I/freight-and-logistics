@@ -10,7 +10,7 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.core.due_errors import DueErrorCode, is_due_conflict
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError, ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def _parse_retry_after(header_value: str | None, attempt: int) -> float:
 def require_field(obj: Any, key: str, *, context: str) -> Any:
     """Return required field from a Due API dict response or raise 502."""
     if not isinstance(obj, dict) or obj.get(key) in (None, ""):
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             f"Due API response missing '{key}' ({context}).",
@@ -91,7 +91,9 @@ class DueClient:
         if with_auth:
             key = self._settings.due_api_key.strip()
             if not key:
-                raise DueAPIError(503, "due_not_configured", "DUE_API_KEY is not configured.")
+                raise ServiceUnavailableError(
+                    "due_not_configured", "DUE_API_KEY is not configured."
+                )
             headers["Authorization"] = f"Bearer {key}"
         if account_id:
             headers["Due-Account-Id"] = account_id
@@ -119,7 +121,7 @@ class DueClient:
         if res.status_code == 401 and code == "due_api_error":
             code = "due_upstream_unauthorized"
 
-        raise DueAPIError(
+        raise DueUpstreamError(
             status_code=status_code,
             code=code,
             message=message,
@@ -161,16 +163,18 @@ class DueClient:
                     json=json_body,
                 )
             except httpx.TimeoutException as exc:
-                raise DueAPIError(504, "due_timeout", "Due API request timed out.") from exc
+                raise DueUpstreamError(504, "due_timeout", "Due API request timed out.") from exc
             except httpx.HTTPError as exc:
-                raise DueAPIError(502, "due_network_error", "Failed to reach Due API.") from exc
+                raise DueUpstreamError(
+                    502, "due_network_error", "Failed to reach Due API."
+                ) from exc
 
             if res.status_code != 429 or attempt == 3:
                 break
             await asyncio.sleep(_parse_retry_after(res.headers.get("Retry-After"), attempt))
 
         if res is None:
-            raise DueAPIError(502, "due_network_error", "Failed to reach Due API.")
+            raise DueUpstreamError(502, "due_network_error", "Failed to reach Due API.")
 
         self._raise_for_response(res)
         if not res.content:
@@ -178,7 +182,7 @@ class DueClient:
         try:
             return res.json()
         except ValueError as exc:
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502, "due_invalid_json", "Due API returned non-JSON response."
             ) from exc
 
@@ -213,7 +217,7 @@ class DueClient:
         """POST to Due, recovering an existing resource on matching conflict errors."""
         try:
             resp = await self.post(path, json_body=json_body, account_id=account_id)
-        except DueAPIError as exc:
+        except DueUpstreamError as exc:
             if not is_due_conflict(exc, *conflict_codes):
                 raise
             recovered = await recover()
@@ -221,7 +225,7 @@ class DueClient:
                 return recovered
             raise
         if not isinstance(resp, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 f"Due API response from POST {path} must be a JSON object.",

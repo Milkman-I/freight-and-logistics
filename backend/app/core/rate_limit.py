@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import Request
 
 from app.config import Settings, get_settings
-from app.core.errors import DueAPIError
+from app.core.errors import RateLimitError
 
 
 class SlidingWindowRateLimiter:
@@ -59,8 +59,7 @@ class SlidingWindowRateLimiter:
             if len(entries) >= limit:
                 if not entries:
                     self._buckets.pop(key, None)
-                raise DueAPIError(
-                    429,
+                raise RateLimitError(
                     "rate_limit_exceeded",
                     "Too many requests. Please try again later.",
                 )

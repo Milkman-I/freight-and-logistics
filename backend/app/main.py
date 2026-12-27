@@ -7,8 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.clients.due import close_due_client
 from app.config import get_settings
-from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
-from app.db.session import close_db
+from app.core.errors import AppError, app_error_handler
+from app.db.session import close_db, sqlalchemy_error_handler
 from app.routers import (
     admin,
     auth,
@@ -39,7 +39,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="F&L Backend API", version="0.1.0", lifespan=lifespan)
 
-    app.add_exception_handler(DueAPIError, due_api_error_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(SQLAlchemyError, sqlalchemy_error_handler)  # type: ignore[arg-type]
 
     app.add_middleware(

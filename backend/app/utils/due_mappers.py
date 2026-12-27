@@ -6,7 +6,7 @@ from app.banks import get_bank_rail
 from app.clients.due import require_field
 from app.config import Settings
 from app.core.enums import KycStatus, TosStatus, UserStatus, VirtualAccountStatus
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError
 from app.utils.datetime import parse_iso_datetime
 
 DUE_KYC_STATUS_MAP: dict[str, KycStatus] = {
@@ -62,7 +62,7 @@ def _resolve_va_status(
 def _require_non_blank(virtual_account: dict[str, Any], key: str) -> str:
     val = str(require_field(virtual_account, key, context="virtual account")).strip()
     if not val:
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             f"Due API response missing '{key}' (virtual account).",

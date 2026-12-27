@@ -9,7 +9,7 @@ from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
 from app.core.enums import ExecutionMode, TransferDirection, WalletKind
-from app.core.errors import DueAPIError
+from app.core.errors import ConflictError, DueUpstreamError, NotFoundError, TransferLimitError
 from app.db.models import Recipient, Transfer, Wallet
 from app.db.recipients import get_user_recipient
 from app.db.transfers import (
@@ -84,7 +84,7 @@ async def _check_transfer_limits(
 ) -> None:
     """Enforce per-transfer and 24-hour rolling USD outbound limits."""
     if settings.max_transfer_usd > 0 and usd_amount > settings.max_transfer_usd:
-        raise DueAPIError(
+        raise TransferLimitError(
             400,
             "transfer_exceeds_per_tx_limit",
             f"Transfer exceeds per-transfer limit of USD {settings.max_transfer_usd:.2f}.",
@@ -108,7 +108,7 @@ async def _check_transfer_limits(
         Decimal(0),
     )
     if used_usd + usd_amount > settings.daily_transfer_limit_usd:
-        raise DueAPIError(
+        raise TransferLimitError(
             429,
             "daily_transfer_limit_exceeded",
             f"24h outbound limit of USD {settings.daily_transfer_limit_usd:.2f} exceeded.",
@@ -267,21 +267,21 @@ async def _sign_and_submit_vault(
         json_body={},
     )
     if not isinstance(intent, dict):
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             "Due API returned a malformed transfer intent response.",
         )
     signables = intent.get("signables")
     if not isinstance(signables, list) or not signables:
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             "Due API transfer intent missing signables.",
         )
     for signable in signables:
         if not isinstance(signable, dict) or not signable.get("hash"):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due API transfer intent signable missing hash.",
@@ -316,7 +316,7 @@ async def _fund_transfer(
 
     if wallet is not None and wallet.kind == WalletKind.DUE_VAULT:
         if not wallet.due_vault_key_id:
-            raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
+            raise ConflictError("vault_key_missing", "Vault key ID missing for source wallet.")
         new_status = await _sign_and_submit_vault(
             due, vault_client, due_account_id, due_tf_id, wallet.due_vault_key_id
         )
@@ -383,7 +383,7 @@ async def _enforce_funding_limits(
             exclude_transfer_id=row.id,
         )
     if row.status == "limit_rejected":
-        raise DueAPIError(
+        raise TransferLimitError(
             429,
             "daily_transfer_limit_exceeded",
             "Transfer was previously rejected for exceeding transfer limits.",
@@ -434,7 +434,7 @@ async def _replay_existing_transfer(
         f"/v1/transfers/{existing_tx.due_transfer_id}", account_id=due_account_id
     )
     if not isinstance(due_transfer, dict):
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "due_malformed_response",
             "Due API returned a malformed transfer payload.",
@@ -538,17 +538,16 @@ async def _create_and_persist_transfer(
                 settings,
                 exclude_transfer_id=tx_row.id,
             )
-        except DueAPIError as exc:
-            if exc.code in {"transfer_exceeds_per_tx_limit", "daily_transfer_limit_exceeded"}:
-                await _upsert_transfer(
-                    user_id,
-                    {**transfer, "status": "limit_rejected"},
-                    direction=TransferDirection.OUT,
-                    wallet_id=wallet.id if wallet is not None else None,
-                    recipient_id=recipient.id,
-                    external_id=payload.external_id,
-                    usd_equivalent=usd_amount,
-                )
+        except TransferLimitError:
+            await _upsert_transfer(
+                user_id,
+                {**transfer, "status": "limit_rejected"},
+                direction=TransferDirection.OUT,
+                wallet_id=wallet.id if wallet is not None else None,
+                recipient_id=recipient.id,
+                external_id=payload.external_id,
+                usd_equivalent=usd_amount,
+            )
             raise
 
     tx_row, execution_mode, funding_address = await _fund_transfer(
@@ -629,8 +628,8 @@ async def create_transfer(
         if payload.source_wallet_id is not None
         else None
     )
-    if wallet is not None and wallet.kind == "due_vault" and not wallet.due_vault_key_id:
-        raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
+    if wallet is not None and wallet.kind == WalletKind.DUE_VAULT and not wallet.due_vault_key_id:
+        raise ConflictError("vault_key_missing", "Vault key ID missing for source wallet.")
 
     existing_tx = await get_user_transfer_by_external_id(user.id, payload.external_id)
     if existing_tx is not None:
@@ -648,7 +647,7 @@ async def create_transfer(
 
     recipient = await get_user_recipient(user.id, payload.recipient_id, active_only=True)
     if recipient is None:
-        raise DueAPIError(404, "recipient_not_found", "Recipient not found or inactive.")
+        raise NotFoundError("recipient_not_found", "Recipient not found or inactive.")
 
     return await _create_and_persist_transfer(
         user_id=user.id,
@@ -718,13 +717,13 @@ async def get_transfer(
     _, due_account_id = await require_due_account(user)
     row = await get_user_transfer(user.id, transfer_id)
     if row is None:
-        raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
+        raise NotFoundError("transfer_not_found", "Transfer not found.")
     if sync and row.due_transfer_id and not row.due_transfer_id.startswith("txn_"):
         transfer = await client.get(
             f"/v1/transfers/{row.due_transfer_id}", account_id=due_account_id
         )
         if not isinstance(transfer, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due API returned a malformed transfer payload.",
@@ -752,9 +751,9 @@ async def create_funding_address(
     _, due_account_id = await require_due_account(user)
     row = await get_user_transfer(user.id, transfer_id)
     if row is None:
-        raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
+        raise NotFoundError("transfer_not_found", "Transfer not found.")
     if not row.due_transfer_id:
-        raise DueAPIError(409, "missing_due_transfer_id", "Transfer has no Due ID.")
+        raise ConflictError("missing_due_transfer_id", "Transfer has no Due ID.")
 
     transfer = await _enforce_funding_limits(
         user_id=user.id,
@@ -795,7 +794,7 @@ async def list_transfer_information_requests(
     _, due_account_id = await require_due_account(user)
     row = await get_user_transfer(user.id, transfer_id)
     if row is None:
-        raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
+        raise NotFoundError("transfer_not_found", "Transfer not found.")
     if not row.due_transfer_id or row.due_transfer_id.startswith("txn_"):
         return TransferInformationRequestsResponse(information_requests=[])
 

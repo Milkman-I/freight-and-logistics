@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.clients import email as email_client
 from app.core.auth import get_optional_due_account_id, require_verified_user
-from app.core.errors import DueAPIError
+from app.core.errors import PermissionDeniedError
 from app.core.security import hash_opaque_token
 from app.db.auth_tokens import create_refresh_token
 from app.schemas.auth import CurrentUser
@@ -267,7 +267,7 @@ async def test_require_verified_user_blocks_due_deactivated_account(env: TestEnv
             },
         )
     )
-    with pytest.raises(DueAPIError) as exc_info:
+    with pytest.raises(PermissionDeniedError) as exc_info:
         await require_verified_user(CurrentUser(id=user.id, email=user.email), due=env.due_client)
     assert exc_info.value.status_code == 403
     assert exc_info.value.code == "account_blocked"

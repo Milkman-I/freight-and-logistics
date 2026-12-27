@@ -7,7 +7,12 @@ from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, sync_profile_from_due
 from app.core.enums import EndorsementStatus, KycStatus, SubmissionStatus, UserStatus
-from app.core.errors import DueAPIError
+from app.core.errors import (
+    ConflictError,
+    DueUpstreamError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.db.compliance import (
     get_user_rfi,
     get_user_submission,
@@ -67,7 +72,7 @@ def _hosted_submission_url(settings: Settings, submission_id: str, token: str) -
     return f"{base}/kyc_submissions/{submission_id}?token={quote(token, safe='')}"
 
 
-def _map_endorsement_error(exc: DueAPIError) -> DueAPIError:
+def _map_endorsement_error(exc: DueUpstreamError) -> DueUpstreamError:
     lower_msg = exc.message.lower()
     if "not available on any channel" in lower_msg:
         friendly = "This currency account is not available for your account or region right now."
@@ -78,7 +83,14 @@ def _map_endorsement_error(exc: DueAPIError) -> DueAPIError:
         )
     else:
         friendly = exc.message
-    return DueAPIError(exc.status_code, exc.code, friendly, fields=exc.fields)
+    return DueUpstreamError(
+        exc.status_code,
+        exc.code,
+        friendly,
+        fields=exc.fields,
+        request_id=exc.request_id,
+        raw=exc.raw,
+    )
 
 
 async def _upsert_submission(
@@ -341,8 +353,8 @@ async def request_endorsement(
     if profile.kyc_status != KycStatus.APPROVED:
         profile = await sync_profile_from_due(user.id, due_account_id, due=client)
     if profile.kyc_status != KycStatus.APPROVED:
-        raise DueAPIError(
-            403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
+        raise PermissionDeniedError(
+            "kyc_not_approved", "Complete base KYC before requesting endorsements."
         )
 
     try:
@@ -351,7 +363,7 @@ async def request_endorsement(
             account_id=due_account_id,
             json_body={},
         )
-    except DueAPIError as exc:
+    except DueUpstreamError as exc:
         raise _map_endorsement_error(exc) from exc
 
     res_dict = res if isinstance(res, dict) else {}
@@ -381,7 +393,7 @@ async def create_submission_hosted_link(
 
     sub_row = await get_user_submission(user.id, submission_id)
     if sub_row is None:
-        raise DueAPIError(404, "submission_not_found", "Compliance submission not found.")
+        raise NotFoundError("submission_not_found", "Compliance submission not found.")
 
     live_sub = await client.get(f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id)
     if isinstance(live_sub, dict):
@@ -398,7 +410,7 @@ async def create_submission_hosted_link(
         )
         url = (ext.get("url") or ext.get("link")) if isinstance(ext, dict) else None
         if not url:
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due API response missing video-ID link URL.",
@@ -431,7 +443,7 @@ async def create_rfi_hosted_link(
 
     rfi_row = await get_user_rfi(user.id, rfi_id)
     if rfi_row is None:
-        raise DueAPIError(404, "rfi_not_found", "Information request not found.")
+        raise NotFoundError("rfi_not_found", "Information request not found.")
 
     try:
         res = await client.post(
@@ -439,22 +451,25 @@ async def create_rfi_hosted_link(
             account_id=due_account_id,
             json_body={},
         )
-    except DueAPIError as exc:
+    except DueUpstreamError as exc:
         if "submission must be open" in exc.message.lower():
-            raise DueAPIError(
-                409,
+            raise ConflictError(
                 "submission_not_open",
                 "This verification step has already been submitted and is currently under review.",
             ) from exc
         raise
 
     if not isinstance(res, dict):
-        raise DueAPIError(502, "due_malformed_response", "Due did not return a hosted RFI link.")
+        raise DueUpstreamError(
+            502, "due_malformed_response", "Due did not return a hosted RFI link."
+        )
 
     url = res.get("url") or res.get("link")
     token = res.get("token")
     if not url and token and rfi_row.active_submission_id:
         url = _hosted_submission_url(resolved_settings, rfi_row.active_submission_id, str(token))
     if not url:
-        raise DueAPIError(502, "due_malformed_response", "Due did not return a hosted RFI link.")
+        raise DueUpstreamError(
+            502, "due_malformed_response", "Due did not return a hosted RFI link."
+        )
     return HostedLinkResponse(url=str(url), kind="rfi_session")

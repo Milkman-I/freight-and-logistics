@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from app.config import Settings
-from app.core.errors import DueAPIError
+from app.core.errors import InvalidInputError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 from app.services.pricing import apply_application_fees
 
@@ -147,8 +147,7 @@ class BaseBankRail:
                 continue
             else:
                 if not isinstance(raw, str):
-                    raise DueAPIError(
-                        422,
+                    raise InvalidInputError(
                         "validation_error",
                         f"{spec.label} must be a string.",
                         fields={spec.name: "invalid_type"},
@@ -163,16 +162,14 @@ class BaseBankRail:
             if spec.uppercase:
                 val = val.upper()
             if spec.required and not val:
-                raise DueAPIError(
-                    422,
+                raise InvalidInputError(
                     "validation_error",
                     f"{spec.label} is required for this bank rail.",
                     fields={spec.name: "required"},
                 )
             if spec.pattern and not re.fullmatch(spec.pattern, val):
                 msg = spec.pattern_error or f"{spec.label} has an invalid format."
-                raise DueAPIError(
-                    422,
+                raise InvalidInputError(
                     "validation_error",
                     msg,
                     fields={spec.name: "invalid_format"},
@@ -224,65 +221,56 @@ class BaseBankRail:
         return normalized
 
     @staticmethod
-    def _require_str(details: dict[str, Any], key: str, label: str) -> str:
+    def _require_str(
+        details: dict[str, Any],
+        key: str,
+        label: str,
+        *,
+        field_key: str | None = None,
+        required_msg: str | None = None,
+        type_msg: str | None = None,
+    ) -> str:
+        err_key = field_key or key
         raw = details.get(key)
         if raw is None:
-            raise DueAPIError(
-                422,
+            raise InvalidInputError(
                 "validation_error",
-                f"{label} is required for this bank rail.",
-                fields={key: "required"},
+                required_msg or f"{label} is required for this bank rail.",
+                fields={err_key: "required"},
             )
         if not isinstance(raw, str):
-            raise DueAPIError(
-                422,
+            raise InvalidInputError(
                 "validation_error",
-                f"{label} must be a string.",
-                fields={key: "invalid_type"},
+                type_msg or f"{label} must be a string.",
+                fields={err_key: "invalid_type"},
             )
         val = raw.strip()
         if not val:
-            raise DueAPIError(
-                422,
+            raise InvalidInputError(
                 "validation_error",
-                f"{label} is required for this bank rail.",
-                fields={key: "required"},
+                required_msg or f"{label} is required for this bank rail.",
+                fields={err_key: "required"},
             )
         return val
 
-    @staticmethod
-    def _require_beneficiary_address(details: dict[str, Any]) -> None:
+    @classmethod
+    def _require_beneficiary_address(cls, details: dict[str, Any]) -> None:
         addr = details.get("beneficiaryAddress")
         if not isinstance(addr, dict):
-            raise DueAPIError(
-                422,
+            raise InvalidInputError(
                 "validation_error",
                 "Beneficiary address is required for this bank rail.",
                 fields={"beneficiaryAddress": "required"},
             )
         for field_name in ("street_line_1", "city", "state", "postal_code", "country"):
-            raw = addr.get(field_name)
-            if raw is None:
-                raise DueAPIError(
-                    422,
-                    "validation_error",
-                    f"Beneficiary address '{field_name}' is required.",
-                    fields={f"beneficiaryAddress.{field_name}": "required"},
-                )
-            if not isinstance(raw, str):
-                raise DueAPIError(
-                    422,
-                    "validation_error",
-                    f"Beneficiary address '{field_name}' must be a string.",
-                    fields={f"beneficiaryAddress.{field_name}": "invalid_type"},
-                )
-            if not raw.strip():
-                raise DueAPIError(
-                    422,
-                    "validation_error",
-                    f"Beneficiary address '{field_name}' is required.",
-                    fields={f"beneficiaryAddress.{field_name}": "required"},
-                )
+            cls._require_str(
+                addr,
+                field_name,
+                field_name,
+                field_key=f"beneficiaryAddress.{field_name}",
+                required_msg=f"Beneficiary address '{field_name}' is required.",
+                type_msg=f"Beneficiary address '{field_name}' must be a string.",
+            )
 
 
 class GenericBankRail(BaseBankRail):

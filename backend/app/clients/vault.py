@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.due_errors import DueErrorCode
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError, ServiceUnavailableError
 from app.core.security import (
     load_ec_private_key,
     sign_ecdsa_p256_base64url,
@@ -15,7 +15,7 @@ from app.core.security import (
 )
 
 
-def _extract_challenge_params(exc: DueAPIError) -> tuple[str, str]:
+def _extract_challenge_params(exc: DueUpstreamError) -> tuple[str, str]:
     data = exc.raw.get("data")
     data_dict = data if isinstance(data, dict) else {}
     challenge_id = data_dict.get("challengeIdentifier")
@@ -23,7 +23,7 @@ def _extract_challenge_params(exc: DueAPIError) -> tuple[str, str]:
     key_factor = factors.get("Key") if isinstance(factors, dict) else None
     client_data = key_factor.get("clientData") if isinstance(key_factor, dict) else None
     if not challenge_id or not client_data:
-        raise DueAPIError(
+        raise DueUpstreamError(
             502,
             "vault_challenge_malformed",
             "Due vault challenge response missing challengeIdentifier or clientData.",
@@ -89,7 +89,7 @@ class VaultClient:
             },
         )
         if not isinstance(resp, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due vault credential registration returned an unexpected payload.",
@@ -112,8 +112,7 @@ class VaultClient:
         cred_id = self._settings.due_vault_credential_id.strip()
         pem = self._settings.due_vault_private_key_pem
         if not cred_id or not pem:
-            raise DueAPIError(
-                503,
+            raise ServiceUnavailableError(
                 "vault_signing_not_configured",
                 "DUE_VAULT_CREDENTIAL_ID and DUE_VAULT_PRIVATE_KEY_PEM must be set.",
             )
@@ -122,8 +121,7 @@ class VaultClient:
         try:
             key = load_ec_private_key(pem)
         except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
-            raise DueAPIError(
-                503,
+            raise ServiceUnavailableError(
                 "vault_signing_invalid",
                 "Configured DUE_VAULT_PRIVATE_KEY_PEM is invalid.",
             ) from exc
@@ -135,7 +133,7 @@ class VaultClient:
         cred_id, private_key = self._require_signing_config()
         try:
             resp = await self._due.post(path, json_body=body)
-        except DueAPIError as exc:
+        except DueUpstreamError as exc:
             if exc.status_code != 403 or exc.code != DueErrorCode.ACTION_SIGNATURE_REQUIRED:
                 raise
             challenge_id, client_data = _extract_challenge_params(exc)
@@ -148,7 +146,7 @@ class VaultClient:
             )
             resp = await self._due.post(path, json_body=signed_body)
         if not isinstance(resp, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 f"Due vault response from {path} must be a JSON object.",

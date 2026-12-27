@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.enums import NetworkFamily, WalletKind
-from app.core.errors import DueAPIError
+from app.core.errors import InvalidInputError
 from app.utils.validation import normalize_wallet_address
 
 
@@ -25,7 +25,7 @@ class LinkExternalWalletRequest(BaseModel):
         prefixed = raw if has_prefix else f"{self.network_family}:{raw}"
         try:
             family, bare = normalize_wallet_address(prefixed)
-        except DueAPIError as exc:
+        except InvalidInputError as exc:
             raise ValueError(exc.message) from exc
         if family != self.network_family:
             raise ValueError(

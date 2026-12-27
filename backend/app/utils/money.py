@@ -1,7 +1,7 @@
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from app.core.errors import DueAPIError
+from app.core.errors import InvalidInputError
 
 
 def _to_finite_decimal(raw: int | float | str | Decimal) -> Decimal:
@@ -40,9 +40,13 @@ def parse_amount(amount: int | float | str | Decimal | None) -> Decimal:
     try:
         dec = _to_finite_decimal(amount)
     except ValueError as exc:
-        raise DueAPIError(400, "invalid_amount", f"Invalid amount '{amount}'.") from exc
+        raise InvalidInputError(
+            "invalid_amount", f"Invalid amount '{amount}'.", status_code=400
+        ) from exc
     if dec < 0:
-        raise DueAPIError(400, "invalid_amount", f"Amount '{amount}' cannot be negative.")
+        raise InvalidInputError(
+            "invalid_amount", f"Amount '{amount}' cannot be negative.", status_code=400
+        )
     return Decimal(0) if dec == 0 else dec
 
 

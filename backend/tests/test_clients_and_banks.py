@@ -13,7 +13,7 @@ from app.banks import GenericBankRail, get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, extract_items, require_field
 from app.clients.vault import VaultClient
 from app.core.due_errors import DueErrorCode
-from app.core.errors import DueAPIError
+from app.core.errors import DueUpstreamError, InvalidInputError, ServiceUnavailableError
 from app.core.security import generate_ec_p256_keypair
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
 from app.services.pricing import (
@@ -35,7 +35,7 @@ async def test_due_client_errors_429_retry_pagination_and_post_or_recover() -> N
         respx.get(f"{DUE_SANDBOX_URL}/v1/unauth").mock(
             return_value=httpx.Response(401, json={"message": "Bad key"})
         )
-        with pytest.raises(DueAPIError) as e401:
+        with pytest.raises(DueUpstreamError) as e401:
             await due.get("/v1/unauth")
         assert e401.value.status_code == 502
         assert e401.value.code == "due_upstream_unauthorized"
@@ -71,7 +71,7 @@ async def test_due_client_errors_429_retry_pagination_and_post_or_recover() -> N
         assert recovered == {"id": "wlt_existing"}
 
     assert extract_items([{"id": "1"}, "bad"]) == [{"id": "1"}]
-    with pytest.raises(DueAPIError) as missing:
+    with pytest.raises(DueUpstreamError) as missing:
         require_field({}, "id", context="test")
     assert missing.value.status_code == 502
 
@@ -136,7 +136,7 @@ async def test_vault_client_pattern1_pattern2_caching_and_errors() -> None:
                 due_vault_credential_id="p1", due_vault_private_key_pem="not-a-pem"
             ),
         )
-        with pytest.raises(DueAPIError) as bad_pem:
+        with pytest.raises(ServiceUnavailableError) as bad_pem:
             await bad_vault.create_vault()
         assert bad_pem.value.status_code == 503
         assert bad_pem.value.code == "vault_signing_invalid"
@@ -146,7 +146,7 @@ async def test_vault_client_pattern1_pattern2_caching_and_errors() -> None:
 async def test_money_fees_pricing_and_due_mappers() -> None:
     assert parse_amount("12.50") == Decimal("12.50")
     assert format_decimal(Decimal("0.00001000")) == "0.00001"
-    with pytest.raises(DueAPIError):
+    with pytest.raises(InvalidInputError):
         parse_amount("-5")
     assert get_transfer_fee({"fee": ""}, {"fee": "1.25"}, "fee") == Decimal("1.25")
     assert decode_quote_claims("not-a-jwt") == {}
@@ -215,7 +215,7 @@ def test_bank_rails_registry_validation_and_eligibility() -> None:
         ),
     ):
         rail = get_bank_rail(schema)
-        with pytest.raises(DueAPIError) as missing_addr:
+        with pytest.raises(InvalidInputError) as missing_addr:
             rail.validate_and_normalize_recipient(base_details)
         assert missing_addr.value.status_code == 422
 
@@ -240,7 +240,7 @@ def test_bank_rails_registry_validation_and_eligibility() -> None:
             },
         ),
     ):
-        with pytest.raises(DueAPIError) as exc_info:
+        with pytest.raises(InvalidInputError) as exc_info:
             get_bank_rail(schema).validate_and_normalize_recipient(invalid_details)
         assert exc_info.value.status_code == 422
 

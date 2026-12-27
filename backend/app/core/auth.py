@@ -2,13 +2,19 @@ import hmac
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, status
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.clients.due import DueClient, get_due_client
 from app.config import get_settings
 from app.core.enums import KycStatus, TosStatus, UserStatus
-from app.core.errors import DueAPIError
+from app.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceUnavailableError,
+)
 from app.core.security import decode_access_token
 from app.db.models import Profile
 from app.db.profiles import get_profile, update_profile
@@ -23,8 +29,7 @@ async def get_current_user(
 ) -> CurrentUser:
     """Validate the Bearer JWT locally and return the authenticated CurrentUser."""
     if credentials is None or not credentials.credentials:
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             "missing_bearer_token",
             "Authorization bearer token required.",
         )
@@ -35,14 +40,12 @@ async def get_user_profile(user_id: UUID) -> Profile:
     """Fetch the user's Profile row and enforce active account status."""
     profile = await get_profile(user_id)
     if profile is None:
-        raise DueAPIError(
-            status.HTTP_404_NOT_FOUND,
+        raise NotFoundError(
             "profile_not_found",
             "User profile does not exist.",
         )
     if profile.status != UserStatus.ACTIVE:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "account_blocked",
             "Your account has been suspended. Please contact support.",
         )
@@ -59,22 +62,15 @@ async def get_optional_due_account_id(
         user = await get_current_user(credentials)
         profile = await get_user_profile(user.id)
         return profile.due_account_id
-    except DueAPIError as exc:
-        if exc.status_code in (
-            status.HTTP_401_UNAUTHORIZED,
-            status.HTTP_403_FORBIDDEN,
-            status.HTTP_404_NOT_FOUND,
-        ):
-            return None
-        raise
+    except (AuthenticationError, PermissionDeniedError, NotFoundError):
+        return None
 
 
 async def require_due_account(user: CurrentUser) -> tuple[Profile, str]:
     """Ensure the user has an initialized Due account ID and return (profile, due_account_id)."""
     profile = await get_user_profile(user.id)
     if not profile.due_account_id:
-        raise DueAPIError(
-            status.HTTP_409_CONFLICT,
+        raise ConflictError(
             "onboarding_not_started",
             "Complete onboarding account setup before calling this endpoint.",
         )
@@ -94,8 +90,7 @@ async def sync_profile_from_due(
     if updates:
         updated = await update_profile(user_id, **updates)
         if updated is None:
-            raise DueAPIError(
-                status.HTTP_404_NOT_FOUND,
+            raise NotFoundError(
                 "profile_not_found",
                 "User profile does not exist.",
             )
@@ -104,8 +99,7 @@ async def sync_profile_from_due(
         profile = await get_user_profile(user_id)
 
     if profile.status != UserStatus.ACTIVE:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "account_blocked",
             "Your account has been suspended. Please contact support.",
         )
@@ -123,20 +117,17 @@ async def require_verified_user(
         profile = await sync_profile_from_due(user.id, due_account_id, due=due)
 
     if profile.status != UserStatus.ACTIVE:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "account_blocked",
             "Your account has been suspended. Please contact support.",
         )
     if profile.kyc_status != KycStatus.APPROVED:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "kyc_not_approved",
             "Identity verification is not approved yet.",
         )
     if profile.tos_status != TosStatus.ACCEPTED:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "tos_not_accepted",
             "Terms of Service must be accepted first.",
         )
@@ -147,16 +138,14 @@ async def require_admin(x_admin_key: Annotated[str, Header(alias="X-Admin-Key")]
     """Authorize admin callers strictly via the X-Admin-Key header."""
     settings = get_settings()
     if not settings.admin_api_key.strip():
-        raise DueAPIError(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
+        raise ServiceUnavailableError(
             "admin_not_configured",
             "ADMIN_API_KEY is not configured on this server.",
         )
     if not x_admin_key or not hmac.compare_digest(
         x_admin_key.strip(), settings.admin_api_key.strip()
     ):
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
+        raise PermissionDeniedError(
             "admin_required",
             "Valid X-Admin-Key header is required.",
         )

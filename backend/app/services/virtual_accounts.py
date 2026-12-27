@@ -7,7 +7,13 @@ from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
 from app.core.enums import AccountType, EndorsementStatus, VirtualAccountStatus
-from app.core.errors import DueAPIError
+from app.core.errors import (
+    ConflictError,
+    DueUpstreamError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.db.compliance import list_user_endorsements
 from app.db.models import Profile, VirtualAccount
 from app.db.virtual_accounts import (
@@ -65,11 +71,11 @@ async def _resolve_channel_endorsements(
         matching = _extract_matching_channels(all_raw, schema_in, currency_in, account_type)
 
     if not matching:
-        raise DueAPIError(
-            400,
+        raise InvalidInputError(
             "channel_not_available",
             f"{currency_in} bank accounts ({schema_in}) are not available "
             "for your account country.",
+            status_code=400,
         )
 
     endorsement_sets = [
@@ -93,10 +99,10 @@ async def _check_endorsements_approved(
         approved = {e.code for e in synced if e.status == EndorsementStatus.APPROVED}
         missing = sorted(required_codes - approved)
     if missing:
-        raise DueAPIError(
-            400,
+        raise InvalidInputError(
             "endorsement_required",
             f"Required endorsements not approved yet: {', '.join(missing)}",
+            status_code=400,
             fields={"missing_endorsements": missing},
         )
 
@@ -115,8 +121,7 @@ async def _ensure_va_prerequisites(
         {"country": profile.country, "account_type": profile.account_type}
     )
     if not eligibility.eligible:
-        raise DueAPIError(
-            403,
+        raise PermissionDeniedError(
             "rail_ineligible",
             eligibility.reason or "Your account is not eligible for this bank rail.",
             fields={"requirements": list(eligibility.requirements)},
@@ -198,7 +203,7 @@ async def _load_and_refresh_virtual_account(
     _, due_account_id = await require_due_account(user)
     row = await get_user_virtual_account(user.id, virtual_account_id)
     if row is None:
-        raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
+        raise NotFoundError("virtual_account_not_found", "Virtual account not found.")
 
     if (
         refresh or row.status == VirtualAccountStatus.PENDING or not row.details
@@ -208,7 +213,7 @@ async def _load_and_refresh_virtual_account(
             account_id=due_account_id,
         )
         if not isinstance(virtual_account, dict):
-            raise DueAPIError(
+            raise DueUpstreamError(
                 502,
                 "due_malformed_response",
                 "Due API returned an unexpected virtual account payload.",
@@ -251,7 +256,7 @@ async def create_virtual_account(
     profile, due_account_id = await require_verified_user(user, due=client)
     wallet = await get_owned_wallet(user.id, payload.wallet_id)
     if not wallet.due_wallet_id:
-        raise DueAPIError(409, "wallet_not_linked", "Wallet is not linked to Due.")
+        raise ConflictError("wallet_not_linked", "Wallet is not linked to Due.")
 
     due_wallet_id = wallet.due_wallet_id
     schema_in = payload.schema_in.strip().lower()

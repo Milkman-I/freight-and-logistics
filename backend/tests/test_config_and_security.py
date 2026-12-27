@@ -16,7 +16,16 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 
 from app.config import Settings
-from app.core.errors import DueAPIError, due_api_error_handler
+from app.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    DatabaseError,
+    DueUpstreamError,
+    InvalidInputError,
+    RateLimitError,
+    ServiceUnavailableError,
+    app_error_handler,
+)
 from app.core.rate_limit import SlidingWindowRateLimiter, get_client_ip
 from app.core.security import (
     create_access_token,
@@ -117,7 +126,7 @@ def test_argon2id_password_hashing_and_jwt_roundtrip() -> None:
     assert current.email == "jane@example.com"
 
     wrong_secret = make_test_settings(jwt_secret_key="different-secret-key-at-least-32-chars!!")
-    with pytest.raises(DueAPIError) as bad_sig:
+    with pytest.raises(AuthenticationError) as bad_sig:
         decode_access_token(token, wrong_secret)
     assert bad_sig.value.status_code == 401
 
@@ -126,7 +135,7 @@ def test_argon2id_password_hashing_and_jwt_roundtrip() -> None:
         TEST_JWT_SECRET,
         algorithm="HS256",
     )
-    with pytest.raises(DueAPIError) as bad_type:
+    with pytest.raises(AuthenticationError) as bad_type:
         decode_access_token(wrong_type, settings)
     assert bad_type.value.status_code == 401
 
@@ -153,7 +162,7 @@ def test_ec_p256_vault_signing_and_curve_enforcement() -> None:
     sig_bytes = base64.urlsafe_b64decode(sig_b64u + "=" * (-len(sig_b64u) % 4))
     pub.verify(sig_bytes, raw_challenge, ec.ECDSA(hashes.SHA256()))
 
-    with pytest.raises(DueAPIError) as bad_b64:
+    with pytest.raises(DueUpstreamError) as bad_b64:
         sign_ecdsa_p256_base64url(loaded, "!!!not-base64!!!")
     assert bad_b64.value.status_code == 502
 
@@ -188,7 +197,7 @@ def test_rate_limiter_eviction_and_multi_header_xff() -> None:
 
     limiter.check("ip:1.2.3.4", limit=2, window_seconds=10)
     limiter.check("ip:1.2.3.4", limit=2, window_seconds=10)
-    with pytest.raises(DueAPIError) as exc_info:
+    with pytest.raises(RateLimitError) as exc_info:
         limiter.check("ip:1.2.3.4", limit=2, window_seconds=10)
     assert exc_info.value.status_code == 429
     assert exc_info.value.code == "rate_limit_exceeded"
@@ -229,9 +238,9 @@ def test_rate_limiter_eviction_and_multi_header_xff() -> None:
 async def test_error_handler_and_db_error_logging_without_leakage(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    err = DueAPIError(422, "invalid_payload", "Bad input", fields={"country": "invalid"})
+    err = InvalidInputError("invalid_payload", "Bad input", fields={"country": "invalid"})
     req = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
-    resp = await due_api_error_handler(req, err)
+    resp = await app_error_handler(req, err)
     assert resp.status_code == 422
     assert json.loads(resp.body.decode("utf-8")) == {
         "detail": {
@@ -247,13 +256,14 @@ async def test_error_handler_and_db_error_logging_without_leakage(
     oe = OperationalError("SELECT ...", {}, Exception("SECRET_PG_HOST"))
     ge = SQLAlchemyError("SECRET_INTERNAL_SQL")
 
-    for exc, expected_status, expected_code in (
-        (ie, 409, "db_conflict"),
-        (de, 422, "invalid_db_input"),
-        (oe, 503, "database_unavailable"),
-        (ge, 500, "database_error"),
+    for exc, expected_cls, expected_status, expected_code in (
+        (ie, ConflictError, 409, "db_conflict"),
+        (de, InvalidInputError, 422, "invalid_db_input"),
+        (oe, ServiceUnavailableError, 503, "database_unavailable"),
+        (ge, DatabaseError, 500, "database_error"),
     ):
         translated = translate_db_error(exc)
+        assert isinstance(translated, expected_cls)
         assert translated.status_code == expected_status
         assert translated.code == expected_code
         assert "SECRET_" not in translated.message
@@ -267,7 +277,7 @@ def test_validation_helpers_and_schema_edge_cases() -> None:
     assert normalize_wallet_address("EVM:0x" + "A" * 40) == ("evm", "0x" + "a" * 40)
     assert normalize_wallet_address("starknet:0x123abc") == ("starknet", "0x123abc")
     for bad_addr in ("", "evm:", "starknet:", "0x123", "not-hex"):
-        with pytest.raises(DueAPIError) as addr_err:
+        with pytest.raises(InvalidInputError) as addr_err:
             normalize_wallet_address(bad_addr)
         assert addr_err.value.status_code == 422
 
