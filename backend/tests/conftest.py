@@ -22,10 +22,11 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.clients.due import DueClient
+from app.clients.vault import generate_ec_p256_keypair
 from app.config import Settings, get_settings
 from app.core.auth import get_current_user
 from app.core.rate_limit import reset_auth_rate_limiter
-from app.core.security import create_access_token, generate_ec_p256_keypair, hash_password
+from app.core.security import create_access_token, hash_password
 from app.db.models import (
     Base,
     ComplianceSubmission,

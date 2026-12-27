@@ -11,10 +11,9 @@ import respx
 
 from app.banks import GenericBankRail, get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, extract_items, require_field
-from app.clients.vault import VaultClient
+from app.clients.vault import VaultClient, generate_ec_p256_keypair, load_ec_private_key
 from app.core.due_errors import DueErrorCode
 from app.core.errors import DueUpstreamError, InvalidInputError, ServiceUnavailableError
-from app.core.security import generate_ec_p256_keypair
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
 from app.services.pricing import (
     apply_application_fees,
@@ -121,9 +120,7 @@ async def test_vault_client_pattern1_pattern2_caching_and_errors() -> None:
         )
         with patch(
             "app.clients.vault.load_ec_private_key",
-            wraps=__import__(
-                "app.core.security", fromlist=["load_ec_private_key"]
-            ).load_ec_private_key,
+            wraps=load_ec_private_key,
         ) as spy_load:
             assert await vault.sign_hash(vault_key_id="k1", hash_hex="0xaa") == "0xsig1"
             assert await vault.sign_hash(vault_key_id="k1", hash_hex="0xbb") == "0xsig2"

@@ -15,9 +15,9 @@ from app.core.errors import (
 )
 from app.core.rate_limit import enforce_email_rate_limit
 from app.core.security import (
-    DUMMY_PASSWORD_HASH,
     create_access_token,
     generate_opaque_token,
+    get_dummy_password_hash,
     hash_opaque_token,
     hash_password,
     verify_password,
@@ -133,7 +133,8 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
 
     profile = await get_profile_by_canonical_email(canonical)
     if profile is None:
-        await asyncio.to_thread(verify_password, payload.password, DUMMY_PASSWORD_HASH)
+        dummy_hash = await asyncio.to_thread(get_dummy_password_hash)
+        await asyncio.to_thread(verify_password, payload.password, dummy_hash)
         raise AuthenticationError(
             "invalid_credentials",
             "Invalid email or password.",

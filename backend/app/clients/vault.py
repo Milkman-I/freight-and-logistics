@@ -1,18 +1,16 @@
+import base64
+import binascii
 import json
 from typing import Any
 
 from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.due_errors import DueErrorCode
 from app.core.errors import DueUpstreamError, ServiceUnavailableError
-from app.core.security import (
-    load_ec_private_key,
-    sign_ecdsa_p256_base64url,
-    sign_ecdsa_p256_hex,
-)
 
 
 def _extract_challenge_params(exc: DueUpstreamError) -> tuple[str, str]:
@@ -54,6 +52,59 @@ def _build_signed_body(
             },
         },
     }
+
+
+def generate_ec_p256_keypair() -> tuple[ec.EllipticCurvePrivateKey, str, str]:
+    """Generate an EC P-256 keypair returning (private_key, private_pkcs8_pem, public_spki_pem)."""
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_pem = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("utf-8")
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
+    return private_key, private_pem, public_pem
+
+
+def load_ec_private_key(pem_str: str) -> ec.EllipticCurvePrivateKey:
+    """Load an EC P-256 private key from PEM string."""
+    key = serialization.load_pem_private_key(pem_str.encode("utf-8"), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise TypeError("Vault signing key must be an EC P-256 private key")
+    return key
+
+
+def sign_ecdsa_p256_hex(private_key: ec.EllipticCurvePrivateKey, data: bytes) -> str:
+    """Pattern 1 signing: SHA-256 ECDSA signature formatted as lowercase hex."""
+    return private_key.sign(data, ec.ECDSA(hashes.SHA256())).hex()
+
+
+def sign_ecdsa_p256_base64url(private_key: ec.EllipticCurvePrivateKey, client_data_b64: str) -> str:
+    """Pattern 2 signing: decode base64url clientData, sign raw bytes once, encode base64url."""
+    if not client_data_b64:
+        raise DueUpstreamError(
+            502,
+            "vault_challenge_malformed",
+            "Invalid base64url clientData in Due vault challenge.",
+        )
+    padded = client_data_b64 + "=" * (-len(client_data_b64) % 4)
+    try:
+        raw_client_data = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise DueUpstreamError(
+            502,
+            "vault_challenge_malformed",
+            "Invalid base64url clientData in Due vault challenge.",
+        ) from exc
+    sig = private_key.sign(raw_client_data, ec.ECDSA(hashes.SHA256()))
+    return base64.urlsafe_b64encode(sig).rstrip(b"=").decode("utf-8")
 
 
 class VaultClient:

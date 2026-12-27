@@ -7,9 +7,8 @@ import pathlib
 import sys
 
 from app.clients.due import DueClient, extract_items, require_field
-from app.clients.vault import VaultClient
+from app.clients.vault import VaultClient, generate_ec_p256_keypair
 from app.config import get_settings
-from app.core.security import generate_ec_p256_keypair
 
 
 def _update_env_file(

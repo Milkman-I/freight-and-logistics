@@ -15,6 +15,12 @@ from fastapi import Request
 from pydantic import ValidationError
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 
+from app.clients.vault import (
+    generate_ec_p256_keypair,
+    load_ec_private_key,
+    sign_ecdsa_p256_base64url,
+    sign_ecdsa_p256_hex,
+)
 from app.config import Settings
 from app.core.errors import (
     AuthenticationError,
@@ -30,13 +36,9 @@ from app.core.rate_limit import SlidingWindowRateLimiter, get_client_ip
 from app.core.security import (
     create_access_token,
     decode_access_token,
-    generate_ec_p256_keypair,
     generate_opaque_token,
     hash_opaque_token,
     hash_password,
-    load_ec_private_key,
-    sign_ecdsa_p256_base64url,
-    sign_ecdsa_p256_hex,
     verify_password,
 )
 from app.db.session import translate_db_error
