@@ -18,7 +18,10 @@ class BankMenaRail(BaseBankRail):
     compliance_notes = (
         "Requires aed_bank_v1 endorsement.",
         "UAE-resident individuals & UAE mainland companies are ineligible.",
-        "UAE free-zone entities (FZE, FZCO, FZ LLC, DIFC, ADGM) require LICENSE + aeBusinessTradeLicenseV1.",
+        (
+            "UAE free-zone entities (FZE, FZCO, FZ LLC, DIFC, ADGM) "
+            "require LICENSE + aeBusinessTradeLicenseV1."
+        ),
         "Virtual accounts provision asynchronously.",
     )
     display_meta = DisplayMeta(
@@ -26,23 +29,26 @@ class BankMenaRail(BaseBankRail):
         short_title="UAE Account",
         title="UAE Account (AED)",
         rail_label="UAE Local",
-        subtitle="Local AED bank rail · settles to Base USDC",
+        subtitle="UAE local AED bank rail",
         rails=("UAE Local",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("IBAN", "IBAN", required=True, placeholder="AE07 ..."),
+            RecipientFieldSpec(
+                "IBAN",
+                "IBAN",
+                required=True,
+                placeholder="AE07 ...",
+                strip_chars=" ",
+                uppercase=True,
+                pattern=r"^AE\d{21}$",
+                pattern_error="UAE IBAN must start with AE followed by 21 digits.",
+            ),
             RecipientFieldSpec(
                 "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
             ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        iban = self._require_str(details, "IBAN", "IBAN").replace(" ", "").upper()
-        normalized = self._init_normalized_recipient(details)
-        normalized["IBAN"] = iban
-        return normalized
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
         country = str(profile.get("country") or "").upper()

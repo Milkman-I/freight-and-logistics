@@ -1,9 +1,13 @@
+import re
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from app.config import Settings
 from app.core.errors import DueAPIError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
+from app.services.fees import apply_application_fees
 
 
 @dataclass(frozen=True)
@@ -27,8 +31,14 @@ class RecipientFieldSpec:
     required: bool = True
     placeholder: str = ""
     kind: str = "text"
+    strip_chars: str = ""
+    uppercase: bool = False
+    pattern: str | None = None
+    pattern_error: str | None = None
+    default: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, str | bool]:
+        """Serialize UI-facing field metadata for API consumers."""
         return {
             "name": self.name,
             "label": self.label,
@@ -71,28 +81,22 @@ class BaseBankRail:
         rails=("BANK",),
     )
 
-    @staticmethod
-    def _first_detail(details: dict[str, Any], keys: tuple[str, ...]) -> Any:
-        for key in keys:
-            val = details.get(key)
-            if val:
-                return val
-        return None
-
-    def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, Any]:
+    def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, str | None]:
         """Extract normalized virtual_accounts columns from Due's virtual account payload."""
         raw_details = virtual_account.get("details")
         details = raw_details if isinstance(raw_details, dict) else {}
+        bank_name_raw = details.get("bankName")
+        bank_name = str(bank_name_raw).strip() if bank_name_raw else None
         return {
             "routing_number": self._first_detail(details, self.routing_keys),
             "account_number": self._first_detail(details, self.account_keys),
             "iban": self._first_detail(details, self.iban_keys),
-            "bank_name": details.get("bankName"),
+            "bank_name": bank_name,
         }
 
     def build_va_payload(
         self,
-        user_id: str,
+        user_id: str | UUID,
         due_wallet_id: str,
         payload: CreateVirtualAccountRequest,
         *,
@@ -101,15 +105,14 @@ class BaseBankRail:
         currency_out: str,
         settings: Settings,
         fee_bps: int | None = None,
-        fee_amount: float | None = None,
+        fee_amount: Decimal | None = None,
     ) -> dict[str, Any]:
         """Build the Due POST /v1/virtual_accounts request payload."""
-        reference = (
-            payload.reference
-            or f"fl-{user_id[:8]}-{due_wallet_id[-6:]}-{payload.schema_in}-{currency_in.lower()}-{rail_out}"
+        user_prefix = str(user_id)[:8]
+        reference = payload.reference or (
+            f"fl-{user_prefix}-{due_wallet_id[-6:]}-{payload.schema_in}"
+            f"-{currency_in.lower()}-{rail_out}"
         )
-        eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
-        eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
         body: dict[str, Any] = {
             "destination": due_wallet_id,
             "schemaIn": payload.schema_in,
@@ -118,10 +121,7 @@ class BaseBankRail:
             "currencyOut": currency_out,
             "reference": reference,
         }
-        if eff_bps != 0:
-            body["applicationFeeBps"] = eff_bps
-        if eff_amt != 0:
-            body["applicationFeeAmount"] = str(eff_amt)
+        apply_application_fees(body, settings, fee_bps=fee_bps, fee_amount=fee_amount)
         if payload.destination_purpose_code:
             body["destinationPurposeCode"] = payload.destination_purpose_code
         if payload.destination_memo:
@@ -136,47 +136,51 @@ class BaseBankRail:
 
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         """Validate and normalize recipient details before sending to Due."""
-        normalized = dict(details)
-        normalized.setdefault("schema", self.schema)
-        return normalized
+        normalized = self._init_normalized_recipient(details)
+        for spec in self.recipient_fields():
+            if spec.kind == "address":
+                continue
+            raw = details.get(spec.name)
+            if raw is None and spec.default is not None:
+                raw_val = spec.default
+            elif spec.required:
+                raw_val = self._require_str(details, spec.name, spec.label)
+            elif raw is None:
+                continue
+            else:
+                if not isinstance(raw, str):
+                    raise DueAPIError(
+                        422,
+                        "validation_error",
+                        f"{spec.label} must be a string.",
+                        fields={spec.name: "invalid_type"},
+                    )
+                raw_val = raw.strip()
+                if not raw_val:
+                    continue
 
-    def _init_normalized_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        if self.needs_beneficiary_address and "beneficiaryAddress" in details:
-            self._require_beneficiary_address(details)
-        normalized = dict(details)
-        normalized["schema"] = self.schema
-        return normalized
-
-    @staticmethod
-    def _require_str(details: dict[str, Any], key: str, label: str) -> str:
-        val = str(details.get(key) or "").strip()
-        if not val:
-            raise DueAPIError(
-                422,
-                "validation_error",
-                f"{label} is required for this bank rail.",
-                fields={key: "required"},
-            )
-        return val
-
-    @staticmethod
-    def _require_beneficiary_address(details: dict[str, Any]) -> None:
-        addr = details.get("beneficiaryAddress")
-        if not isinstance(addr, dict):
-            raise DueAPIError(
-                422,
-                "validation_error",
-                "Beneficiary address is required for this bank rail.",
-                fields={"beneficiaryAddress": "required"},
-            )
-        for field_name in ("street_line_1", "city", "state", "postal_code", "country"):
-            if not str(addr.get(field_name) or "").strip():
+            val = raw_val.strip()
+            for ch in spec.strip_chars:
+                val = val.replace(ch, "")
+            if spec.uppercase:
+                val = val.upper()
+            if spec.required and not val:
                 raise DueAPIError(
                     422,
                     "validation_error",
-                    f"Beneficiary address '{field_name}' is required.",
-                    fields={f"beneficiaryAddress.{field_name}": "required"},
+                    f"{spec.label} is required for this bank rail.",
+                    fields={spec.name: "required"},
                 )
+            if spec.pattern and not re.fullmatch(spec.pattern, val):
+                msg = spec.pattern_error or f"{spec.label} has an invalid format."
+                raise DueAPIError(
+                    422,
+                    "validation_error",
+                    msg,
+                    fields={spec.name: "invalid_format"},
+                )
+            normalized[spec.name] = val
+        return normalized
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
         """Check rail-specific eligibility rules against the user's profile."""
@@ -203,6 +207,84 @@ class BaseBankRail:
             },
             "recipient_fields": [f.to_dict() for f in self.recipient_fields()],
         }
+
+    @staticmethod
+    def _first_detail(details: dict[str, Any], keys: tuple[str, ...]) -> str | None:
+        for key in keys:
+            val = details.get(key)
+            if val is not None:
+                text = str(val).strip()
+                if text:
+                    return text
+        return None
+
+    def _init_normalized_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
+        if self.needs_beneficiary_address:
+            self._require_beneficiary_address(details)
+        normalized = dict(details)
+        normalized["schema"] = self.schema
+        return normalized
+
+    @staticmethod
+    def _require_str(details: dict[str, Any], key: str, label: str) -> str:
+        raw = details.get(key)
+        if raw is None:
+            raise DueAPIError(
+                422,
+                "validation_error",
+                f"{label} is required for this bank rail.",
+                fields={key: "required"},
+            )
+        if not isinstance(raw, str):
+            raise DueAPIError(
+                422,
+                "validation_error",
+                f"{label} must be a string.",
+                fields={key: "invalid_type"},
+            )
+        val = raw.strip()
+        if not val:
+            raise DueAPIError(
+                422,
+                "validation_error",
+                f"{label} is required for this bank rail.",
+                fields={key: "required"},
+            )
+        return val
+
+    @staticmethod
+    def _require_beneficiary_address(details: dict[str, Any]) -> None:
+        addr = details.get("beneficiaryAddress")
+        if not isinstance(addr, dict):
+            raise DueAPIError(
+                422,
+                "validation_error",
+                "Beneficiary address is required for this bank rail.",
+                fields={"beneficiaryAddress": "required"},
+            )
+        for field_name in ("street_line_1", "city", "state", "postal_code", "country"):
+            raw = addr.get(field_name)
+            if raw is None:
+                raise DueAPIError(
+                    422,
+                    "validation_error",
+                    f"Beneficiary address '{field_name}' is required.",
+                    fields={f"beneficiaryAddress.{field_name}": "required"},
+                )
+            if not isinstance(raw, str):
+                raise DueAPIError(
+                    422,
+                    "validation_error",
+                    f"Beneficiary address '{field_name}' must be a string.",
+                    fields={f"beneficiaryAddress.{field_name}": "invalid_type"},
+                )
+            if not raw.strip():
+                raise DueAPIError(
+                    422,
+                    "validation_error",
+                    f"Beneficiary address '{field_name}' is required.",
+                    fields={f"beneficiaryAddress.{field_name}": "required"},
+                )
 
 
 class GenericBankRail(BaseBankRail):

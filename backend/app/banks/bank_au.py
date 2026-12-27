@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -25,25 +23,29 @@ class BankAURail(BaseBankRail):
         short_title="Australia",
         title="Australian Account (AUD)",
         rail_label="BSB · NPP",
-        subtitle="BSB & NPP · settles to Base USDC",
+        subtitle="Australian BSB & NPP rail",
         rails=("AUD Local",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("bsbCode", "BSB Code", required=True, placeholder="6-digit BSB"),
             RecipientFieldSpec(
-                "accountNumber", "Account Number", required=True, placeholder="Account number"
+                "bsbCode",
+                "BSB Code",
+                required=True,
+                placeholder="6-digit BSB",
+                strip_chars=" -",
+                pattern=r"^\d{6}$",
+                pattern_error="BSB Code must be 6 digits.",
+            ),
+            RecipientFieldSpec(
+                "accountNumber",
+                "Account Number",
+                required=True,
+                placeholder="Account number",
+                strip_chars=" ",
             ),
             RecipientFieldSpec(
                 "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
             ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        bsb = self._require_str(details, "bsbCode", "BSB Code").replace("-", "").replace(" ", "")
-        account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
-        normalized = self._init_normalized_recipient(details)
-        normalized["bsbCode"] = bsb
-        normalized["accountNumber"] = account
-        return normalized

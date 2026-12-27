@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -24,31 +22,28 @@ class BankUKRail(BaseBankRail):
         short_title="UK Account",
         title="UK Account (GBP)",
         rail_label="Faster Payments",
-        subtitle="Faster Payments · settles to Base USDC",
+        subtitle="UK Faster Payments rail",
         rails=("Faster Payments",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec(
-                "sortCode", "Sort Code", required=True, placeholder="6-digit sort code"
+                "sortCode",
+                "Sort Code",
+                required=True,
+                placeholder="6-digit sort code",
+                strip_chars=" -",
+                pattern=r"^\d{6}$",
+                pattern_error="Sort Code must be 6 digits.",
             ),
             RecipientFieldSpec(
                 "accountNumber",
                 "Account Number",
                 required=True,
                 placeholder="8-digit account number",
+                strip_chars=" ",
+                pattern=r"^\d{8}$",
+                pattern_error="UK Account Number must be 8 digits.",
             ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
-        normalized = self._init_normalized_recipient(details)
-        normalized["accountNumber"] = account
-        if details.get("sortCode") is not None:
-            normalized["sortCode"] = (
-                self._require_str(details, "sortCode", "Sort Code")
-                .replace("-", "")
-                .replace(" ", "")
-            )
-        return normalized

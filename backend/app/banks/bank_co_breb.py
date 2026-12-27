@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -21,7 +19,7 @@ class BankCoBrebRail(BaseBankRail):
         short_title="Colombia",
         title="Colombia Account (COP)",
         rail_label="Bre-B",
-        subtitle="Bre-B local rail · settles to Base USDC",
+        subtitle="Colombian Bre-B local rail",
         rails=("Bre-B",),
     )
 
@@ -30,9 +28,3 @@ class BankCoBrebRail(BaseBankRail):
             RecipientFieldSpec("name", "Beneficiary Name", required=True),
             RecipientFieldSpec("key", "Bre-B Key", required=True),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        key = self._require_str(details, "key", "Bre-B Key")
-        normalized = self._init_normalized_recipient(details)
-        normalized["key"] = key
-        return normalized

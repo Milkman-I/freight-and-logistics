@@ -21,10 +21,10 @@ from app.db.wallets import list_user_wallets
 from app.schemas.transfers import CreateTransferRequest, TransferQuoteRequest
 from app.services.compliance import upsert_rfi
 from app.services.fees import get_user_fee
+from app.services.pricing import build_quote_body, compute_usd_amount
 from app.services.wallets import get_owned_wallet
 from app.utils.jwt import decode_jwt_payload
 from app.utils.money import format_decimal, get_transfer_fee, parse_amount
-from app.utils.quotes import build_quote_body, compute_usd_amount
 
 # --- Validation & Limit Helpers ---
 

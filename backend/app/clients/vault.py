@@ -1,6 +1,8 @@
 import json
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.due_errors import DueErrorCode
@@ -32,7 +34,7 @@ def _build_signed_body(
     body: dict[str, Any],
     *,
     cred_id: str,
-    private_key: Any,
+    private_key: ec.EllipticCurvePrivateKey,
     challenge_id: str,
     client_data: str,
 ) -> dict[str, Any]:
@@ -59,20 +61,10 @@ class VaultClient:
     def __init__(self, due: DueClient | None = None, settings: Settings | None = None) -> None:
         self._due = due or get_due_client()
         self._settings = settings or get_settings()
-
-    def _require_signing_config(self) -> tuple[str, Any]:
-        cred_id = self._settings.due_vault_credential_id.strip()
-        pem = self._settings.due_vault_private_key_pem
-        if not cred_id or not pem:
-            raise DueAPIError(
-                503,
-                "vault_signing_not_configured",
-                "DUE_VAULT_CREDENTIAL_ID and DUE_VAULT_PRIVATE_KEY_PEM must be set.",
-            )
-        return cred_id, load_ec_private_key(pem)
+        self._cached_key: tuple[str, ec.EllipticCurvePrivateKey] | None = None
 
     async def register_first_credential(
-        self, *, name: str, private_key: Any, public_pem: str
+        self, *, name: str, private_key: ec.EllipticCurvePrivateKey, public_pem: str
     ) -> dict[str, Any]:
         """Execute Pattern 1 direct JSON signing to register a new vault credential."""
         init = await self._due.post(
@@ -86,7 +78,7 @@ class VaultClient:
             separators=(",", ":"),
         )
         signature_hex = sign_ecdsa_p256_hex(private_key, compact_json.encode("utf-8"))
-        return await self._due.post(
+        resp = await self._due.post(
             "/v1/vaults/credentials",
             json_body={
                 "kind": "Key",
@@ -95,24 +87,13 @@ class VaultClient:
                 "challenge": challenge,
             },
         )
-
-    async def _challenge_response(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Execute Pattern 2 challenge-response flow against a /v1/vaults endpoint."""
-        cred_id, private_key = self._require_signing_config()
-        try:
-            return await self._due.post(path, json_body=body)
-        except DueAPIError as exc:
-            if exc.status_code != 403 or exc.code != DueErrorCode.ACTION_SIGNATURE_REQUIRED:
-                raise
-            challenge_id, client_data = _extract_challenge_params(exc)
-            signed_body = _build_signed_body(
-                body,
-                cred_id=cred_id,
-                private_key=private_key,
-                challenge_id=challenge_id,
-                client_data=client_data,
+        if not isinstance(resp, dict):
+            raise DueAPIError(
+                502,
+                "due_malformed_response",
+                "Due vault credential registration returned an unexpected payload.",
             )
-            return await self._due.post(path, json_body=signed_body)
+        return resp
 
     async def create_vault(self) -> dict[str, Any]:
         """Create a new MPC Vault wallet (`id`: key_..., `address`: 0x...)."""
@@ -125,3 +106,50 @@ class VaultClient:
             {"payload": {"keyId": vault_key_id, "hash": hash_hex}},
         )
         return str(require_field(resp, "signature", context="vault sign"))
+
+    def _require_signing_config(self) -> tuple[str, ec.EllipticCurvePrivateKey]:
+        cred_id = self._settings.due_vault_credential_id.strip()
+        pem = self._settings.due_vault_private_key_pem
+        if not cred_id or not pem:
+            raise DueAPIError(
+                503,
+                "vault_signing_not_configured",
+                "DUE_VAULT_CREDENTIAL_ID and DUE_VAULT_PRIVATE_KEY_PEM must be set.",
+            )
+        if self._cached_key is not None and self._cached_key[0] == pem:
+            return cred_id, self._cached_key[1]
+        try:
+            key = load_ec_private_key(pem)
+        except (ValueError, TypeError) as exc:
+            raise DueAPIError(
+                503,
+                "vault_signing_invalid",
+                "Configured DUE_VAULT_PRIVATE_KEY_PEM is invalid.",
+            ) from exc
+        self._cached_key = (pem, key)
+        return cred_id, key
+
+    async def _challenge_response(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Execute Pattern 2 challenge-response flow against a /v1/vaults endpoint."""
+        cred_id, private_key = self._require_signing_config()
+        try:
+            resp = await self._due.post(path, json_body=body)
+        except DueAPIError as exc:
+            if exc.status_code != 403 or exc.code != DueErrorCode.ACTION_SIGNATURE_REQUIRED:
+                raise
+            challenge_id, client_data = _extract_challenge_params(exc)
+            signed_body = _build_signed_body(
+                body,
+                cred_id=cred_id,
+                private_key=private_key,
+                challenge_id=challenge_id,
+                client_data=client_data,
+            )
+            resp = await self._due.post(path, json_body=signed_body)
+        if not isinstance(resp, dict):
+            raise DueAPIError(
+                502,
+                "due_malformed_response",
+                f"Due vault response from {path} must be a JSON object.",
+            )
+        return resp

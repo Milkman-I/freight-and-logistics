@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -31,21 +29,32 @@ class BankSwiftRail(BaseBankRail):
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec(
-                "swiftCode", "SWIFT / BIC Code", required=True, placeholder="BOFAUS3N"
+                "swiftCode",
+                "SWIFT / BIC Code",
+                required=True,
+                placeholder="BOFAUS3N",
+                strip_chars=" ",
+                uppercase=True,
+                pattern=r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$",
+                pattern_error="SWIFT / BIC Code must be 8 or 11 characters.",
             ),
-            RecipientFieldSpec("swiftAccountNumber", "Account Number / IBAN", required=True),
-            RecipientFieldSpec("currency", "Currency", required=True, placeholder="USD"),
+            RecipientFieldSpec(
+                "swiftAccountNumber",
+                "Account Number / IBAN",
+                required=True,
+                strip_chars=" ",
+            ),
+            RecipientFieldSpec(
+                "currency",
+                "Currency",
+                required=True,
+                placeholder="USD",
+                uppercase=True,
+                pattern=r"^[A-Z]{3}$",
+                pattern_error="Currency must be a 3-letter ISO code.",
+                default="USD",
+            ),
             RecipientFieldSpec(
                 "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
             ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        swift_code = self._require_str(details, "swiftCode", "SWIFT / BIC Code").upper()
-        acct = self._require_str(details, "swiftAccountNumber", "SWIFT Account Number")
-        currency = str(details.get("currency") or "USD").strip().upper()
-        normalized = self._init_normalized_recipient(details)
-        normalized["swiftCode"] = swift_code
-        normalized["swiftAccountNumber"] = acct
-        normalized["currency"] = currency
-        return normalized

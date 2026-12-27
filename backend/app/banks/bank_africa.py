@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -25,21 +23,13 @@ class BankAfricaRail(BaseBankRail):
         short_title="Nigeria",
         title="Nigeria Account (NGN)",
         rail_label="NGN Local",
-        subtitle="Local NGN rail · settles to Base USDC",
+        subtitle="Nigerian local NGN rail",
         rails=("NGN Local",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec("financialInstitutionId", "Bank / Institution", required=True),
-            RecipientFieldSpec("accountNumber", "Account Number", required=True),
+            RecipientFieldSpec("accountNumber", "Account Number", required=True, strip_chars=" "),
             RecipientFieldSpec("accountName", "Account Holder Name", required=True),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        inst = self._require_str(details, "financialInstitutionId", "Bank / Institution")
-        account = self._require_str(details, "accountNumber", "Account Number").replace(" ", "")
-        normalized = self._init_normalized_recipient(details)
-        normalized["financialInstitutionId"] = inst
-        normalized["accountNumber"] = account
-        return normalized

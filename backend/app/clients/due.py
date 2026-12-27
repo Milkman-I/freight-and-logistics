@@ -1,10 +1,15 @@
 import asyncio
 import logging
+import math
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Self
 
 import httpx
 
 from app.config import Settings, get_settings
+from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueAPIError
 
 logger = logging.getLogger(__name__)
@@ -32,6 +37,28 @@ def extract_items(raw: Any, key: str = "items") -> list[dict[str, Any]]:
     else:
         items = []
     return [item for item in items if isinstance(item, dict)]
+
+
+def _parse_retry_after(header_value: str | None, attempt: int) -> float:
+    """Parse an HTTP Retry-After header (seconds or HTTP-date), clamped to [0.0, 5.0]."""
+    raw = (header_value or "").strip()
+    if raw:
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                dt = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                dt = None
+            if dt is not None:
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                delta = (dt - datetime.now(UTC)).total_seconds()
+                return max(0.0, min(delta, 5.0))
+        else:
+            if math.isfinite(seconds):
+                return max(0.0, min(seconds, 5.0))
+    return min(0.25 * (2**attempt), 5.0)
 
 
 # --- Client ---
@@ -139,11 +166,10 @@ class DueClient:
 
             if res.status_code != 429 or attempt == 3:
                 break
-            retry_after = res.headers.get("Retry-After", "")
-            delay = float(retry_after) if retry_after.isdigit() else 0.25 * (2**attempt)
-            await asyncio.sleep(min(delay, 5.0))
+            await asyncio.sleep(_parse_retry_after(res.headers.get("Retry-After"), attempt))
 
-        assert res is not None
+        if res is None:
+            raise DueAPIError(502, "due_network_error", "Failed to reach Due API.")
 
         self._raise_for_response(res)
         if not res.content:
@@ -174,6 +200,33 @@ class DueClient:
             "POST", path, params=params, json_body=json_body, account_id=account_id
         )
 
+    async def post_or_recover(
+        self,
+        path: str,
+        *,
+        json_body: Any,
+        conflict_codes: tuple[DueErrorCode, ...],
+        recover: Callable[[], Awaitable[dict[str, Any] | None]],
+        account_id: str | None = None,
+    ) -> dict[str, Any]:
+        """POST to Due, recovering an existing resource on matching conflict errors."""
+        try:
+            resp = await self.post(path, json_body=json_body, account_id=account_id)
+        except DueAPIError as exc:
+            if not is_due_conflict(exc, *conflict_codes):
+                raise
+            recovered = await recover()
+            if recovered is not None:
+                return recovered
+            raise
+        if not isinstance(resp, dict):
+            raise DueAPIError(
+                502,
+                "due_malformed_response",
+                f"Due API response from POST {path} must be a JSON object.",
+            )
+        return resp
+
     async def delete(self, path: str, *, account_id: str | None = None) -> Any:
         """Send an authenticated DELETE request to Due /v1."""
         return await self.request("DELETE", path, account_id=account_id)
@@ -190,15 +243,27 @@ class DueClient:
         """Fetch all pages of a Due list endpoint using cursor pagination."""
         results: list[dict[str, Any]] = []
         cursor: str | None = None
+        seen_cursors: set[str] = set()
         for _ in range(max_pages):
             page_params = dict(params or {})
             if cursor:
                 page_params["next"] = cursor
             raw = await self.get(path, params=page_params or None, account_id=account_id)
             results.extend(extract_items(raw, key=key))
-            cursor = raw.get("next") if isinstance(raw, dict) else None
-            if not cursor:
+            next_cursor = raw.get("next") if isinstance(raw, dict) else None
+            if not next_cursor:
+                cursor = None
                 break
+            cursor_str = str(next_cursor)
+            if cursor_str in seen_cursors:
+                logger.warning(
+                    "Due pagination returned repeated cursor %r on %s; stopping",
+                    cursor_str,
+                    path,
+                )
+                break
+            seen_cursors.add(cursor_str)
+            cursor = cursor_str
         else:
             if cursor:
                 logger.warning("Due pagination truncated after %s pages on %s", max_pages, path)

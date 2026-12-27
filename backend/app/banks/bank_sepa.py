@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -23,17 +21,20 @@ class BankSEPARail(BaseBankRail):
         short_title="European IBAN",
         title="European IBAN (EUR)",
         rail_label="SEPA Instant",
-        subtitle="SEPA & SEPA Instant · settles to Base EURC",
+        subtitle="SEPA & SEPA Instant euro rail",
         rails=("SEPA",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("IBAN", "IBAN", required=True, placeholder="DE89 3704 ..."),
+            RecipientFieldSpec(
+                "IBAN",
+                "IBAN",
+                required=True,
+                placeholder="DE89 3704 ...",
+                strip_chars=" ",
+                uppercase=True,
+                pattern=r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$",
+                pattern_error="IBAN format is invalid.",
+            ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        iban = self._require_str(details, "IBAN", "IBAN").replace(" ", "").upper()
-        normalized = self._init_normalized_recipient(details)
-        normalized["IBAN"] = iban
-        return normalized

@@ -31,30 +31,32 @@ class BankUSRail(BaseBankRail):
         short_title="US Checking",
         title="US Checking (USD)",
         rail_label="ACH · Wire",
-        subtitle="ACH & Wire · settles to Base USDC",
+        subtitle="ACH & FedWire domestic rail",
         rails=("ACH", "Wire"),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
             RecipientFieldSpec(
-                "routingNumber", "ABA Routing Number", required=True, placeholder="9-digit routing"
+                "routingNumber",
+                "ABA Routing Number",
+                required=True,
+                placeholder="9-digit routing",
+                strip_chars=" -",
+                pattern=r"^\d{9}$",
+                pattern_error="ABA Routing Number must be 9 digits.",
             ),
             RecipientFieldSpec(
-                "accountNumber", "Account Number", required=True, placeholder="Account number"
+                "accountNumber",
+                "Account Number",
+                required=True,
+                placeholder="Account number",
+                strip_chars=" ",
             ),
             RecipientFieldSpec(
                 "beneficiaryAddress", "Beneficiary Address", required=True, kind="address"
             ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        routing = self._require_str(details, "routingNumber", "ABA Routing Number")
-        account = self._require_str(details, "accountNumber", "Account Number")
-        normalized = self._init_normalized_recipient(details)
-        normalized["routingNumber"] = routing
-        normalized["accountNumber"] = account
-        return normalized
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
         country = str(profile.get("country") or "").upper()

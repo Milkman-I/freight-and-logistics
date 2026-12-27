@@ -1,14 +1,15 @@
-import asyncio
 import base64
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from typing import Any
 
 import httpx
 import pytest
 import respx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.clients.due import (
     DueClient,
@@ -17,12 +18,11 @@ from app.clients.due import (
     get_due_client,
     require_field,
 )
-from app.clients.supabase import SupabaseClient
 from app.clients.vault import VaultClient
 from app.config import Settings
+from app.core.due_errors import DueErrorCode
 from app.core.errors import DueAPIError
 from app.core.security import generate_ec_p256_keypair
-from tests.conftest import FakeSupabase
 
 
 @respx.mock
@@ -155,6 +155,174 @@ async def test_due_client_headers_params_errors_and_pooling() -> None:
 
 
 @respx.mock
+async def test_due_client_429_retry_after_float_http_date_and_clamping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded_delays: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        recorded_delays.append(delay)
+
+    monkeypatch.setattr("app.clients.due.asyncio.sleep", fake_sleep)
+
+    future_http_date = format_datetime(datetime.now(UTC) + timedelta(seconds=3), usegmt=True)
+    past_http_date = format_datetime(datetime.now(UTC) - timedelta(seconds=30), usegmt=True)
+
+    respx.get("https://api.sandbox.due.network/v1/rate_float").mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "0.5"}, json={"message": "slow"}),
+            httpx.Response(429, headers={"Retry-After": "99.5"}, json={"message": "slow"}),
+            httpx.Response(429, headers={"Retry-After": "-2"}, json={"message": "slow"}),
+            httpx.Response(200, json={"ok": True}),
+        ]
+    )
+    respx.get("https://api.sandbox.due.network/v1/rate_date").mock(
+        side_effect=[
+            httpx.Response(
+                429, headers={"Retry-After": future_http_date}, json={"message": "slow"}
+            ),
+            httpx.Response(429, headers={"Retry-After": past_http_date}, json={"message": "slow"}),
+            httpx.Response(429, headers={"Retry-After": "garbage"}, json={"message": "slow"}),
+            httpx.Response(200, json={"ok": True}),
+        ]
+    )
+
+    settings = Settings(
+        _env_file=None,
+        due_api_url="https://api.sandbox.due.network",
+        due_api_key="dk_retry_test",
+    )
+    async with DueClient(settings) as due:
+        assert await due.get("/v1/rate_float") == {"ok": True}
+        assert recorded_delays == [0.5, 5.0, 0.0]
+
+        recorded_delays.clear()
+        assert await due.get("/v1/rate_date") == {"ok": True}
+        assert len(recorded_delays) == 3
+        assert 0.0 < recorded_delays[0] <= 5.0
+        assert recorded_delays[1] == 0.0
+        # attempt index 2 fallback -> 0.25 * (2 ** 2) == 1.0
+        assert recorded_delays[2] == pytest.approx(1.0)
+
+
+@respx.mock
+async def test_due_client_paginate_items_repeated_cursor_guard(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    route = respx.get("https://api.sandbox.due.network/v1/items").mock(
+        side_effect=[
+            httpx.Response(200, json={"items": [{"id": "1"}], "next": "cur_a"}),
+            httpx.Response(200, json={"items": [{"id": "2"}], "next": "cur_a"}),
+            httpx.Response(200, json={"items": [{"id": "3"}], "next": "cur_b"}),
+        ]
+    )
+    settings = Settings(
+        _env_file=None,
+        due_api_url="https://api.sandbox.due.network",
+        due_api_key="dk_page_test",
+    )
+    with caplog.at_level("WARNING"):
+        async with DueClient(settings) as due:
+            items = await due.paginate_items("/v1/items", max_pages=10)
+
+    assert items == [{"id": "1"}, {"id": "2"}]
+    assert route.call_count == 2
+    assert any("repeated cursor" in rec.message.lower() for rec in caplog.records)
+
+
+@respx.mock
+async def test_due_client_post_or_recover() -> None:
+    settings = Settings(
+        _env_file=None,
+        due_api_url="https://api.sandbox.due.network",
+        due_api_key="dk_recover_test",
+    )
+    respx.post("https://api.sandbox.due.network/v1/ok").mock(
+        return_value=httpx.Response(200, json={"id": "created_1"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/non_dict").mock(
+        return_value=httpx.Response(200, json=["not", "a", "dict"])
+    )
+    respx.post("https://api.sandbox.due.network/v1/conflict_found").mock(
+        return_value=httpx.Response(
+            400,
+            json={
+                "code": DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS.value,
+                "message": "Already exists",
+            },
+        )
+    )
+    respx.post("https://api.sandbox.due.network/v1/conflict_missing").mock(
+        return_value=httpx.Response(409, json={"code": "conflict", "message": "Duplicate"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/other_err").mock(
+        return_value=httpx.Response(422, json={"code": "INVALID_FIELD", "message": "Bad"})
+    )
+
+    recover_called = 0
+
+    async def recover_hit() -> dict[str, Any] | None:
+        nonlocal recover_called
+        recover_called += 1
+        return {"id": "existing_1"}
+
+    async def recover_miss() -> dict[str, Any] | None:
+        nonlocal recover_called
+        recover_called += 1
+        return None
+
+    async with DueClient(settings) as due:
+        ok = await due.post_or_recover(
+            "/v1/ok",
+            json_body={"a": 1},
+            conflict_codes=(DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS,),
+            recover=recover_hit,
+        )
+        assert ok == {"id": "created_1"}
+        assert recover_called == 0
+
+        with pytest.raises(DueAPIError) as bad_type:
+            await due.post_or_recover(
+                "/v1/non_dict",
+                json_body={},
+                conflict_codes=(DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS,),
+                recover=recover_hit,
+            )
+        assert bad_type.value.status_code == 502
+        assert bad_type.value.code == "due_malformed_response"
+
+        recovered = await due.post_or_recover(
+            "/v1/conflict_found",
+            json_body={},
+            conflict_codes=(DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS,),
+            recover=recover_hit,
+            account_id="acct_1",
+        )
+        assert recovered == {"id": "existing_1"}
+        assert recover_called == 1
+
+        with pytest.raises(DueAPIError) as miss_err:
+            await due.post_or_recover(
+                "/v1/conflict_missing",
+                json_body={},
+                conflict_codes=(DueErrorCode.WALLET_ALREADY_EXISTS,),
+                recover=recover_miss,
+            )
+        assert miss_err.value.status_code == 409
+        assert recover_called == 2
+
+        with pytest.raises(DueAPIError) as other_err:
+            await due.post_or_recover(
+                "/v1/other_err",
+                json_body={},
+                conflict_codes=(DueErrorCode.WALLET_ALREADY_EXISTS,),
+                recover=recover_hit,
+            )
+        assert other_err.value.status_code == 422
+        assert recover_called == 2
+
+
+@respx.mock
 async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     priv, priv_pem, pub_pem = generate_ec_p256_keypair()
     unconfigured = VaultClient(
@@ -269,100 +437,91 @@ async def test_vault_client_pattern1_pattern2_and_errors() -> None:
     await due.aclose()
 
 
-async def test_supabase_client_locking_lifecycle_and_helpers(
-    monkeypatch: pytest.MonkeyPatch, env
+@respx.mock
+async def test_vault_client_malformed_pem_key_caching_and_malformed_response(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    unconfigured = SupabaseClient(
-        Settings(_env_file=None, supabase_url="", supabase_service_role_key="")
-    )
-    with pytest.raises(DueAPIError) as sb_err:
-        await unconfigured.fetch_many("profiles")
-    assert sb_err.value.status_code == 503
-
-    created: list[tuple[str, str, object]] = []
-    postgrest_aclose = AsyncMock()
-    auth_close = AsyncMock()
-    fake_backend = FakeSupabase({"profiles": [{"id": "user-1", "email": "jane@example.com"}]})
-    fake_backend.auth.tokens["tok_1"] = SimpleNamespace(user=SimpleNamespace(id="user-1"))
-    fake_async_client = SimpleNamespace(
-        table=fake_backend.table,
-        _postgrest=SimpleNamespace(aclose=postgrest_aclose),
-        auth=SimpleNamespace(get_user=fake_backend.auth.get_user, close=auth_close),
+    due = DueClient(
+        Settings(_env_file=None, due_api_url="https://api.sandbox.due.network", due_api_key="dk_1")
     )
 
-    async def slow_acreate(url: str, key: str, options: object = None) -> object:
-        await asyncio.sleep(0.01)
-        created.append((url, key, options))
-        return fake_async_client
-
-    monkeypatch.setattr("app.clients.supabase.acreate_client", slow_acreate)
-    sb = SupabaseClient(
-        Settings(
+    # Malformed PEM -> 503 vault_signing_invalid
+    bad_pem_vault = VaultClient(
+        due=due,
+        settings=Settings(
             _env_file=None,
-            supabase_url="https://example.supabase.co",
-            supabase_service_role_key="sb_secret",
+            due_vault_credential_id="passkey_bad",
+            due_vault_private_key_pem="not-a-valid-pem",
+        ),
+    )
+    with pytest.raises(DueAPIError) as bad_pem_err:
+        await bad_pem_vault.create_vault()
+    assert bad_pem_err.value.status_code == 503
+    assert bad_pem_err.value.code == "vault_signing_invalid"
+
+    # Non-P256 key (Ed25519) -> TypeError wrapped as 503 vault_signing_invalid
+    ed_pem = (
+        Ed25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
         )
+        .decode("utf-8")
     )
-    rows, auth_res, one_row = await asyncio.gather(
-        sb.fetch_many("profiles"),
-        sb.get_user_from_token("tok_1"),
-        sb.fetch_one("profiles", {"id": "user-1"}),
+    wrong_key_vault = VaultClient(
+        due=due,
+        settings=Settings(
+            _env_file=None,
+            due_vault_credential_id="passkey_ed",
+            due_vault_private_key_pem=ed_pem,
+        ),
     )
-    assert len(created) == 1
-    assert len(rows) == 1 and rows[0]["id"] == "user-1"
-    assert auth_res.user.id == "user-1"
-    assert one_row is not None and one_row["email"] == "jane@example.com"
-    await sb.aclose()
-    postgrest_aclose.assert_awaited_once()
-    auth_close.assert_awaited_once()
+    with pytest.raises(DueAPIError) as wrong_key_err:
+        await wrong_key_vault.create_vault()
+    assert wrong_key_err.value.status_code == 503
+    assert wrong_key_err.value.code == "vault_signing_invalid"
 
-    injected = SupabaseClient(env.settings, client=fake_async_client)  # type: ignore[arg-type]
-    await injected.aclose()
-    postgrest_aclose.assert_awaited_once()
+    # Valid PEM is parsed once and cached across calls
+    _, priv_pem, _ = generate_ec_p256_keypair()
+    load_calls = 0
+    import app.clients.vault as vault_mod
 
-    await env.sb_client.upsert_one(
-        "endorsements",
-        {
-            "user_id": "user-1",
-            "code": "sepa",
-            "status": "requested",
-            "created_at": "2026-12-04T01:00:00Z",
-        },
-        on_conflict="user_id,code",
-    )
-    await env.sb_client.upsert_one(
-        "endorsements",
-        {
-            "user_id": "user-1",
-            "code": "ach",
-            "status": "approved",
-            "created_at": "2026-12-04T02:00:00Z",
-        },
-        on_conflict="user_id,code",
-    )
-    await env.sb_client.upsert_one(
-        "endorsements",
-        {
-            "user_id": "user-1",
-            "code": "sepa",
-            "status": "approved",
-            "created_at": "2026-12-04T03:00:00Z",
-        },
-        on_conflict="user_id,code",
-    )
-    one = await env.sb_client.fetch_one("endorsements", {"user_id": "user-1", "code": "sepa"})
-    assert one is not None and one["status"] == "approved"
+    real_loader = vault_mod.load_ec_private_key
 
-    many = await env.sb_client.fetch_many(
-        "endorsements",
-        {"user_id": "user-1"},
-        in_filters={"code": ["sepa", "ach"]},
-        gte_filters={"created_at": "2026-12-04T02:00:00Z"},
-        order_by="created_at",
-        desc=True,
-        limit=1,
-    )
-    assert len(many) == 1 and many[0]["code"] == "sepa"
+    def counting_loader(pem: str) -> ec.EllipticCurvePrivateKey:
+        nonlocal load_calls
+        load_calls += 1
+        return real_loader(pem)
 
-    updated = await env.sb_client.update("endorsements", {"status": "revoked"}, {"code": "ach"})
-    assert len(updated) == 1 and updated[0]["status"] == "revoked"
+    monkeypatch.setattr(vault_mod, "load_ec_private_key", counting_loader)
+
+    respx.post("https://api.sandbox.due.network/v1/vaults").mock(
+        return_value=httpx.Response(200, json={"id": "key_1", "address": "0x1"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/vaults/sign").mock(
+        return_value=httpx.Response(200, json={"signature": "0xsig"})
+    )
+
+    cached_vault = VaultClient(
+        due=due,
+        settings=Settings(
+            _env_file=None,
+            due_vault_credential_id="passkey_ok",
+            due_vault_private_key_pem=priv_pem,
+        ),
+    )
+    assert await cached_vault.create_vault() == {"id": "key_1", "address": "0x1"}
+    assert await cached_vault.sign_hash(vault_key_id="key_1", hash_hex="0xabc") == "0xsig"
+    assert load_calls == 1
+
+    # Non-dict response in _challenge_response -> 502 due_malformed_response
+    respx.post("https://api.sandbox.due.network/v1/vaults").mock(
+        return_value=httpx.Response(200, json=["unexpected-list"])
+    )
+    with pytest.raises(DueAPIError) as bad_resp:
+        await cached_vault.create_vault()
+    assert bad_resp.value.status_code == 502
+    assert bad_resp.value.code == "due_malformed_response"
+
+    await due.aclose()

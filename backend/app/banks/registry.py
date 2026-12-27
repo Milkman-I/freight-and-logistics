@@ -31,7 +31,7 @@ _REGISTRY: dict[str, BaseBankRail] = {_bank.schema: _bank for _bank in _CANONICA
 def get_bank_rail(schema: str) -> BaseBankRail:
     """Return the bank rail module for a Due schema, or a generic fallback."""
     key = (schema or "").strip().lower()
-    return _REGISTRY.get(key) or GenericBankRail(schema)
+    return _REGISTRY.get(key) or GenericBankRail(key)
 
 
 def list_bank_rails() -> list[BaseBankRail]:

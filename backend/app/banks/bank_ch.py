@@ -1,5 +1,3 @@
-from typing import Any
-
 from app.banks.base import BaseBankRail, DisplayMeta, RecipientFieldSpec
 
 
@@ -23,17 +21,20 @@ class BankCHRail(BaseBankRail):
         short_title="Switzerland",
         title="Swiss Account (CHF)",
         rail_label="SIC · ACH",
-        subtitle="Swiss SIC · settles to Base USDC",
+        subtitle="Swiss SIC domestic rail",
         rails=("SIC",),
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         return [
-            RecipientFieldSpec("IBAN", "Swiss IBAN", required=True, placeholder="CH93 ..."),
+            RecipientFieldSpec(
+                "IBAN",
+                "Swiss IBAN",
+                required=True,
+                placeholder="CH93 ...",
+                strip_chars=" ",
+                uppercase=True,
+                pattern=r"^CH\d{2}[A-Z0-9]{17}$",
+                pattern_error="Swiss IBAN must start with CH and be 21 characters.",
+            ),
         ]
-
-    def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
-        iban = self._require_str(details, "IBAN", "Swiss IBAN").replace(" ", "").upper()
-        normalized = self._init_normalized_recipient(details)
-        normalized["IBAN"] = iban
-        return normalized
