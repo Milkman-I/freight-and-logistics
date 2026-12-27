@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from app.config import Settings, get_settings
+from app.core.enums import AccountType, KycStatus, UserStatus
 from app.core.errors import DueAPIError
 from app.db.models import Profile
 from app.db.profiles import get_profile, list_profiles, update_profile
@@ -27,11 +28,13 @@ def _format_user_fee_row(profile: Profile, settings: Settings) -> AdminUserRespo
         id=profile.id,
         email=profile.email,
         full_name=profile.full_name,
-        account_type=profile.account_type,
+        account_type=AccountType(profile.account_type)
+        if profile.account_type is not None
+        else None,
         country=profile.country,
         due_account_id=profile.due_account_id,
-        kyc_status=profile.kyc_status,
-        status=profile.status,
+        kyc_status=KycStatus(profile.kyc_status),
+        status=UserStatus(profile.status),
         app_fee_bps=effective_bps,
         app_fee_amount=effective_amt,
         effective_app_fee_bps=effective_bps,

@@ -3,18 +3,13 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 
-AccountType = Literal["individual", "business"]
-KycStatus = Literal["not_started", "incomplete", "under_review", "approved", "rejected"]
-TosStatus = Literal["pending", "accepted"]
-EndorsementStatus = Literal[
-    "requested",
-    "processing",
-    "awaiting_approval",
-    "approved",
-    "processing_error",
-    "rejected",
-    "revoked",
-]
+from app.core.enums import (
+    AccountType,
+    EndorsementStatus,
+    KycStatus,
+    SubmissionStatus,
+    TosStatus,
+)
 
 
 def _validate_http_url(value: str | None) -> str | None:
@@ -118,7 +113,7 @@ class ComplianceTask(BaseModel):
     subject_kind: str | None = None
     is_video_id: bool = False
     attempt_number: int = 1
-    status: str
+    status: SubmissionStatus
 
 
 class EndorsementSummary(BaseModel):

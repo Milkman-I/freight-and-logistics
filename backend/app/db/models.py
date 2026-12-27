@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,8 +29,27 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeEngine
 
+from app.core.enums import (
+    AccountType,
+    EndorsementStatus,
+    KycStatus,
+    NetworkFamily,
+    SubmissionStatus,
+    TosStatus,
+    TransferDirection,
+    UserStatus,
+    VirtualAccountStatus,
+    WalletKind,
+)
+
 _JSON_TYPE = JSON().with_variant(JSONB(), "postgresql")
 _BIGINT_PK_TYPE = BigInteger().with_variant(Integer(), "sqlite")
+
+
+def _in_check(column: str, enum_cls: type[StrEnum]) -> str:
+    """Build a SQL IN (...) predicate from a StrEnum's values."""
+    values = ", ".join(f"'{member.value}'" for member in enum_cls)
+    return f"{column} IN ({values})"
 
 
 class _SqliteNumeric(TypeDecorator[Decimal]):
@@ -74,7 +94,7 @@ class Profile(Base):
     __tablename__ = "profiles"
     __table_args__ = (
         CheckConstraint(
-            "account_type IS NULL OR account_type IN ('individual', 'business')",
+            f"account_type IS NULL OR {_in_check('account_type', AccountType)}",
             name="profiles_account_type_check",
         ),
         CheckConstraint(
@@ -82,15 +102,15 @@ class Profile(Base):
             name="profiles_country_check",
         ),
         CheckConstraint(
-            "kyc_status IN ('not_started', 'incomplete', 'under_review', 'approved', 'rejected')",
+            _in_check("kyc_status", KycStatus),
             name="profiles_kyc_status_check",
         ),
         CheckConstraint(
-            "tos_status IN ('pending', 'accepted')",
+            _in_check("tos_status", TosStatus),
             name="profiles_tos_status_check",
         ),
         CheckConstraint(
-            "status IN ('active', 'deactivated')",
+            _in_check("status", UserStatus),
             name="profiles_status_check",
         ),
         CheckConstraint(
@@ -116,16 +136,25 @@ class Profile(Base):
     category: Mapped[str | None] = mapped_column(Text, nullable=True)
     due_account_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     kyc_status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="not_started", server_default="not_started"
+        Text,
+        nullable=False,
+        default=KycStatus.NOT_STARTED.value,
+        server_default=KycStatus.NOT_STARTED.value,
     )
     tos_status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="pending", server_default="pending"
+        Text,
+        nullable=False,
+        default=TosStatus.PENDING.value,
+        server_default=TosStatus.PENDING.value,
     )
     tos_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="active", server_default="active"
+        Text,
+        nullable=False,
+        default=UserStatus.ACTIVE.value,
+        server_default=UserStatus.ACTIVE.value,
     )
     app_fee_bps: Mapped[int] = mapped_column(
         Integer, nullable=False, default=250, server_default="250"
@@ -191,9 +220,9 @@ class Wallet(Base):
 
     __tablename__ = "wallets"
     __table_args__ = (
-        CheckConstraint("kind IN ('due_vault', 'external')", name="wallets_kind_check"),
+        CheckConstraint(_in_check("kind", WalletKind), name="wallets_kind_check"),
         CheckConstraint(
-            "network_family IN ('evm', 'starknet')",
+            _in_check("network_family", NetworkFamily),
             name="wallets_network_family_check",
         ),
         UniqueConstraint("user_id", "address", name="wallets_user_address_uidx"),
@@ -225,7 +254,10 @@ class Wallet(Base):
     due_vault_key_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     address: Mapped[str] = mapped_column(Text, nullable=False)
     network_family: Mapped[str] = mapped_column(
-        Text, nullable=False, default="evm", server_default="evm"
+        Text,
+        nullable=False,
+        default=NetworkFamily.EVM.value,
+        server_default=NetworkFamily.EVM.value,
     )
     is_primary: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
@@ -248,8 +280,7 @@ class Endorsement(Base):
     __tablename__ = "endorsements"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('requested', 'processing', 'awaiting_approval', 'approved', "
-            "'processing_error', 'rejected', 'revoked')",
+            _in_check("status", EndorsementStatus),
             name="endorsements_status_check",
         ),
         UniqueConstraint("user_id", "code", name="endorsements_user_code_uidx"),
@@ -266,7 +297,10 @@ class Endorsement(Base):
     )
     code: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="requested", server_default="requested"
+        Text,
+        nullable=False,
+        default=EndorsementStatus.REQUESTED.value,
+        server_default=EndorsementStatus.REQUESTED.value,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -307,7 +341,10 @@ class InformationRequest(Base):
         Integer, nullable=False, default=1, server_default="1"
     )
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="requested", server_default="requested"
+        Text,
+        nullable=False,
+        default=EndorsementStatus.REQUESTED.value,
+        server_default=EndorsementStatus.REQUESTED.value,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -327,7 +364,7 @@ class ComplianceSubmission(Base):
     __tablename__ = "compliance_submissions"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('open', 'processing', 'completed')",
+            _in_check("status", SubmissionStatus),
             name="compliance_submissions_status_check",
         ),
         Index("compliance_submissions_user_status_idx", "user_id", "status"),
@@ -348,7 +385,12 @@ class ComplianceSubmission(Base):
     is_video_id: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
-    status: Mapped[str] = mapped_column(Text, nullable=False, default="open", server_default="open")
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default=SubmissionStatus.OPEN.value,
+        server_default=SubmissionStatus.OPEN.value,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -367,7 +409,7 @@ class VirtualAccount(Base):
     __tablename__ = "virtual_accounts"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'active', 'failed', 'deactivated')",
+            _in_check("status", VirtualAccountStatus),
             name="virtual_accounts_status_check",
         ),
         Index("virtual_accounts_user_created_idx", "user_id", "created_at"),
@@ -402,7 +444,10 @@ class VirtualAccount(Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="pending", server_default="pending"
+        Text,
+        nullable=False,
+        default=VirtualAccountStatus.PENDING.value,
+        server_default=VirtualAccountStatus.PENDING.value,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -457,7 +502,10 @@ class Transfer(Base):
 
     __tablename__ = "transfers"
     __table_args__ = (
-        CheckConstraint("direction IN ('in', 'out')", name="transfers_direction_check"),
+        CheckConstraint(
+            _in_check("direction", TransferDirection),
+            name="transfers_direction_check",
+        ),
         CheckConstraint("amount >= 0", name="transfers_amount_check"),
         CheckConstraint("fee >= 0", name="transfers_fee_check"),
         CheckConstraint("app_fee >= 0", name="transfers_app_fee_check"),

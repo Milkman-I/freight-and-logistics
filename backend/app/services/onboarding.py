@@ -1,29 +1,27 @@
-from typing import Any, cast
+from typing import Any
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import get_user_profile, require_due_account, sync_profile_from_due
 from app.core.due_errors import DueErrorCode
+from app.core.enums import AccountType, KycStatus, TosStatus
 from app.core.errors import DueAPIError
 from app.db.models import Profile
 from app.db.profiles import update_profile
 from app.schemas.auth import CurrentUser
 from app.schemas.onboarding import (
-    AccountType,
     CreateOnboardingAccountRequest,
     KycLinkResponse,
-    KycStatus,
     OnboardingAccountResponse,
     OnboardingStatusResponse,
     TosLinkResponse,
-    TosStatus,
 )
 from app.services.compliance import count_open_compliance_tasks
 from app.utils.due_mappers import build_tos_url, extract_account_updates
 
 
 def _require_kyc_not_rejected(profile: Profile) -> None:
-    if profile.kyc_status == "rejected":
+    if profile.kyc_status == KycStatus.REJECTED:
         raise DueAPIError(403, "kyc_rejected", "Identity verification was rejected.")
 
 
@@ -59,11 +57,13 @@ async def get_onboarding_status(
     open_count = await count_open_compliance_tasks(user.id, profile)
     return OnboardingStatusResponse(
         due_account_id=profile.due_account_id,
-        account_type=cast(AccountType | None, profile.account_type),
+        account_type=AccountType(profile.account_type)
+        if profile.account_type is not None
+        else None,
         country=profile.country,
         category=profile.category,
-        kyc_status=cast(KycStatus, profile.kyc_status),
-        tos_status=cast(TosStatus, profile.tos_status),
+        kyc_status=KycStatus(profile.kyc_status),
+        tos_status=TosStatus(profile.tos_status),
         tos_url=build_tos_url(profile.tos_link, resolved_settings),
         open_tasks_count=open_count,
     )
@@ -107,7 +107,7 @@ async def create_onboarding_account(
         account_updates = extract_account_updates(account)
 
         updates: dict[str, object] = {
-            "tos_status": "pending",
+            "tos_status": TosStatus.PENDING,
             "due_account_id": due_account_id,
             "account_type": payload.type,
             "country": payload.country.upper(),
@@ -119,14 +119,14 @@ async def create_onboarding_account(
         profile = updated if updated is not None else await get_user_profile(user.id)
 
     kyc_url: str | None = None
-    if profile.kyc_status != "approved":
+    if profile.kyc_status != KycStatus.APPROVED:
         session = await client.post("/v1/kyc/session", account_id=due_account_id, json_body={})
         kyc_url = _extract_kyc_link(session)
 
     return OnboardingAccountResponse(
         due_account_id=due_account_id,
-        kyc_status=cast(KycStatus, profile.kyc_status),
-        tos_status=cast(TosStatus, profile.tos_status),
+        kyc_status=KycStatus(profile.kyc_status),
+        tos_status=TosStatus(profile.tos_status),
         tos_url=build_tos_url(profile.tos_link, resolved_settings, payload.kyc_return_url),
         kyc_url=kyc_url,
     )
@@ -147,7 +147,7 @@ async def get_tos_link(
         profile = await sync_profile_from_due(user.id, due_account_id, due=client)
 
     return TosLinkResponse(
-        tos_status=cast(TosStatus, profile.tos_status),
+        tos_status=TosStatus(profile.tos_status),
         tos_url=build_tos_url(profile.tos_link, resolved_settings, redirect_url),
     )
 
@@ -159,11 +159,11 @@ async def create_kyc_link(
     client = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
     _require_kyc_not_rejected(profile)
-    if profile.kyc_status == "approved":
+    if profile.kyc_status == KycStatus.APPROVED:
         raise DueAPIError(409, "kyc_already_approved", "Identity verification is already approved.")
     body = {"force": True} if force else {}
     session = await client.post("/v1/kyc/session", account_id=due_account_id, json_body=body)
     return KycLinkResponse(
-        kyc_status=cast(KycStatus, profile.kyc_status),
+        kyc_status=KycStatus(profile.kyc_status),
         kyc_url=_extract_kyc_link(session),
     )

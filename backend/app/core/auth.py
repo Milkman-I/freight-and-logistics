@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.clients.due import DueClient, get_due_client
 from app.config import get_settings
+from app.core.enums import KycStatus, TosStatus, UserStatus
 from app.core.errors import DueAPIError
 from app.core.security import decode_access_token
 from app.db.models import Profile
@@ -39,7 +40,7 @@ async def get_user_profile(user_id: UUID) -> Profile:
             "profile_not_found",
             "User profile does not exist.",
         )
-    if profile.status != "active":
+    if profile.status != UserStatus.ACTIVE:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
@@ -102,7 +103,7 @@ async def sync_profile_from_due(
     else:
         profile = await get_user_profile(user_id)
 
-    if profile.status != "active":
+    if profile.status != UserStatus.ACTIVE:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
@@ -118,22 +119,22 @@ async def require_verified_user(
 ) -> tuple[Profile, str]:
     """Ensure the user is active with approved KYC/KYB and accepted ToS, syncing Due if needed."""
     profile, due_account_id = await require_due_account(user)
-    if profile.kyc_status != "approved" or profile.tos_status != "accepted":
+    if profile.kyc_status != KycStatus.APPROVED or profile.tos_status != TosStatus.ACCEPTED:
         profile = await sync_profile_from_due(user.id, due_account_id, due=due)
 
-    if profile.status != "active":
+    if profile.status != UserStatus.ACTIVE:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
             "Your account has been suspended. Please contact support.",
         )
-    if profile.kyc_status != "approved":
+    if profile.kyc_status != KycStatus.APPROVED:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "kyc_not_approved",
             "Identity verification is not approved yet.",
         )
-    if profile.tos_status != "accepted":
+    if profile.tos_status != TosStatus.ACCEPTED:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "tos_not_accepted",

@@ -1,5 +1,6 @@
 import re
 
+from app.core.enums import NetworkFamily
 from app.core.errors import DueAPIError
 
 _COUNTRY_RE = re.compile(r"^[A-Za-z]{2}$")
@@ -37,20 +38,20 @@ def validate_schema_name(schema: str) -> str:
     return schema_name
 
 
-def normalize_wallet_address(raw_address: str) -> tuple[str, str]:
+def normalize_wallet_address(raw_address: str) -> tuple[NetworkFamily, str]:
     """Split an optionally prefixed wallet address into (network_family, bare_address)."""
     addr = raw_address.strip().lower()
     if addr.startswith("starknet:"):
-        family = "starknet"
+        family = NetworkFamily.STARKNET
         bare = addr.split(":", 1)[1]
     elif addr.startswith("evm:"):
-        family = "evm"
+        family = NetworkFamily.EVM
         bare = addr.split(":", 1)[1]
     else:
-        family = "evm"
+        family = NetworkFamily.EVM
         bare = addr
 
-    pattern = _STARKNET_ADDR_RE if family == "starknet" else _EVM_ADDR_RE
+    pattern = _STARKNET_ADDR_RE if family == NetworkFamily.STARKNET else _EVM_ADDR_RE
     if not bare or not pattern.match(bare):
         raise DueAPIError(
             422,

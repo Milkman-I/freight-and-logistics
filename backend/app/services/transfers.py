@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal, cast
+from typing import Any, cast
 from uuid import UUID
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
@@ -8,6 +8,7 @@ from app.clients.vault import VaultClient
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
+from app.core.enums import ExecutionMode, TransferDirection, WalletKind
 from app.core.errors import DueAPIError
 from app.db.models import Recipient, Transfer, Wallet
 from app.db.recipients import get_user_recipient
@@ -40,13 +41,6 @@ from app.services.pricing import (
 from app.services.wallets import get_owned_wallet
 from app.utils.datetime import parse_iso_datetime
 from app.utils.money import get_transfer_fee, parse_amount
-
-type ExecutionMode = Literal[
-    "vault_submitted",
-    "funding_address",
-    "fiat_instructions",
-    "idempotent_replay",
-]
 
 _EXCLUDED_LIMIT_STATUSES: frozenset[str] = frozenset(
     {"failed", "canceled", "expired", "refund_processed", "limit_rejected"}
@@ -316,15 +310,11 @@ async def _fund_transfer(
     recipient_id: UUID,
     external_id: str,
     usd_amount: Decimal | None,
-) -> tuple[
-    Transfer,
-    Literal["vault_submitted", "funding_address", "fiat_instructions"],
-    dict[str, Any] | None,
-]:
+) -> tuple[Transfer, ExecutionMode, dict[str, Any] | None]:
     """Execute wallet-specific funding (MPC vault intent, external address, or fiat)."""
     due_tf_id = str(transfer["id"])
 
-    if wallet is not None and wallet.kind == "due_vault":
+    if wallet is not None and wallet.kind == WalletKind.DUE_VAULT:
         if not wallet.due_vault_key_id:
             raise DueAPIError(409, "vault_key_missing", "Vault key ID missing for source wallet.")
         new_status = await _sign_and_submit_vault(
@@ -335,24 +325,24 @@ async def _fund_transfer(
             tx_row = await _upsert_transfer(
                 user_id,
                 transfer,
-                direction="out",
+                direction=TransferDirection.OUT,
                 wallet_id=wallet.id,
                 recipient_id=recipient_id,
                 external_id=external_id,
                 usd_equivalent=usd_amount,
             )
-        return tx_row, "vault_submitted", None
+        return tx_row, ExecutionMode.VAULT_SUBMITTED, None
 
-    if wallet is not None and wallet.kind == "external":
+    if wallet is not None and wallet.kind == WalletKind.EXTERNAL:
         funding_address = await due.post(
             f"/v1/transfers/{due_tf_id}/funding_address",
             account_id=due_account_id,
             json_body={},
         )
         funding_dict = funding_address if isinstance(funding_address, dict) else None
-        return tx_row, "funding_address", funding_dict
+        return tx_row, ExecutionMode.FUNDING_ADDRESS, funding_dict
 
-    return tx_row, "fiat_instructions", None
+    return tx_row, ExecutionMode.FIAT_INSTRUCTIONS, None
 
 
 async def _resolve_transfer_usd(due_transfer: dict[str, Any], due: DueClient) -> Decimal | None:
@@ -423,11 +413,11 @@ async def _replay_existing_transfer(
             due_account_id=due_account_id,
         )
     if existing_tx.status != "awaiting_funds":
-        return _transfer_response(existing_tx, "idempotent_replay")
+        return _transfer_response(existing_tx, ExecutionMode.IDEMPOTENT_REPLAY)
 
     can_retry_funding = (
         wallet is not None
-        and wallet.kind in {"due_vault", "external"}
+        and wallet.kind in {WalletKind.DUE_VAULT, WalletKind.EXTERNAL}
         and bool(existing_tx.due_transfer_id)
     )
     if not can_retry_funding:
@@ -438,7 +428,7 @@ async def _replay_existing_transfer(
                 settings,
                 exclude_transfer_id=existing_tx.id,
             )
-        return _transfer_response(existing_tx, "idempotent_replay")
+        return _transfer_response(existing_tx, ExecutionMode.IDEMPOTENT_REPLAY)
 
     due_transfer = await due.get(
         f"/v1/transfers/{existing_tx.due_transfer_id}", account_id=due_account_id
@@ -453,12 +443,12 @@ async def _replay_existing_transfer(
         tx_row = await _upsert_transfer(
             user_id,
             due_transfer,
-            direction=existing_tx.direction or "out",
+            direction=existing_tx.direction or TransferDirection.OUT,
             wallet_id=existing_tx.wallet_id,
             recipient_id=existing_tx.recipient_id or fallback_recipient_id,
             external_id=external_id,
         )
-        return _transfer_response(tx_row, "idempotent_replay")
+        return _transfer_response(tx_row, ExecutionMode.IDEMPOTENT_REPLAY)
 
     usd_amount = existing_tx.usd_equivalent
     if usd_amount is None:
@@ -533,7 +523,7 @@ async def _create_and_persist_transfer(
     tx_row = await _upsert_transfer(
         user_id,
         transfer,
-        direction="out",
+        direction=TransferDirection.OUT,
         wallet_id=wallet.id if wallet is not None else None,
         recipient_id=recipient.id,
         external_id=payload.external_id,
@@ -553,7 +543,7 @@ async def _create_and_persist_transfer(
                 await _upsert_transfer(
                     user_id,
                     {**transfer, "status": "limit_rejected"},
-                    direction="out",
+                    direction=TransferDirection.OUT,
                     wallet_id=wallet.id if wallet is not None else None,
                     recipient_id=recipient.id,
                     external_id=payload.external_id,
@@ -697,7 +687,7 @@ async def list_transfers(
             src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
             dst: dict[str, Any] = raw_dst if isinstance(raw_dst, dict) else {}
             va_id = src.get("virtualAccountId") or dst.get("virtualAccountId")
-            direction = "in" if va_id else "out"
+            direction = TransferDirection.IN if va_id else TransferDirection.OUT
             wallet_id: UUID | None = None
             category = ""
             if va_id:

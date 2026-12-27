@@ -1,9 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_serializer
+
+from app.core.enums import AccountType, KycStatus, UserStatus
 
 
 class UpdateUserFeesRequest(BaseModel):
@@ -20,7 +21,7 @@ class UpdateUserFeesRequest(BaseModel):
 class UpdateUserStatusRequest(BaseModel):
     """Admin payload to deactivate or reactivate a user account."""
 
-    status: Literal["active", "deactivated"]
+    status: UserStatus
 
 
 class AdminFeeDefaults(BaseModel):
@@ -40,11 +41,11 @@ class AdminUserResponse(BaseModel):
     id: UUID
     email: str
     full_name: str
-    account_type: str | None
+    account_type: AccountType | None
     country: str | None
     due_account_id: str | None
-    kyc_status: str
-    status: str
+    kyc_status: KycStatus
+    status: UserStatus
     app_fee_bps: int
     app_fee_amount: Decimal
     effective_app_fee_bps: int

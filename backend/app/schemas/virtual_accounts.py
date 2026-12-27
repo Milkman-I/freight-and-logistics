@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.enums import VirtualAccountStatus
+
 
 class CreateVirtualAccountRequest(BaseModel):
     """Payload to provision a static fiat virtual account linked to a wallet."""
@@ -63,7 +65,7 @@ class VirtualAccountResponse(BaseModel):
     beneficiary_name: str | None
     details: dict[str, Any] | None
     is_named: bool
-    status: str
+    status: VirtualAccountStatus
     created_at: datetime
     updated_at: datetime
 

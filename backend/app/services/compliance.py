@@ -1,11 +1,12 @@
 import logging
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, sync_profile_from_due
+from app.core.enums import EndorsementStatus, KycStatus, SubmissionStatus, UserStatus
 from app.core.errors import DueAPIError
 from app.db.compliance import (
     get_user_rfi,
@@ -23,7 +24,6 @@ from app.schemas.onboarding import (
     ComplianceTask,
     ComplianceTasksResponse,
     EndorsementRequestResponse,
-    EndorsementStatus,
     EndorsementSummary,
     HostedLinkResponse,
 )
@@ -32,41 +32,34 @@ from app.utils.validation import validate_schema_name
 
 logger = logging.getLogger(__name__)
 
-_SUBMISSION_STATUS_ORDER: dict[str, int] = {"open": 1, "processing": 2, "completed": 3}
-_VALID_ENDORSEMENT_STATUSES: frozenset[str] = frozenset(
-    {
-        "requested",
-        "processing",
-        "awaiting_approval",
-        "approved",
-        "processing_error",
-        "rejected",
-        "revoked",
-    }
-)
+_SUBMISSION_STATUS_ORDER: dict[SubmissionStatus, int] = {
+    SubmissionStatus.OPEN: 1,
+    SubmissionStatus.PROCESSING: 2,
+    SubmissionStatus.COMPLETED: 3,
+}
 
 
 # --- Private Helpers ---
 
 
-def _normalize_submission_status(raw: object) -> str:
+def _normalize_submission_status(raw: object) -> SubmissionStatus:
     status = str(raw or "").strip()
     if not status:
-        return "open"
-    if status in _SUBMISSION_STATUS_ORDER:
-        return status
+        return SubmissionStatus.OPEN
+    if status in SubmissionStatus:
+        return SubmissionStatus(status)
     logger.warning("Unknown Due submission status %r; defaulting to 'processing'", raw)
-    return "processing"
+    return SubmissionStatus.PROCESSING
 
 
 def _normalize_endorsement_status(raw: object) -> EndorsementStatus:
     status = str(raw or "").strip()
     if not status:
-        return "requested"
-    if status in _VALID_ENDORSEMENT_STATUSES:
-        return cast(EndorsementStatus, status)
+        return EndorsementStatus.REQUESTED
+    if status in EndorsementStatus:
+        return EndorsementStatus(status)
     logger.warning("Unknown Due endorsement status %r; defaulting to 'processing'", raw)
-    return "processing"
+    return EndorsementStatus.PROCESSING
 
 
 def _hosted_submission_url(settings: Settings, submission_id: str, token: str) -> str:
@@ -125,14 +118,18 @@ async def _persist_endorsement_items(user_id: UUID, res: dict[str, Any]) -> str 
         if isinstance(rfi, dict):
             await upsert_rfi(user_id, rfi)
             nested = rfi.get("submission")
-            if open_sub_id is None and isinstance(nested, dict) and nested.get("status") == "open":
+            if (
+                open_sub_id is None
+                and isinstance(nested, dict)
+                and nested.get("status") == SubmissionStatus.OPEN
+            ):
                 raw_nested_id = nested.get("id")
                 open_sub_id = str(raw_nested_id) if raw_nested_id else None
 
     for submission in [res.get("submission"), *(res.get("submissions") or [])]:
         if isinstance(submission, dict):
             await _upsert_submission(user_id, submission)
-            if open_sub_id is None and submission.get("status") == "open":
+            if open_sub_id is None and submission.get("status") == SubmissionStatus.OPEN:
                 raw_sub_id = submission.get("id")
                 open_sub_id = str(raw_sub_id) if raw_sub_id else None
     return open_sub_id
@@ -159,11 +156,11 @@ def _submission_to_task(
             subject_kind=submission.subject_kind or rfi.subject_kind,
             is_video_id=bool(submission.is_video_id),
             attempt_number=int(rfi.attempt_count or 1),
-            status=submission.status,
+            status=SubmissionStatus(submission.status),
         )
         return task, matched_rfi_id
 
-    if not rfi_id and kyc_status in ("not_started", "incomplete"):
+    if not rfi_id and kyc_status in (KycStatus.NOT_STARTED, KycStatus.INCOMPLETE):
         task = ComplianceTask(
             submission_id=sub_id,
             information_request_id=None,
@@ -172,7 +169,7 @@ def _submission_to_task(
             subject_kind=submission.subject_kind,
             is_video_id=bool(submission.is_video_id),
             attempt_number=1,
-            status=submission.status,
+            status=SubmissionStatus(submission.status),
         )
         return task, None
 
@@ -188,7 +185,7 @@ def _unmatched_rfi_to_task(rfi: InformationRequest) -> ComplianceTask:
         subject_kind=rfi.subject_kind,
         is_video_id=False,
         attempt_number=int(rfi.attempt_count or 1),
-        status="open",
+        status=SubmissionStatus.OPEN,
     )
 
 
@@ -253,7 +250,7 @@ def build_open_compliance_tasks(
     rfis: list[InformationRequest],
 ) -> list[ComplianceTask]:
     """Build actionable open compliance tasks from local profile, submissions, and RFIs."""
-    if profile.status == "deactivated" or profile.kyc_status == "rejected":
+    if profile.status == UserStatus.DEACTIVATED or profile.kyc_status == KycStatus.REJECTED:
         return []
 
     rfi_by_id = {r.due_rfi_id: r for r in rfis if r.due_rfi_id}
@@ -341,9 +338,9 @@ async def request_endorsement(
     validated_code = validate_schema_name(code)
     client = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
-    if profile.kyc_status != "approved":
+    if profile.kyc_status != KycStatus.APPROVED:
         profile = await sync_profile_from_due(user.id, due_account_id, due=client)
-    if profile.kyc_status != "approved":
+    if profile.kyc_status != KycStatus.APPROVED:
         raise DueAPIError(
             403, "kyc_not_approved", "Complete base KYC before requesting endorsements."
         )

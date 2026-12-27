@@ -6,6 +6,7 @@ from app.clients.due import DueClient, extract_items, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
+from app.core.enums import AccountType, EndorsementStatus, VirtualAccountStatus
 from app.core.errors import DueAPIError
 from app.db.compliance import list_user_endorsements
 from app.db.models import Profile, VirtualAccount
@@ -84,12 +85,12 @@ async def _check_endorsements_approved(
     if not required_codes:
         return
     endorsement_rows = await list_user_endorsements(user.id, codes=list(required_codes))
-    approved = {row.code for row in endorsement_rows if row.status == "approved"}
+    approved = {row.code for row in endorsement_rows if row.status == EndorsementStatus.APPROVED}
     missing = sorted(required_codes - approved)
     if missing:
         synced = await sync_endorsements(user, due=due, due_account_id=due_account_id)
         # Replace (never union) approved set so revoked endorsements on Due are rejected.
-        approved = {e.code for e in synced if e.status == "approved"}
+        approved = {e.code for e in synced if e.status == EndorsementStatus.APPROVED}
         missing = sorted(required_codes - approved)
     if missing:
         raise DueAPIError(
@@ -129,7 +130,11 @@ async def _ensure_va_prerequisites(
         account_type=profile.account_type,
     )
     # Enforce named EUR IBANs for business accounts before opening a SEPA VA.
-    if schema_in == "bank_sepa" and currency_in == "EUR" and profile.account_type == "business":
+    if (
+        schema_in == "bank_sepa"
+        and currency_in == "EUR"
+        and profile.account_type == AccountType.BUSINESS
+    ):
         required_codes.add("eur_va_named_v1")
     await _check_endorsements_approved(user, due_account_id, required_codes, due)
 
@@ -195,7 +200,9 @@ async def _load_and_refresh_virtual_account(
     if row is None:
         raise DueAPIError(404, "virtual_account_not_found", "Virtual account not found.")
 
-    if (refresh or row.status == "pending" or not row.details) and row.due_va_key:
+    if (
+        refresh or row.status == VirtualAccountStatus.PENDING or not row.details
+    ) and row.due_va_key:
         virtual_account = await client.get(
             f"/v1/virtual_accounts/{row.due_va_key}",
             account_id=due_account_id,

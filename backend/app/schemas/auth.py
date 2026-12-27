@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.enums import AccountType, KycStatus, TosStatus, UserStatus
 from app.utils.validation import canonicalize_email
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -86,7 +87,7 @@ class UpdateProfileRequest(BaseModel):
     """Payload for PATCH /api/auth/me."""
 
     full_name: str | None = Field(default=None, max_length=200)
-    account_type: Literal["individual", "business"] | None = None
+    account_type: AccountType | None = None
     country: str | None = Field(default=None, min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
     category: str | None = Field(default=None, min_length=1, max_length=100)
 
@@ -109,13 +110,13 @@ class UserProfileResponse(BaseModel):
     id: UUID
     email: str
     full_name: str
-    account_type: str | None
+    account_type: AccountType | None
     country: str | None
     category: str | None
     due_account_id: str | None
-    kyc_status: str
-    tos_status: str
-    status: str
+    kyc_status: KycStatus
+    tos_status: TosStatus
+    status: UserStatus
     must_reset_password: bool
     app_fee_bps: int
     app_fee_amount: Decimal

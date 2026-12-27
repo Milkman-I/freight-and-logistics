@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.enums import ExecutionMode, TransferDirection
 from app.schemas.meta import JsonValue
 from app.utils.money import format_decimal, parse_decimal
 
@@ -145,7 +146,7 @@ class TransferResponse(BaseModel):
     recipient_id: UUID | None
     due_transfer_id: str
     external_id: str | None
-    direction: Literal["in", "out"]
+    direction: TransferDirection
     amount: Decimal
     currency: str
     source_currency: str | None
@@ -172,12 +173,7 @@ class TransferExecutionResponse(BaseModel):
     """Execution envelope returned after creating or replaying an outbound transfer."""
 
     transfer: TransferResponse
-    execution_mode: Literal[
-        "vault_submitted",
-        "funding_address",
-        "fiat_instructions",
-        "idempotent_replay",
-    ]
+    execution_mode: ExecutionMode
     funding_address: dict[str, Any] | None = None
     transfer_instructions: JsonValue = None
 

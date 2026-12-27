@@ -5,15 +5,16 @@ from uuid import UUID
 from app.banks import get_bank_rail
 from app.clients.due import require_field
 from app.config import Settings
+from app.core.enums import KycStatus, TosStatus, UserStatus, VirtualAccountStatus
 from app.core.errors import DueAPIError
 from app.utils.datetime import parse_iso_datetime
 
-DUE_KYC_STATUS_MAP: dict[str, str] = {
-    "pending": "not_started",
-    "manual_review": "under_review",
-    "resubmission_required": "incomplete",
-    "passed": "approved",
-    "failed": "rejected",
+DUE_KYC_STATUS_MAP: dict[str, KycStatus] = {
+    "pending": KycStatus.NOT_STARTED,
+    "manual_review": KycStatus.UNDER_REVIEW,
+    "resubmission_required": KycStatus.INCOMPLETE,
+    "passed": KycStatus.APPROVED,
+    "failed": KycStatus.REJECTED,
 }
 
 
@@ -31,10 +32,12 @@ def _extract_beneficiary(details: dict[str, Any]) -> str | None:
     return None
 
 
-def _resolve_va_status(virtual_account: dict[str, Any], details: dict[str, Any]) -> str:
+def _resolve_va_status(
+    virtual_account: dict[str, Any], details: dict[str, Any]
+) -> VirtualAccountStatus:
     due_status = str(virtual_account.get("status") or "").strip().lower()
     if due_status in {"failed", "rejected", "error"}:
-        return "failed"
+        return VirtualAccountStatus.FAILED
 
     is_active = virtual_account.get("isActive", True)
     issued_at = virtual_account.get("issuedAt")
@@ -45,15 +48,15 @@ def _resolve_va_status(virtual_account: dict[str, Any], details: dict[str, Any])
         or due_status in {"deactivated", "inactive", "closed"}
         or (is_active is False and issued_at)
     ):
-        return "deactivated"
+        return VirtualAccountStatus.DEACTIVATED
     if (
         is_active is False
         or not has_issued_at
         or not details
         or due_status in {"pending", "in_review", "processing"}
     ):
-        return "pending"
-    return "active"
+        return VirtualAccountStatus.PENDING
+    return VirtualAccountStatus.ACTIVE
 
 
 def _require_non_blank(virtual_account: dict[str, Any], key: str) -> str:
@@ -67,11 +70,11 @@ def _require_non_blank(virtual_account: dict[str, Any], key: str) -> str:
     return val
 
 
-def map_due_kyc_status(raw_status: str | None) -> str:
+def map_due_kyc_status(raw_status: str | None) -> KycStatus:
     """Normalize Due's kyc.status into profiles.kyc_status."""
     if not raw_status:
-        return "not_started"
-    return DUE_KYC_STATUS_MAP.get(raw_status, "under_review")
+        return KycStatus.NOT_STARTED
+    return DUE_KYC_STATUS_MAP.get(raw_status, KycStatus.UNDER_REVIEW)
 
 
 def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
@@ -81,7 +84,7 @@ def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
     updates: dict[str, Any] = {}
     if kyc_obj.get("status"):
         updates["kyc_status"] = map_due_kyc_status(kyc_obj.get("status"))
-    if tos_obj.get("status") in ("pending", "accepted"):
+    if tos_obj.get("status") in (TosStatus.PENDING, TosStatus.ACCEPTED):
         updates["tos_status"] = tos_obj["status"]
     if tos_obj.get("token"):
         updates["tos_token"] = tos_obj["token"]
@@ -90,10 +93,10 @@ def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
     accepted_at = parse_iso_datetime(tos_obj.get("acceptedAt"))
     if accepted_at is not None:
         updates["tos_accepted_at"] = accepted_at
-    if account.get("status") == "deactivated":
-        updates["status"] = "deactivated"
-    elif account.get("status") in ("active", "onboarding"):
-        updates["status"] = "active"
+    if account.get("status") == UserStatus.DEACTIVATED:
+        updates["status"] = UserStatus.DEACTIVATED
+    elif account.get("status") in (UserStatus.ACTIVE, "onboarding"):
+        updates["status"] = UserStatus.ACTIVE
     return updates
 
 

@@ -11,6 +11,7 @@ from fastapi import status
 
 from app.config import Settings, get_settings
 from app.core.auth import get_user_profile
+from app.core.enums import UserStatus
 from app.core.errors import DueAPIError
 from app.core.rate_limit import enforce_email_rate_limit
 from app.core.security import (
@@ -83,7 +84,7 @@ def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings)
 
 def _require_active_unlocked_profile(profile: Profile) -> str:
     """Enforce active account status and completed password reset, returning password_hash."""
-    if profile.status != "active":
+    if profile.status != UserStatus.ACTIVE:
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
@@ -292,7 +293,7 @@ async def forgot_password(
     enforce_email_rate_limit("forgot_password", canonical, settings)
 
     profile = await get_profile_by_canonical_email(canonical)
-    if profile is not None and profile.status == "active":
+    if profile is not None and profile.status == UserStatus.ACTIVE:
         raw_token, token_hash = generate_opaque_token()
         expires_at = datetime.now(UTC) + timedelta(
             minutes=settings.password_reset_token_ttl_minutes

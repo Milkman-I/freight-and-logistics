@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import Literal, Self
+from typing import Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.enums import NetworkFamily, WalletKind
 from app.core.errors import DueAPIError
 from app.utils.validation import normalize_wallet_address
 
@@ -12,7 +13,7 @@ class LinkExternalWalletRequest(BaseModel):
     """Request to link a user-owned EVM or Starknet wallet address."""
 
     address: str = Field(min_length=3, max_length=128)
-    network_family: Literal["evm", "starknet"] = "evm"
+    network_family: NetworkFamily = NetworkFamily.EVM
     set_primary: bool = False
 
     @model_validator(mode="after")
@@ -41,11 +42,11 @@ class WalletResponse(BaseModel):
 
     id: UUID
     user_id: UUID
-    kind: Literal["due_vault", "external"]
+    kind: WalletKind
     due_wallet_id: str | None
     due_vault_key_id: str | None
     address: str
-    network_family: Literal["evm", "starknet"]
+    network_family: NetworkFamily
     is_primary: bool
     created_at: datetime
     updated_at: datetime

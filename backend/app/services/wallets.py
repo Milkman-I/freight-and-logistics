@@ -7,6 +7,7 @@ from app.clients.vault import VaultClient
 from app.config import Settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
+from app.core.enums import NetworkFamily, WalletKind
 from app.core.errors import DueAPIError
 from app.db.models import Wallet
 from app.db.wallets import (
@@ -87,7 +88,7 @@ async def list_wallets(
                 continue
             await save_wallet(
                 user_id=user.id,
-                kind="external",
+                kind=WalletKind.EXTERNAL,
                 due_wallet_id=due_wallet_id,
                 due_vault_key_id=None,
                 address=bare_addr,
@@ -130,11 +131,11 @@ async def create_vault_wallet(
     try:
         saved = await save_wallet(
             user_id=user.id,
-            kind="due_vault",
+            kind=WalletKind.DUE_VAULT,
             due_wallet_id=due_wallet_id,
             due_vault_key_id=key_id,
             address=address,
-            network_family="evm",
+            network_family=NetworkFamily.EVM,
             make_primary=is_primary,
         )
         return WalletResponse.model_validate(saved)
@@ -146,11 +147,11 @@ async def create_vault_wallet(
             if is_primary:
                 retried = await save_wallet(
                     user_id=user.id,
-                    kind="due_vault",
+                    kind=WalletKind.DUE_VAULT,
                     due_wallet_id=due_wallet_id,
                     due_vault_key_id=key_id,
                     address=address,
-                    network_family="evm",
+                    network_family=NetworkFamily.EVM,
                     make_primary=False,
                 )
                 return WalletResponse.model_validate(retried)
@@ -182,7 +183,7 @@ async def link_external_wallet(
 
     saved = await save_wallet(
         user_id=user.id,
-        kind="external",
+        kind=WalletKind.EXTERNAL,
         due_wallet_id=due_wallet_id,
         due_vault_key_id=None,
         address=payload.address,
