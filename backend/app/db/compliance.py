@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.enums import SubmissionStatus
 from app.db.models import ComplianceSubmission, Endorsement, InformationRequest
 from app.db.session import session_scope, translate_db_error
 
@@ -30,7 +31,7 @@ async def list_user_open_submissions(user_id: UUID) -> list[ComplianceSubmission
         async with session_scope() as session:
             stmt = select(ComplianceSubmission).where(
                 ComplianceSubmission.user_id == user_id,
-                ComplianceSubmission.status == "open",
+                ComplianceSubmission.status == SubmissionStatus.OPEN,
             )
             return list((await session.scalars(stmt)).all())
     except SQLAlchemyError as exc:

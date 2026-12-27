@@ -3,6 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.auth import get_current_user, get_optional_due_account_id
+from app.core.enums import AccountType
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue, RuntimeConfigResponse
 from app.schemas.transfers import FxQuoteRequest
@@ -19,7 +20,7 @@ async def get_runtime_config() -> RuntimeConfigResponse:
 
 @router.get("/api/meta/categories")
 async def list_categories(
-    account_type: str = Query(default="individual", pattern="^(individual|business)$"),
+    account_type: Annotated[AccountType, Query()] = AccountType.INDIVIDUAL,
     next_cursor: str | None = Query(default=None, alias="next"),
 ) -> JsonValue:
     """List Due onboarding account categories."""

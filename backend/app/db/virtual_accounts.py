@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.enums import VirtualAccountStatus
 from app.db.models import VirtualAccount
 from app.db.session import session_scope, translate_db_error
 
@@ -57,7 +58,9 @@ async def get_active_virtual_account(
                     VirtualAccount.currency_in == currency_in,
                     VirtualAccount.rail_out == rail_out,
                     VirtualAccount.currency_out == currency_out,
-                    VirtualAccount.status.in_(("pending", "active")),
+                    VirtualAccount.status.in_(
+                        (VirtualAccountStatus.PENDING, VirtualAccountStatus.ACTIVE)
+                    ),
                 )
                 .order_by(VirtualAccount.created_at.asc())
                 .limit(1)

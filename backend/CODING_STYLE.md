@@ -15,7 +15,7 @@ backend/
     ├── main.py      # FastAPI app factory, CORS, lifespan, error handler
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
-    ├── core/        # Auth guards, DueAPIError, Due error mapping, rate limiting, crypto
+    ├── core/        # Auth guards, StrEnum domain types, DueAPIError, Due error mapping, rate limiting, crypto
     ├── clients/     # Stateful async clients (DueClient, VaultClient)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
@@ -50,10 +50,10 @@ Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfer
 | Public functions | `verb_noun` in `snake_case` | `create_transfer`, `list_wallets`, `get_onboarding_status` |
 | Private module helpers | `_leading_underscore` in `snake_case` | `_build_quote_body`, `_link_wallet_on_due`, `_to_async_url` |
 | Variables & parameters | `snake_case` | `due_account_id`, `usd_equivalent`, `tx_row` |
-| Constants & lookup maps | `UPPER_SNAKE_CASE` | `DUE_KYC_STATUS_MAP`, `_CRYPTO_CURRENCIES`, `BANK_REGISTRY` |
+| Constants & lookup maps | `UPPER_SNAKE_CASE` | `DUE_KYC_STATUS_MAP`, `_SUBMISSION_STATUS_ORDER`, `BANK_REGISTRY` |
 | Schemas & ORM models | `PascalCase` (`*Request` / `*Response` for API schemas) | `CreateTransferRequest`, `OnboardingStatusResponse`, `Profile`, `Transfer` |
 | Clients & exceptions | `PascalCase` | `DueClient`, `VaultClient`, `DueAPIError` |
-| Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth_endpoints.py`, `test_transfers.py`, `test_migrate_script.py` |
+| Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth.py`, `test_recipients_and_transfers.py`, `test_migration_script.py` |
 
 ---
 
@@ -95,7 +95,7 @@ async def create_transfer(
   - Catch `SQLAlchemyError` in repository/service boundaries and map it via `translate_db_error(exc)` ([app/db/session.py](app/db/session.py)) so raw SQL details never leak to API clients.
 - **Idempotency & Due ↔ PostgreSQL sync**:
   - Use `DueClient.post_or_recover(...)` ([app/clients/due.py](app/clients/due.py)) when a Due `POST` can return `409 Conflict` on retry so the existing Due resource is recovered via `GET` and persisted locally.
-  - Use repository upsert helpers (`upsert_*` in `app/db/*.py`) for Due-backed records (`wallets`, `virtual_accounts`, `recipients`, `transfers`, `endorsements`, `information_requests`, `compliance_submissions`).
+  - Use repository upsert helpers (`save_*` in `app/db/*.py`) for Due-backed records (`wallets`, `virtual_accounts`, `recipients`, `transfers`, `endorsements`, `information_requests`, `compliance_submissions`).
 - **Shared helpers**: Reuse `extract_items` and `require_field` ([app/clients/due.py](app/clients/due.py)), `canonicalize_email` ([app/utils/validation.py](app/utils/validation.py)), and auth guards (`get_current_user`, `require_due_account`, `require_verified_user`, `get_optional_due_account_id` in [app/core/auth.py](app/core/auth.py)).
 
 ---
@@ -114,6 +114,6 @@ Run from `backend/` before committing:
 ```powershell
 .venv\Scripts\ruff.exe format --check app tests scripts
 .venv\Scripts\ruff.exe check app tests scripts
-.venv\Scripts\mypy.exe app
+.venv\Scripts\mypy.exe app scripts/migrate_from_supabase.py
 .venv\Scripts\pytest.exe -q
 ```

@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.enums import NetworkFamily, WalletKind
 from app.db.models import Wallet
 from app.db.session import session_scope, translate_db_error
 
@@ -32,7 +33,10 @@ async def get_user_vault_wallet(user_id: UUID) -> Wallet | None:
     """Fetch the user's Due MPC Vault wallet if provisioned."""
     try:
         async with session_scope() as session:
-            stmt = select(Wallet).where(Wallet.user_id == user_id, Wallet.kind == "due_vault")
+            stmt = select(Wallet).where(
+                Wallet.user_id == user_id,
+                Wallet.kind == WalletKind.DUE_VAULT,
+            )
             return await session.scalar(stmt)
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -68,7 +72,7 @@ async def save_wallet(
     due_wallet_id: str | None,
     due_vault_key_id: str | None,
     address: str,
-    network_family: str = "evm",
+    network_family: str = NetworkFamily.EVM,
     make_primary: bool = False,
 ) -> Wallet:
     """Atomically upsert a wallet and optionally promote it to the user's primary wallet."""

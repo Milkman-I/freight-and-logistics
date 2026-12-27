@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.banks.base import BankEligibility, BaseBankRail, DisplayMeta, RecipientFieldSpec
+from app.core.enums import AccountType
 
 
 class BankMenaRail(BaseBankRail):
@@ -53,7 +54,7 @@ class BankMenaRail(BaseBankRail):
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
         country = str(profile.get("country") or "").upper()
         account_type = str(profile.get("account_type") or "").lower()
-        if country == "AE" and account_type == "individual":
+        if country == "AE" and account_type == AccountType.INDIVIDUAL:
             return BankEligibility(
                 eligible=False,
                 reason="UAE-resident individuals are ineligible for AED virtual accounts.",

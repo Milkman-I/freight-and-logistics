@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.enums import TransferDirection
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
@@ -36,7 +37,7 @@ async def list_user_outbound_transfers_since(
         async with session_scope() as session:
             stmt = select(Transfer).where(
                 Transfer.user_id == user_id,
-                Transfer.direction == "out",
+                Transfer.direction == TransferDirection.OUT,
                 Transfer.created_at >= ensure_utc(since),
             )
             if exclude_transfer_id is not None:
