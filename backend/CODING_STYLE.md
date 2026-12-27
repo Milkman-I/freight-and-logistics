@@ -25,7 +25,7 @@ backend/
     │                #  virtual_accounts, recipients, transfers, meta, admin, sandbox, health)
     ├── services/    # Stateless async domain logic (auth, onboarding, compliance, wallets,
     │                #  virtual_accounts, recipients, transfers, pricing, meta, admin, sandbox)
-    └── utils/       # Pure, stateless helpers (datetime, money, validation, due_mappers)
+    └── utils/       # Pure, stateless helpers (datetime, money, validation)
 ```
 
 ### Why `app/services/` Uses Functions Instead of Classes

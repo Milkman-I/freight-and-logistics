@@ -12,16 +12,18 @@ import respx
 from app.banks import GenericBankRail, get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, extract_items, require_field
 from app.clients.vault import VaultClient, generate_ec_p256_keypair, load_ec_private_key
+from app.core.auth import map_due_kyc_status
 from app.core.due_errors import DueErrorCode
 from app.core.errors import DueUpstreamError, InvalidInputError, ServiceUnavailableError
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
+from app.services.onboarding import _build_tos_url
 from app.services.pricing import (
     apply_application_fees,
     build_quote_body,
     compute_usd_amount,
     decode_quote_claims,
 )
-from app.utils.due_mappers import build_tos_url, extract_va_fields, map_due_kyc_status
+from app.services.virtual_accounts import extract_va_fields
 from app.utils.money import format_decimal, get_transfer_fee, parse_amount
 from tests.conftest import DUE_FX_URL, DUE_SANDBOX_URL, SAMPLE_ADDRESS, make_test_settings
 
@@ -176,7 +178,7 @@ async def test_money_fees_pricing_and_due_mappers() -> None:
 
     # Due mappers: failed VA status, lastName=None beneficiary, ToS URL scheme
     assert map_due_kyc_status("passed") == "approved"
-    assert build_tos_url("tos/abc", settings) == "https://app.sandbox.due.network/tos/abc"
+    assert _build_tos_url("tos/abc", settings) == "https://app.sandbox.due.network/tos/abc"
     va_failed = extract_va_fields(
         {
             "id": "va_1",

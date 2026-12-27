@@ -1,5 +1,5 @@
 import hmac
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, Header
@@ -19,9 +19,47 @@ from app.core.security import decode_access_token
 from app.db.models import Profile
 from app.db.profiles import get_profile, update_profile
 from app.schemas.auth import CurrentUser
-from app.utils.due_mappers import extract_account_updates
+from app.utils.datetime import parse_iso_datetime
 
 _bearer = HTTPBearer(auto_error=False)
+
+DUE_KYC_STATUS_MAP: dict[str, KycStatus] = {
+    "pending": KycStatus.NOT_STARTED,
+    "manual_review": KycStatus.UNDER_REVIEW,
+    "resubmission_required": KycStatus.INCOMPLETE,
+    "passed": KycStatus.APPROVED,
+    "failed": KycStatus.REJECTED,
+}
+
+
+def map_due_kyc_status(raw_status: str | None) -> KycStatus:
+    """Normalize Due's kyc.status into profiles.kyc_status."""
+    if not raw_status:
+        return KycStatus.NOT_STARTED
+    return DUE_KYC_STATUS_MAP.get(raw_status, KycStatus.UNDER_REVIEW)
+
+
+def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
+    """Extract profile column updates from a Due account payload."""
+    kyc_obj = account.get("kyc") or {}
+    tos_obj = account.get("tos") or {}
+    updates: dict[str, Any] = {}
+    if kyc_obj.get("status"):
+        updates["kyc_status"] = map_due_kyc_status(kyc_obj.get("status"))
+    if tos_obj.get("status") in (TosStatus.PENDING, TosStatus.ACCEPTED):
+        updates["tos_status"] = tos_obj["status"]
+    if tos_obj.get("token"):
+        updates["tos_token"] = tos_obj["token"]
+    if tos_obj.get("link"):
+        updates["tos_link"] = tos_obj["link"]
+    accepted_at = parse_iso_datetime(tos_obj.get("acceptedAt"))
+    if accepted_at is not None:
+        updates["tos_accepted_at"] = accepted_at
+    if account.get("status") == UserStatus.DEACTIVATED:
+        updates["status"] = UserStatus.DEACTIVATED
+    elif account.get("status") in (UserStatus.ACTIVE, "onboarding"):
+        updates["status"] = UserStatus.ACTIVE
+    return updates
 
 
 async def get_current_user(

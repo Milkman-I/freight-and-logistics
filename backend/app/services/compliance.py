@@ -32,7 +32,6 @@ from app.schemas.onboarding import (
     EndorsementSummary,
     HostedLinkResponse,
 )
-from app.utils.due_mappers import find_video_id_check_id
 from app.utils.validation import validate_schema_name
 
 logger = logging.getLogger(__name__)
@@ -45,6 +44,14 @@ _SUBMISSION_STATUS_ORDER: dict[SubmissionStatus, int] = {
 
 
 # --- Private Helpers ---
+
+
+def _find_video_id_check_id(submission: dict[str, Any]) -> str | None:
+    """Return checkId if the submission contains a sumsub_video_id external check."""
+    for check in submission.get("externalChecks") or []:
+        if isinstance(check, dict) and check.get("type") == "sumsub_video_id" and check.get("id"):
+            return str(check["id"])
+    return None
 
 
 def _normalize_submission_status(raw: object) -> SubmissionStatus:
@@ -119,7 +126,7 @@ async def _upsert_submission(
         status=new_status,
         preset_code=str(raw_preset) if raw_preset is not None else None,
         subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
-        is_video_id=find_video_id_check_id(submission) is not None,
+        is_video_id=_find_video_id_check_id(submission) is not None,
         due_rfi_id=due_rfi_id,
     )
 
@@ -398,7 +405,7 @@ async def create_submission_hosted_link(
     live_sub = await client.get(f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id)
     if isinstance(live_sub, dict):
         await _upsert_submission(user.id, live_sub)
-        check_id = find_video_id_check_id(live_sub)
+        check_id = _find_video_id_check_id(live_sub)
     else:
         check_id = None
 

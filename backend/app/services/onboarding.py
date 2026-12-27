@@ -1,8 +1,14 @@
 from typing import Any
+from urllib.parse import quote
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
-from app.core.auth import get_user_profile, require_due_account, sync_profile_from_due
+from app.core.auth import (
+    extract_account_updates,
+    get_user_profile,
+    require_due_account,
+    sync_profile_from_due,
+)
 from app.core.due_errors import DueErrorCode
 from app.core.enums import AccountType, KycStatus, TosStatus
 from app.core.errors import ConflictError, PermissionDeniedError
@@ -17,7 +23,24 @@ from app.schemas.onboarding import (
     TosLinkResponse,
 )
 from app.services.compliance import count_open_compliance_tasks
-from app.utils.due_mappers import build_tos_url, extract_account_updates
+
+
+def _build_tos_url(
+    tos_link: str | None, settings: Settings, redirect_url: str | None = None
+) -> str | None:
+    """Build a full Due Terms of Service URL with optional redirect query parameter."""
+    if not tos_link:
+        return None
+    base = settings.due_app_url.rstrip("/")
+    url = (
+        tos_link
+        if tos_link.startswith(("http://", "https://"))
+        else f"{base}/{tos_link.lstrip('/')}"
+    )
+    if redirect_url:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}redirect={quote(redirect_url, safe='')}"
+    return url
 
 
 def _require_kyc_not_rejected(profile: Profile) -> None:
@@ -64,7 +87,7 @@ async def get_onboarding_status(
         category=profile.category,
         kyc_status=KycStatus(profile.kyc_status),
         tos_status=TosStatus(profile.tos_status),
-        tos_url=build_tos_url(profile.tos_link, resolved_settings),
+        tos_url=_build_tos_url(profile.tos_link, resolved_settings),
         open_tasks_count=open_count,
     )
 
@@ -127,7 +150,7 @@ async def create_onboarding_account(
         due_account_id=due_account_id,
         kyc_status=KycStatus(profile.kyc_status),
         tos_status=TosStatus(profile.tos_status),
-        tos_url=build_tos_url(profile.tos_link, resolved_settings, payload.kyc_return_url),
+        tos_url=_build_tos_url(profile.tos_link, resolved_settings, payload.kyc_return_url),
         kyc_url=kyc_url,
     )
 
@@ -148,7 +171,7 @@ async def get_tos_link(
 
     return TosLinkResponse(
         tos_status=TosStatus(profile.tos_status),
-        tos_url=build_tos_url(profile.tos_link, resolved_settings, redirect_url),
+        tos_url=_build_tos_url(profile.tos_link, resolved_settings, redirect_url),
     )
 
 
