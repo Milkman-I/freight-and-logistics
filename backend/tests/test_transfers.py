@@ -490,6 +490,183 @@ async def test_opaque_quote_no_double_counting_and_no_replay_limit_bypass(env: T
         assert intent_1200_route.call_count == 0
 
 
+@respx.mock
+async def test_limit_rejected_opaque_blocks_funding_address_preserves_quota_and_cumulative_replay(
+    env: TestEnv,
+) -> None:
+    """Rejected opaque transfers block funding_address, preserve quota, and block replay."""
+    tight_settings = make_test_settings(
+        max_transfer_usd=Decimal("5000"),
+        daily_transfer_limit_usd=Decimal("1000"),
+    )
+    env._monkeypatch.setattr("app.services.transfers.get_settings", lambda: tight_settings)
+
+    profile = await env.seed_profile(
+        email="extlimit@example.com",
+        due_account_id="acct_extlimit",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    env.set_user(profile.id, profile.email)
+    rcp = await env.seed_recipient(profile.id, due_recipient_id="rcp_extlimit", is_active=True)
+    w_ext = await env.seed_wallet(
+        profile.id,
+        kind="external",
+        due_wallet_id="wlt_extlimit",
+        address="0x5555555555555555555555555555555555555555",
+        is_primary=True,
+    )
+
+    respx.post("https://api.sandbox.due.network/v1/transfers").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "id": "tf_ext_1200",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "1200.00"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "1200.00"},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "id": "tf_ext_800",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "800.00"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "800.00"},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "id": "tf_ext_300",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "300.00"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "300.00"},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "id": "tf_ext_100",
+                    "status": "awaiting_funds",
+                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "100.00"},
+                    "destination": {"rail": "ach", "currency": "USD", "amount": "100.00"},
+                },
+            ),
+        ]
+    )
+    fund_1200 = respx.post(
+        "https://api.sandbox.due.network/v1/transfers/tf_ext_1200/funding_address"
+    ).mock(return_value=httpx.Response(200, json={"address": "0xshould_never_issue"}))
+    fund_300 = respx.post(
+        "https://api.sandbox.due.network/v1/transfers/tf_ext_300/funding_address"
+    ).mock(return_value=httpx.Response(200, json={"address": "0xshould_never_issue_300"}))
+    respx.post("https://api.sandbox.due.network/v1/transfers/tf_ext_800/funding_address").mock(
+        return_value=httpx.Response(200, json={"address": "0xfund_800"})
+    )
+    respx.post("https://api.sandbox.due.network/v1/transfers/tf_ext_100/funding_address").mock(
+        return_value=httpx.Response(200, json={"address": "0xfund_100"})
+    )
+
+    with TestClient(app) as client:
+        # 1. $1200 opaque transfer fails 429 and is marked limit_rejected
+        r_1200 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-rej-1200",
+            },
+        )
+        assert r_1200.status_code == 429
+        assert r_1200.json()["detail"]["code"] == "daily_transfer_limit_exceeded"
+        assert fund_1200.call_count == 0
+
+        listed = client.get("/api/transfers?sync=false").json()["transfers"]
+        rej_1200_row = next(t for t in listed if t["due_transfer_id"] == "tf_ext_1200")
+        assert rej_1200_row["status"] == "limit_rejected"
+
+        # 2. Cannot bypass limit via POST /api/transfers/{id}/funding-address
+        bypass_1200 = client.post(f"/api/transfers/{rej_1200_row['id']}/funding-address")
+        assert bypass_1200.status_code == 429
+        assert bypass_1200.json()["detail"]["code"] == "daily_transfer_limit_exceeded"
+        assert fund_1200.call_count == 0
+
+        # 3. Replay with same external_id still fails 429
+        replay_1200 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-rej-1200",
+            },
+        )
+        assert replay_1200.status_code == 429
+        assert fund_1200.call_count == 0
+
+        # 4. Rejected $1200 did NOT poison 24h quota -> legitimate $800 succeeds!
+        r_800 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-ok-800",
+            },
+        )
+        assert r_800.status_code == 201
+        assert r_800.json()["execution_mode"] == "funding_address"
+
+        # 5. Cumulative case: $300 (individually <= $1000, but 800 + 300 > 1000) fails 429
+        r_300 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-cumul-300",
+            },
+        )
+        assert r_300.status_code == 429
+        assert r_300.json()["detail"]["code"] == "daily_transfer_limit_exceeded"
+        assert fund_300.call_count == 0
+
+        listed2 = client.get("/api/transfers?sync=false").json()["transfers"]
+        rej_300_row = next(t for t in listed2 if t["due_transfer_id"] == "tf_ext_300")
+        assert rej_300_row["status"] == "limit_rejected"
+
+        # 6. Cumulative rejected transfer cannot fetch funding_address or bypass on replay
+        assert client.post(f"/api/transfers/{rej_300_row['id']}/funding-address").status_code == 429
+        replay_300 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-cumul-300",
+            },
+        )
+        assert replay_300.status_code == 429
+        assert fund_300.call_count == 0
+
+        # 7. Remaining $200 quota is intact -> legitimate $100 succeeds!
+        r_100 = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-ok-100",
+            },
+        )
+        assert r_100.status_code == 201
+        assert r_100.json()["funding_address"] == {"address": "0xfund_100"}
+
+
 async def test_invalid_uuid_path_params_return_422(env: TestEnv) -> None:
     """Review Focus #4: non-UUID resource path parameters fail fast with 422."""
     profile = await env.seed_profile(

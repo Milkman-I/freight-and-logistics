@@ -45,7 +45,7 @@ type ExecutionMode = Literal[
 ]
 
 _EXCLUDED_LIMIT_STATUSES: frozenset[str] = frozenset(
-    {"failed", "canceled", "expired", "refund_processed"}
+    {"failed", "canceled", "expired", "refund_processed", "limit_rejected"}
 )
 
 # --- Parsing, Validation & Limit Helpers ---
@@ -186,7 +186,7 @@ async def upsert_transfer(
     wallet_id: UUID | None = None,
     recipient_id: UUID | None = None,
     external_id: str | None = None,
-    usd_equivalent: Decimal | str | float | None = None,
+    usd_equivalent: Decimal | str | None = None,
     category: str | None = None,
 ) -> Transfer:
     """Upsert a Due transfer record into PostgreSQL without overwriting unset metadata."""
@@ -375,6 +375,43 @@ async def _resolve_transfer_usd(due_transfer: dict[str, Any], due: DueClient) ->
     return None
 
 
+async def _enforce_funding_limits(
+    *,
+    user_id: UUID,
+    row: Transfer,
+    due: DueClient,
+    settings: Settings,
+    due_account_id: str,
+) -> dict[str, Any] | None:
+    """Enforce transfer limits before issuing funding instructions or replaying rejected rows."""
+    limits_enabled = settings.max_transfer_usd > 0 or settings.daily_transfer_limit_usd > 0
+    fetched_transfer: dict[str, Any] | None = None
+    usd_amount = row.usd_equivalent
+    if usd_amount is None and limits_enabled and row.due_transfer_id:
+        fetched = await due.get(
+            f"/v1/transfers/{row.due_transfer_id}",
+            account_id=due_account_id,
+        )
+        if isinstance(fetched, dict):
+            fetched_transfer = fetched
+            usd_amount = await _resolve_transfer_usd(fetched, due)
+
+    if usd_amount is not None:
+        await _check_transfer_limits(
+            user_id,
+            usd_amount,
+            settings,
+            exclude_transfer_id=row.id,
+        )
+    if row.status == "limit_rejected":
+        raise DueAPIError(
+            429,
+            "daily_transfer_limit_exceeded",
+            "Transfer was previously rejected for exceeding transfer limits.",
+        )
+    return fetched_transfer
+
+
 async def _replay_existing_transfer(
     *,
     user_id: UUID,
@@ -388,6 +425,14 @@ async def _replay_existing_transfer(
     external_id: str,
 ) -> TransferExecutionResponse:
     """Re-enforce limits and retry funding if still awaiting_funds, else return replay."""
+    if existing_tx.status == "limit_rejected":
+        await _enforce_funding_limits(
+            user_id=user_id,
+            row=existing_tx,
+            due=due,
+            settings=settings,
+            due_account_id=due_account_id,
+        )
     if existing_tx.status != "awaiting_funds":
         return _transfer_response(existing_tx, "idempotent_replay")
 
@@ -507,12 +552,24 @@ async def _create_and_persist_transfer(
     )
 
     if not was_prechecked and usd_amount is not None:
-        await _check_transfer_limits(
-            user_id,
-            usd_amount,
-            settings,
-            exclude_transfer_id=tx_row.id,
-        )
+        try:
+            await _check_transfer_limits(
+                user_id,
+                usd_amount,
+                settings,
+                exclude_transfer_id=tx_row.id,
+            )
+        except DueAPIError:
+            await upsert_transfer(
+                user_id,
+                {**transfer, "status": "limit_rejected"},
+                direction="out",
+                wallet_id=wallet.id if wallet is not None else None,
+                recipient_id=recipient.id,
+                external_id=payload.external_id,
+                usd_equivalent=usd_amount,
+            )
+            raise
 
     tx_row, execution_mode, funding_address = await _fund_transfer(
         user_id=user_id,
@@ -633,10 +690,18 @@ async def list_transfers(
     _, due_account_id = await require_due_account(user)
 
     if sync:
+        rejected_due_ids = {
+            t.due_transfer_id
+            for t in await list_user_transfers(user.id)
+            if t.status == "limit_rejected"
+        }
         sweep_map: dict[str, tuple[UUID, str]] | None = None
         for transfer in await client.paginate_items("/v1/transfers", account_id=due_account_id):
-            if not transfer.get("id"):
+            due_id = transfer.get("id")
+            if not due_id:
                 continue
+            if str(due_id) in rejected_due_ids and transfer.get("status") == "awaiting_funds":
+                transfer = {**transfer, "status": "limit_rejected"}
             raw_src = transfer.get("source")
             raw_dst = transfer.get("destination")
             src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
@@ -684,6 +749,8 @@ async def get_transfer(
                 "due_malformed_response",
                 "Due API returned a malformed transfer payload.",
             )
+        if row.status == "limit_rejected" and transfer.get("status") == "awaiting_funds":
+            transfer = {**transfer, "status": "limit_rejected"}
         row = await upsert_transfer(
             user.id,
             transfer,
@@ -693,26 +760,41 @@ async def get_transfer(
 
 
 async def create_funding_address(
-    user: CurrentUser, transfer_id: UUID, *, due: DueClient | None = None
+    user: CurrentUser,
+    transfer_id: UUID,
+    *,
+    due: DueClient | None = None,
+    settings: Settings | None = None,
 ) -> JsonValue:
     """Request a one-time crypto funding address for an external-wallet transfer."""
     client = due or get_due_client()
+    resolved_settings = settings or get_settings()
     _, due_account_id = await require_due_account(user)
     row = await get_user_transfer(user.id, transfer_id)
     if row is None:
         raise DueAPIError(404, "transfer_not_found", "Transfer not found.")
     if not row.due_transfer_id:
         raise DueAPIError(409, "missing_due_transfer_id", "Transfer has no Due ID.")
+
+    transfer = await _enforce_funding_limits(
+        user_id=user.id,
+        row=row,
+        due=client,
+        settings=resolved_settings,
+        due_account_id=due_account_id,
+    )
     funding = await client.post(
         f"/v1/transfers/{row.due_transfer_id}/funding_address",
         account_id=due_account_id,
         json_body={},
     )
-    transfer = await client.get(
-        f"/v1/transfers/{row.due_transfer_id}",
-        account_id=due_account_id,
-    )
-    if isinstance(funding, dict) and isinstance(transfer, dict):
+    if transfer is None:
+        fetched = await client.get(
+            f"/v1/transfers/{row.due_transfer_id}",
+            account_id=due_account_id,
+        )
+        transfer = fetched if isinstance(fetched, dict) else None
+    if isinstance(funding, dict) and transfer is not None:
         raw_src = transfer.get("source")
         raw_dst = transfer.get("destination")
         src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
