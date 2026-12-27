@@ -73,7 +73,11 @@ async def forgot_password(
     return await auth_service.forgot_password(payload, email_sender=email_sender)
 
 
-@router.post("/reset-password", response_model=MessageResponse)
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(rate_limit_auth("reset_password"))],
+)
 async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
     """Set a new password using a single-use password reset token."""
     return await auth_service.reset_password(payload)

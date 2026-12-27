@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import smtplib
+import ssl
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -25,6 +26,7 @@ from app.db.auth_tokens import (
     create_password_reset_token,
     create_refresh_token,
     get_refresh_token_by_hash,
+    get_valid_password_reset_token_by_hash,
     revoke_refresh_family,
     revoke_refresh_token_by_hash,
     rotate_refresh_token,
@@ -79,7 +81,7 @@ def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings)
     )
     with smtplib.SMTP(settings.smtp_host.strip(), settings.smtp_port, timeout=15) as server:
         if settings.smtp_use_tls:
-            server.starttls()
+            server.starttls(context=ssl.create_default_context())
         if settings.smtp_username.strip():
             server.login(settings.smtp_username, settings.smtp_password)
         server.send_message(msg)
@@ -92,7 +94,13 @@ async def default_send_password_reset_email(
 ) -> None:
     """Deliver password reset URL via SMTP when configured, else log in non-live mode."""
     if settings.smtp_host.strip():
-        await asyncio.to_thread(_send_smtp_password_reset, to_email, reset_url, settings)
+        try:
+            await asyncio.to_thread(_send_smtp_password_reset, to_email, reset_url, settings)
+        except (smtplib.SMTPException, OSError) as exc:
+            logger.error(
+                "Failed to deliver password reset email via SMTP (%s).",
+                type(exc).__name__,
+            )
         return
     if not settings.is_live:
         logger.info("Password reset link for %s: %s", to_email, reset_url)
@@ -140,7 +148,7 @@ async def signup_user(payload: SignupRequest) -> AuthTokenResponse:
             "An account with this email already exists.",
         )
 
-    password_hash = hash_password(payload.password)
+    password_hash = await asyncio.to_thread(hash_password, payload.password)
     try:
         profile = await create_profile(
             email=raw_email,
@@ -171,7 +179,7 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
 
     profile = await get_profile_by_canonical_email(canonical)
     if profile is None:
-        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        await asyncio.to_thread(verify_password, payload.password, DUMMY_PASSWORD_HASH)
         raise DueAPIError(
             status.HTTP_401_UNAUTHORIZED,
             "invalid_credentials",
@@ -192,7 +200,7 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
             "Please reset your password to activate your account.",
         )
 
-    if not verify_password(payload.password, profile.password_hash):
+    if not await asyncio.to_thread(verify_password, payload.password, profile.password_hash):
         raise DueAPIError(
             status.HTTP_401_UNAUTHORIZED,
             "invalid_credentials",
@@ -320,7 +328,14 @@ async def forgot_password(
 async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
     """Consume a valid single-use reset token, set Argon2id password, and revoke sessions."""
     token_hash = hash_opaque_token(payload.token)
-    new_hash = hash_password(payload.new_password)
+    existing = await get_valid_password_reset_token_by_hash(token_hash)
+    if existing is None:
+        raise DueAPIError(
+            status.HTTP_400_BAD_REQUEST,
+            "invalid_or_expired_reset_token",
+            "Password reset link is invalid or has expired.",
+        )
+    new_hash = await asyncio.to_thread(hash_password, payload.new_password)
     profile = await consume_password_reset_and_set_password(
         token_hash,
         new_password_hash=new_hash,

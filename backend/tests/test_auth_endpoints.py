@@ -547,3 +547,176 @@ def test_per_email_canonical_rate_limit_across_different_ips(
         )
         assert r3.status_code == 429
         assert r3.json()["detail"]["code"] == "rate_limit_exceeded"
+
+
+async def test_forgot_password_smtp_uses_ssl_context_and_swallows_smtp_errors(
+    env: TestEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import smtplib
+    import ssl
+
+    await env.seed_profile(email="smtpuser@example.com", password_hash=hash_password("Pass12345!"))
+    smtp_settings = make_test_settings(
+        smtp_host="smtp.example.com",
+        smtp_port=587,
+        smtp_username="mailer",
+        smtp_password="secret",
+        smtp_use_tls=True,
+    )
+    monkeypatch.setattr("app.services.auth.get_settings", lambda: smtp_settings)
+
+    captured_contexts: list[object] = []
+    sent_messages: list[object] = []
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: int = 15) -> None:
+            self.host = host
+            self.port = port
+            self.timeout = timeout
+
+        def __enter__(self) -> "FakeSMTP":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def starttls(self, *, context: object = None) -> None:
+            captured_contexts.append(context)
+
+        def login(self, _user: str, _password: str) -> None:
+            return None
+
+        def send_message(self, msg: object) -> None:
+            sent_messages.append(msg)
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    app = _make_auth_app()
+    with TestClient(app) as client:
+        res = client.post("/api/auth/forgot-password", json={"email": "smtpuser@example.com"})
+        assert res.status_code == 200
+        assert len(sent_messages) == 1
+        assert len(captured_contexts) == 1
+        assert isinstance(captured_contexts[0], ssl.SSLContext)
+
+    # Now simulate an SMTP failure: must still return generic 200 without leaking user existence
+    # or logging the reset URL.
+    class FailingSMTP(FakeSMTP):
+        def send_message(self, _msg: object) -> None:
+            raise smtplib.SMTPException("relay denied")
+
+    monkeypatch.setattr(smtplib, "SMTP", FailingSMTP)
+    with caplog.at_level(logging.ERROR, logger="app.services.auth"), TestClient(app) as client:
+        res_fail = client.post("/api/auth/forgot-password", json={"email": "smtpuser@example.com"})
+        assert res_fail.status_code == 200
+        assert (
+            res_fail.json()["message"]
+            == "If an account matches that email, a password reset link has been sent."
+        )
+        assert any("smtp" in rec.getMessage().lower() for rec in caplog.records)
+        assert all("/reset-password?token=" not in rec.getMessage() for rec in caplog.records)
+
+
+def test_reset_password_rate_limited_and_skips_hashing_for_invalid_token(
+    env: TestEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hash_calls: list[str] = []
+    orig_hash = hash_password
+
+    def _spy_hash(plain: str) -> str:
+        hash_calls.append(plain)
+        return orig_hash(plain)
+
+    monkeypatch.setattr("app.services.auth.hash_password", _spy_hash)
+
+    limited_settings = make_test_settings(
+        auth_rate_limit_enabled=True,
+        auth_login_rate_limit=2,
+        auth_rate_limit_window_seconds=60,
+        trusted_proxy_ips="testclient",
+    )
+    for mod_name in ("app.core.rate_limit", "app.services.auth", "app.core.auth"):
+        mod = __import__(mod_name, fromlist=["*"])
+        if hasattr(mod, "get_settings"):
+            monkeypatch.setattr(mod, "get_settings", lambda: limited_settings)
+    reset_auth_rate_limiter()
+
+    app = _make_auth_app()
+    with TestClient(app) as client:
+        for _ in range(2):
+            bad = client.post(
+                "/api/auth/reset-password",
+                json={"token": "nonexistent-reset-token-12345", "new_password": "NewPassword123!"},
+            )
+            assert bad.status_code == 400
+            assert bad.json()["detail"]["code"] == "invalid_or_expired_reset_token"
+
+        # Invalid token must NOT trigger Argon2id hashing
+        assert hash_calls == []
+
+        # 3rd request hits reset_password rate limit -> 429
+        limited = client.post(
+            "/api/auth/reset-password",
+            json={"token": "nonexistent-reset-token-12345", "new_password": "NewPassword123!"},
+        )
+        assert limited.status_code == 429
+        assert limited.json()["detail"]["code"] == "rate_limit_exceeded"
+
+
+def test_argon2_operations_are_offloaded_via_to_thread(
+    env: TestEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    offloaded_funcs: list[str] = []
+    real_to_thread = asyncio.to_thread
+
+    async def _spy_to_thread(func: object, /, *args: object, **kwargs: object) -> object:
+        offloaded_funcs.append(getattr(func, "__name__", repr(func)))
+        return await real_to_thread(func, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("app.services.auth.asyncio.to_thread", _spy_to_thread)
+
+    app = _make_auth_app()
+    with TestClient(app) as client:
+        r_signup = client.post(
+            "/api/auth/signup",
+            json={"email": "thread@example.com", "password": "StrongPassword123!"},
+        )
+        assert r_signup.status_code == 201
+        assert "hash_password" in offloaded_funcs
+
+        offloaded_funcs.clear()
+        r_login = client.post(
+            "/api/auth/login",
+            json={"email": "thread@example.com", "password": "StrongPassword123!"},
+        )
+        assert r_login.status_code == 200
+        assert "verify_password" in offloaded_funcs
+
+        offloaded_funcs.clear()
+        r_unknown = client.post(
+            "/api/auth/login",
+            json={"email": "missing@example.com", "password": "StrongPassword123!"},
+        )
+        assert r_unknown.status_code == 401
+        assert "verify_password" in offloaded_funcs
+
+        sent_urls: list[str] = []
+
+        async def _capture_sender(_email: str, url: str, _settings: Settings) -> None:
+            sent_urls.append(url)
+
+        app.dependency_overrides[get_password_reset_email_sender] = lambda: _capture_sender
+        r_forgot = client.post("/api/auth/forgot-password", json={"email": "thread@example.com"})
+        assert r_forgot.status_code == 200
+        raw_reset = sent_urls[0].split("?token=", 1)[1]
+
+        offloaded_funcs.clear()
+        r_reset = client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_reset, "new_password": "UpdatedPassword123!"},
+        )
+        assert r_reset.status_code == 200
+        assert "hash_password" in offloaded_funcs

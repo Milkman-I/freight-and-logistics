@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import Settings
 from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
+from app.core.rate_limit import get_client_ip
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -284,6 +285,24 @@ async def test_due_api_error_and_sqlalchemy_error_handlers() -> None:
     db_body = json.loads(db_resp.body.decode("utf-8"))
     assert db_body["detail"]["code"] == "db_conflict"
     assert "INSERT" not in db_body["detail"]["message"]
+
+
+def test_get_client_ip_handles_multiple_x_forwarded_for_headers() -> None:
+    settings = Settings(_env_file=None, trusted_proxy_ips="127.0.0.1,10.0.0.1")
+    # Client prepends spoofed X-Forwarded-For header; trusted proxy appends second header
+    req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/auth/login",
+            "client": ("127.0.0.1", 12345),
+            "headers": [
+                (b"x-forwarded-for", b"1.1.1.1"),
+                (b"x-forwarded-for", b"203.0.113.42, 10.0.0.1"),
+            ],
+        }
+    )
+    assert get_client_ip(req, settings) == "203.0.113.42"
 
 
 def test_schema_validation_and_adversarial_inputs() -> None:

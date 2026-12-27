@@ -62,11 +62,13 @@ def get_client_ip(request: Request, settings: Settings) -> str:
     if peer_ip not in trusted_proxies:
         return peer_ip
 
-    xff = request.headers.get("x-forwarded-for", "")
-    if not xff.strip():
+    xff_headers = request.headers.getlist("x-forwarded-for")
+    if not xff_headers:
         return peer_ip
 
-    hops = [part.strip() for part in xff.split(",") if part.strip()]
+    hops = [
+        part.strip() for header_val in xff_headers for part in header_val.split(",") if part.strip()
+    ]
     if not hops:
         return peer_ip
 

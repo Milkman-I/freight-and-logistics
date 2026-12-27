@@ -187,6 +187,25 @@ async def create_password_reset_token(
         raise translate_db_error(exc) from exc
 
 
+async def get_valid_password_reset_token_by_hash(
+    token_hash: str,
+    *,
+    now: datetime | None = None,
+) -> PasswordResetToken | None:
+    """Fetch an unused, unexpired password reset token by its SHA-256 hash."""
+    try:
+        async with session_scope() as session:
+            effective_now = _as_utc(now) if now is not None else datetime.now(UTC)
+            stmt = select(PasswordResetToken).where(
+                PasswordResetToken.token_hash == token_hash,
+                PasswordResetToken.used_at.is_(None),
+                PasswordResetToken.expires_at > effective_now,
+            )
+            return await session.scalar(stmt)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
 async def consume_password_reset_and_set_password(
     token_hash: str,
     *,
