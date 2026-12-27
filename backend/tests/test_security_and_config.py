@@ -1,5 +1,6 @@
 import base64
 import json
+from decimal import Decimal
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -95,6 +96,7 @@ def test_settings_modes_normalization_and_validation() -> None:
     live = Settings(
         _env_file=None,
         app_env="live",
+        jwt_secret_key="s" * 32,
         due_dev_api_key="dk_dev",
         due_live_api_key="dk_live",
         due_api_url="https://api.sandbox.due.network",
@@ -104,6 +106,63 @@ def test_settings_modes_normalization_and_validation() -> None:
     assert live.is_sandbox is False
     assert live.due_api_key == "dk_live"
     assert live.enable_sandbox_tools is False
+
+
+def test_settings_hardening_monetary_jwt_and_removed_supabase() -> None:
+    defaults = Settings(_env_file=None)
+    assert isinstance(defaults.default_app_fee_amount, Decimal)
+    assert isinstance(defaults.max_transfer_usd, Decimal)
+    assert isinstance(defaults.daily_transfer_limit_usd, Decimal)
+    assert defaults.default_app_fee_amount == Decimal("0")
+    assert defaults.max_transfer_usd == Decimal("0")
+    assert defaults.daily_transfer_limit_usd == Decimal("0")
+
+    assert "supabase_url" not in Settings.model_fields
+    assert "supabase_service_role_key" not in Settings.model_fields
+    assert not hasattr(defaults, "supabase_url")
+    assert not hasattr(defaults, "supabase_service_role_key")
+
+    assert "database_url" in Settings.model_fields
+    assert "jwt_secret_key" in Settings.model_fields
+    assert defaults.trusted_proxies == {"127.0.0.1", "::1"}
+
+    custom = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://user:pass@localhost:5432/fandl",
+        jwt_secret_key="dev-secret",
+        trusted_proxy_ips=" 127.0.0.1 , 10.0.0.1 , ",
+        default_app_fee_bps=-1000,
+        default_app_fee_amount="1.25",
+        max_transfer_usd="5000.50",
+        daily_transfer_limit_usd="10000",
+    )
+    assert custom.database_url == "postgresql+asyncpg://user:pass@localhost:5432/fandl"
+    assert custom.jwt_secret_key == "dev-secret"
+    assert custom.trusted_proxies == {"127.0.0.1", "10.0.0.1"}
+    assert custom.default_app_fee_amount == Decimal("1.25")
+    assert custom.max_transfer_usd == Decimal("5000.50")
+    assert custom.daily_transfer_limit_usd == Decimal("10000")
+
+    # default_app_fee_bps bounds [-1000, 10000]
+    assert Settings(_env_file=None, default_app_fee_bps=10000).default_app_fee_bps == 10000
+    for bad_bps in (-1001, 10001):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, default_app_fee_bps=bad_bps)
+
+    # Monetary fields reject negative and non-finite Decimals
+    for field_name in (
+        "default_app_fee_amount",
+        "max_transfer_usd",
+        "daily_transfer_limit_usd",
+    ):
+        for bad_val in ("-0.01", "-1", Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")):
+            with pytest.raises(ValidationError):
+                Settings(_env_file=None, **{field_name: bad_val})
+
+    # Live mode requires jwt_secret_key >= 32 chars
+    for bad_secret in ("", "   ", "x" * 31, "  " + "x" * 31 + "  "):
+        with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+            Settings(_env_file=None, app_env="live", jwt_secret_key=bad_secret)
 
 
 async def test_due_api_error_and_handler() -> None:
