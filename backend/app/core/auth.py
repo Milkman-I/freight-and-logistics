@@ -1,15 +1,16 @@
 import hmac
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
 
-import httpx
 from fastapi import Depends, Header, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from supabase_auth.errors import AuthError
 
 from app.clients.due import DueClient, get_due_client
-from app.clients.supabase import get_supabase_client
 from app.config import get_settings
 from app.core.errors import DueAPIError
+from app.core.security import decode_access_token
+from app.db.models import Profile
 from app.db.profiles import get_profile, update_profile
 from app.schemas.auth import CurrentUser
 from app.utils.due_mappers import extract_account_updates
@@ -20,38 +21,32 @@ _bearer = HTTPBearer(auto_error=False)
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> CurrentUser:
-    """Validate the Bearer JWT against Supabase Auth and return the current user."""
+    """Validate the Bearer JWT locally and return the authenticated CurrentUser."""
     if credentials is None or not credentials.credentials:
         raise DueAPIError(
             status.HTTP_401_UNAUTHORIZED,
             "missing_bearer_token",
             "Authorization bearer token required.",
         )
+    return decode_access_token(credentials.credentials, get_settings())
 
-    try:
-        response = await get_supabase_client().get_user_from_token(credentials.credentials)
-    except (AuthError, ValueError) as exc:
-        raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
-            "invalid_token",
-            "Invalid or expired session token.",
-        ) from exc
-    except (httpx.HTTPError, RuntimeError) as exc:
-        raise DueAPIError(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "auth_service_unavailable",
-            "Authentication service is temporarily unavailable.",
-        ) from exc
 
-    user = getattr(response, "user", None)
-    if user is None or not getattr(user, "id", None):
+async def get_user_profile(user_id: UUID) -> Profile:
+    """Fetch the user's Profile row and enforce active account status."""
+    profile = await get_profile(user_id)
+    if profile is None:
         raise DueAPIError(
-            status.HTTP_401_UNAUTHORIZED,
-            "invalid_token",
-            "Invalid or expired session token.",
+            status.HTTP_404_NOT_FOUND,
+            "profile_not_found",
+            "User profile does not exist.",
         )
-
-    return CurrentUser(id=str(user.id), email=getattr(user, "email", None) or "")
+    if profile.status != "active":
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "account_blocked",
+            "Your account has been suspended. Please contact support.",
+        )
+    return profile
 
 
 async def get_optional_due_account_id(
@@ -63,7 +58,7 @@ async def get_optional_due_account_id(
     try:
         user = await get_current_user(credentials)
         profile = await get_user_profile(user.id)
-        return profile.get("due_account_id")
+        return profile.due_account_id
     except DueAPIError as exc:
         if exc.status_code in (
             status.HTTP_401_UNAUTHORIZED,
@@ -74,16 +69,44 @@ async def get_optional_due_account_id(
         raise
 
 
-async def get_user_profile(user_id: str) -> dict[str, Any]:
-    """Fetch the user's row from public.profiles and enforce active account status."""
-    profile = await get_profile(user_id)
-    if not profile:
+async def require_due_account(user: CurrentUser) -> tuple[Profile, str]:
+    """Ensure the user has an initialized Due account ID and return (profile, due_account_id)."""
+    profile = await get_user_profile(user.id)
+    if not profile.due_account_id:
         raise DueAPIError(
-            status.HTTP_404_NOT_FOUND,
-            "profile_not_found",
-            "User profile does not exist.",
+            status.HTTP_409_CONFLICT,
+            "onboarding_not_started",
+            "Complete onboarding account setup before calling this endpoint.",
         )
-    if profile.get("status") in {"blocked", "deactivated"}:
+    return profile, profile.due_account_id
+
+
+async def sync_profile_from_due(
+    user_id: UUID,
+    due_account_id: str,
+    *,
+    due: DueClient | None = None,
+) -> Profile:
+    """Fetch latest account state from Due, persist profile updates, and enforce active status."""
+    account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
+    updates = extract_account_updates(account)
+    raw_accepted_at = updates.get("tos_accepted_at")
+    if isinstance(raw_accepted_at, str):
+        updates["tos_accepted_at"] = datetime.fromisoformat(raw_accepted_at.replace("Z", "+00:00"))
+
+    if updates:
+        updated = await update_profile(user_id, **updates)
+        if updated is None:
+            raise DueAPIError(
+                status.HTTP_404_NOT_FOUND,
+                "profile_not_found",
+                "User profile does not exist.",
+            )
+        profile = updated
+    else:
+        profile = await get_user_profile(user_id)
+
+    if profile.status != "active":
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
@@ -92,45 +115,29 @@ async def get_user_profile(user_id: str) -> dict[str, Any]:
     return profile
 
 
-async def require_due_account(user: CurrentUser) -> tuple[dict[str, Any], str]:
-    """Ensure the user has an initialized Due account ID and return (profile, due_account_id)."""
-    profile = await get_user_profile(user.id)
-    due_account_id = profile.get("due_account_id")
-    if not due_account_id:
-        raise DueAPIError(
-            status.HTTP_409_CONFLICT,
-            "onboarding_not_started",
-            "Complete onboarding account setup before calling this endpoint.",
-        )
-    return profile, str(due_account_id)
-
-
-async def sync_profile_from_due(
-    user_id: str, due_account_id: str, *, due: DueClient | None = None
-) -> dict[str, Any]:
-    """Fetch latest account state from Due and persist KYC/ToS/status updates into profiles."""
-    account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
-    updates = extract_account_updates(account)
-    if updates:
-        updated = await update_profile(user_id, updates)
-        if updated:
-            return updated[0]
-    return await get_user_profile(user_id)
-
-
-async def require_verified_user(user: CurrentUser) -> tuple[dict[str, Any], str]:
-    """Ensure the user has approved KYC/KYB and accepted ToS, syncing from Due if blocked."""
+async def require_verified_user(
+    user: CurrentUser,
+    *,
+    due: DueClient | None = None,
+) -> tuple[Profile, str]:
+    """Ensure the user is active with approved KYC/KYB and accepted ToS, syncing Due if needed."""
     profile, due_account_id = await require_due_account(user)
-    if profile.get("kyc_status") != "approved" or profile.get("tos_status") != "accepted":
-        profile = await sync_profile_from_due(user.id, due_account_id)
+    if profile.kyc_status != "approved" or profile.tos_status != "accepted":
+        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
 
-    if profile.get("kyc_status") != "approved":
+    if profile.status != "active":
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "account_blocked",
+            "Your account has been suspended. Please contact support.",
+        )
+    if profile.kyc_status != "approved":
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "kyc_not_approved",
             "Identity verification is not approved yet.",
         )
-    if profile.get("tos_status") != "accepted":
+    if profile.tos_status != "accepted":
         raise DueAPIError(
             status.HTTP_403_FORBIDDEN,
             "tos_not_accepted",

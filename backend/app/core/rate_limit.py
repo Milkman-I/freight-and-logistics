@@ -1,0 +1,104 @@
+import threading
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable
+
+from fastapi import Request
+
+from app.config import Settings, get_settings
+from app.core.errors import DueAPIError
+
+
+class SlidingWindowRateLimiter:
+    """In-memory sliding-window rate limiter keyed by arbitrary bucket identifiers."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = {}
+
+    def check(self, key: str, *, limit: int, window_seconds: int) -> None:
+        """Record a request under key or raise 429 if the sliding window limit is reached."""
+        now = self._clock()
+        cutoff = now - window_seconds
+        with self._lock:
+            entries = self._buckets.get(key)
+            if entries is None:
+                entries = deque()
+                self._buckets[key] = entries
+            while entries and entries[0] <= cutoff:
+                entries.popleft()
+            if len(entries) >= limit:
+                raise DueAPIError(
+                    429,
+                    "rate_limit_exceeded",
+                    "Too many requests. Please try again later.",
+                )
+            entries.append(now)
+
+    def reset(self) -> None:
+        """Clear all tracked rate-limit windows."""
+        with self._lock:
+            self._buckets.clear()
+
+
+_auth_rate_limiter = SlidingWindowRateLimiter()
+
+
+def get_auth_rate_limiter() -> SlidingWindowRateLimiter:
+    """Return the shared auth SlidingWindowRateLimiter singleton."""
+    return _auth_rate_limiter
+
+
+def reset_auth_rate_limiter() -> None:
+    """Reset the shared auth rate limiter state."""
+    _auth_rate_limiter.reset()
+
+
+def get_client_ip(request: Request, settings: Settings) -> str:
+    """Resolve client IP, trusting X-Forwarded-For only from configured trusted proxies."""
+    peer_ip = request.client.host if request.client and request.client.host else "unknown"
+    trusted_proxies = settings.trusted_proxies
+    if peer_ip not in trusted_proxies:
+        return peer_ip
+
+    xff = request.headers.get("x-forwarded-for", "")
+    if not xff.strip():
+        return peer_ip
+
+    hops = [part.strip() for part in xff.split(",") if part.strip()]
+    if not hops:
+        return peer_ip
+
+    for hop in reversed(hops):
+        if hop not in trusted_proxies:
+            return hop
+    return hops[0]
+
+
+def rate_limit_auth(bucket: str) -> Callable[[Request], Awaitable[None]]:
+    """Build a FastAPI dependency enforcing IP-based sliding-window auth rate limiting."""
+
+    async def _enforce(request: Request) -> None:
+        settings = get_settings()
+        if not settings.auth_rate_limit_enabled:
+            return
+        client_ip = get_client_ip(request, settings)
+        get_auth_rate_limiter().check(
+            f"{bucket}:ip:{client_ip}",
+            limit=settings.auth_login_rate_limit,
+            window_seconds=settings.auth_rate_limit_window_seconds,
+        )
+
+    return _enforce
+
+
+def enforce_email_rate_limit(bucket: str, canonical_email: str, settings: Settings) -> None:
+    """Enforce per-email sliding-window auth rate limiting when enabled."""
+    if not settings.auth_rate_limit_enabled:
+        return
+    get_auth_rate_limiter().check(
+        f"{bucket}:email:{canonical_email}",
+        limit=settings.auth_login_rate_limit,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )

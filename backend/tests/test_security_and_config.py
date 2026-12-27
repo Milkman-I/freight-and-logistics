@@ -1,6 +1,7 @@
 import base64
 import json
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -8,14 +9,21 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Request
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from app.config import Settings
-from app.core.errors import DueAPIError, due_api_error_handler
+from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
 from app.core.security import (
+    create_access_token,
+    decode_access_token,
     generate_ec_p256_keypair,
+    generate_opaque_token,
+    hash_opaque_token,
+    hash_password,
     load_ec_private_key,
     sign_ecdsa_p256_base64url,
     sign_ecdsa_p256_hex,
+    verify_password,
 )
 from app.schemas.onboarding import CreateOnboardingAccountRequest
 from app.schemas.sandbox import SandboxRejectRequest
@@ -26,6 +34,7 @@ from app.schemas.transfers import (
 )
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 from app.schemas.wallets import LinkExternalWalletRequest
+from app.utils.validation import canonicalize_email, normalize_wallet_address
 
 
 def test_pattern1_and_pattern2_ecdsa_signing() -> None:
@@ -52,15 +61,99 @@ def test_pattern1_and_pattern2_ecdsa_signing() -> None:
     pub.verify(sig_bytes2, raw_challenge, ec.ECDSA(hashes.SHA256()))
 
 
-def test_load_ec_private_key_rejects_non_ec_key() -> None:
+def test_load_ec_private_key_rejects_non_ec_non_p256_and_malformed_pem() -> None:
     ed_priv = Ed25519PrivateKey.generate()
     ed_pem = ed_priv.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ).decode("utf-8")
-    with pytest.raises(TypeError, match="EC private key"):
+    with pytest.raises(TypeError, match="EC P-256 private key"):
         load_ec_private_key(ed_pem)
+
+    # Non-P-256 EC curve (SECP384R1) must also be rejected
+    p384_priv = ec.generate_private_key(ec.SECP384R1())
+    p384_pem = p384_priv.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("utf-8")
+    with pytest.raises(TypeError, match="EC P-256 private key"):
+        load_ec_private_key(p384_pem)
+
+    # Malformed PEM raises ValueError
+    with pytest.raises(ValueError):
+        load_ec_private_key("-----BEGIN PRIVATE KEY-----\nnot-valid-pem\n-----END PRIVATE KEY-----")
+
+
+def test_sign_ecdsa_p256_base64url_rejects_malformed_base64() -> None:
+    priv, _, _ = generate_ec_p256_keypair()
+    for bad_challenge in ("", "a", "!!!not-base64!!!"):
+        with pytest.raises(DueAPIError) as exc_info:
+            sign_ecdsa_p256_base64url(priv, bad_challenge)
+        assert exc_info.value.status_code == 502
+        assert exc_info.value.code == "vault_challenge_malformed"
+
+
+def test_argon2id_password_hashing_and_opaque_tokens() -> None:
+    hashed = hash_password("SuperSecretPassword123!")
+    assert hashed.startswith("$argon2id$")
+    assert verify_password("SuperSecretPassword123!", hashed) is True
+    assert verify_password("WrongPassword123!", hashed) is False
+
+    raw, digest = generate_opaque_token()
+    assert len(raw) >= 40
+    assert digest == hash_opaque_token(raw)
+    assert len(digest) == 64
+
+
+def test_access_jwt_roundtrip_and_errors() -> None:
+    settings = Settings(_env_file=None, jwt_secret_key="a-very-strong-test-jwt-secret-key-32b")
+    uid = uuid4()
+    token, ttl = create_access_token(uid, "jane@example.com", settings)
+    assert ttl == settings.jwt_access_token_ttl_minutes * 60
+
+    current_user = decode_access_token(token, settings)
+    assert current_user.id == uid
+    assert current_user.email == "jane@example.com"
+
+    # Missing jwt_secret_key -> 503 auth_not_configured
+    empty_settings = Settings(_env_file=None, jwt_secret_key="")
+    with pytest.raises(DueAPIError) as exc_create:
+        create_access_token(uid, "jane@example.com", empty_settings)
+    assert exc_create.value.status_code == 503
+    assert exc_create.value.code == "auth_not_configured"
+
+    with pytest.raises(DueAPIError) as exc_decode:
+        decode_access_token(token, empty_settings)
+    assert exc_decode.value.status_code == 503
+    assert exc_decode.value.code == "auth_not_configured"
+
+
+def test_canonicalize_email_and_normalize_wallet_address() -> None:
+    assert canonicalize_email("  J.Doe+newsletter@GoogleMail.com ") == "jdoe@gmail.com"
+    assert canonicalize_email("first.last+tag@gmail.com") == "firstlast@gmail.com"
+    assert canonicalize_email("  Alice.Smith+tag@Company.COM ") == "alice.smith+tag@company.com"
+
+    evm_addr = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
+    assert normalize_wallet_address(evm_addr) == ("evm", evm_addr.lower())
+    assert normalize_wallet_address(f"  EVM:{evm_addr} ") == ("evm", evm_addr.lower())
+    assert normalize_wallet_address("starknet:0x00AB12") == ("starknet", "0x00ab12")
+
+    for bad_addr in (
+        "",
+        "   ",
+        "evm:",
+        "starknet:",
+        "0x1234",
+        "evm:0x" + "z" * 40,
+        "starknet:0x" + "a" * 65,
+        "not-an-address",
+    ):
+        with pytest.raises(DueAPIError) as exc_info:
+            normalize_wallet_address(bad_addr)
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.code == "invalid_wallet_address"
 
 
 def test_settings_modes_normalization_and_validation() -> None:
@@ -165,7 +258,7 @@ def test_settings_hardening_monetary_jwt_and_removed_supabase() -> None:
             Settings(_env_file=None, app_env="live", jwt_secret_key=bad_secret)
 
 
-async def test_due_api_error_and_handler() -> None:
+async def test_due_api_error_and_sqlalchemy_error_handlers() -> None:
     err = DueAPIError(
         422,
         "invalid_payload",
@@ -184,6 +277,13 @@ async def test_due_api_error_and_handler() -> None:
             "fields": {"country": "invalid"},
         }
     }
+
+    db_exc = IntegrityError("INSERT INTO profiles ...", {}, Exception("UNIQUE constraint failed"))
+    db_resp = await sqlalchemy_error_handler(req, db_exc)
+    assert db_resp.status_code == 409
+    db_body = json.loads(db_resp.body.decode("utf-8"))
+    assert db_body["detail"]["code"] == "db_conflict"
+    assert "INSERT" not in db_body["detail"]["message"]
 
 
 def test_schema_validation_and_adversarial_inputs() -> None:

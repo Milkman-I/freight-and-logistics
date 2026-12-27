@@ -3,6 +3,7 @@ from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger(__name__)
 
@@ -49,3 +50,10 @@ async def due_api_error_handler(_request: Request, exc: DueAPIError) -> JSONResp
             }
         },
     )
+
+
+async def sqlalchemy_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    """Translate unexpected SQLAlchemy errors into the unified API error response."""
+    from app.db.session import translate_db_error
+
+    return await due_api_error_handler(request, translate_db_error(exc))

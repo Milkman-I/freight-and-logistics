@@ -1,8 +1,125 @@
-from pydantic import BaseModel
+import re
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validate_email(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 320 or not _EMAIL_RE.match(cleaned):
+        raise ValueError("Invalid email address.")
+    return cleaned
 
 
 class CurrentUser(BaseModel):
-    """Authenticated Supabase user extracted from a verified Bearer JWT."""
+    """Authenticated user extracted from a verified local Bearer JWT."""
 
-    id: str
+    id: UUID
     email: str = ""
+
+
+class SignupRequest(BaseModel):
+    """Payload for POST /api/auth/signup."""
+
+    email: str
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(default="", max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email_field(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class LoginRequest(BaseModel):
+    """Payload for POST /api/auth/login."""
+
+    email: str
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email_field(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class RefreshTokenRequest(BaseModel):
+    """Payload for POST /api/auth/refresh."""
+
+    refresh_token: str = Field(min_length=10)
+
+
+class LogoutRequest(BaseModel):
+    """Payload for POST /api/auth/logout."""
+
+    refresh_token: str = Field(min_length=10)
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Payload for POST /api/auth/forgot-password."""
+
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email_field(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Payload for POST /api/auth/reset-password."""
+
+    token: str = Field(min_length=10)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class UpdateProfileRequest(BaseModel):
+    """Payload for PATCH /api/auth/me."""
+
+    full_name: str | None = Field(default=None, max_length=200)
+    account_type: Literal["individual", "business"] | None = None
+    country: str | None = Field(default=None, min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
+    category: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class UserProfileResponse(BaseModel):
+    """Public profile representation returned by auth endpoints (never exposes password_hash)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    full_name: str
+    account_type: str | None
+    country: str | None
+    category: str | None
+    due_account_id: str | None
+    kyc_status: str
+    tos_status: str
+    status: str
+    must_reset_password: bool
+    app_fee_bps: int
+    app_fee_amount: Decimal
+    created_at: datetime
+    updated_at: datetime
+
+
+class AuthTokenResponse(BaseModel):
+    """Token bundle and user profile returned by signup, login, and refresh."""
+
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+    user: UserProfileResponse
+
+
+class MessageResponse(BaseModel):
+    """Simple status message response."""
+
+    message: str

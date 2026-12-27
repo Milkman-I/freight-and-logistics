@@ -499,7 +499,7 @@ async def test_recipient_defaults_and_unique_due_recipient_id(env: TestEnv) -> N
 async def test_session_scope_rollback_and_test_env_user_override(env: TestEnv) -> None:
     user = await env.seed_profile(email="scope@example.com")
     cu = env.set_user(user.id, user.email)
-    assert cu.id == str(user.id)
+    assert cu.id == user.id
     assert cu.email == user.email
     env.clear_user()
 

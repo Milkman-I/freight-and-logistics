@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.clients.due import DueClient
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, get_current_user
+from app.core.rate_limit import reset_auth_rate_limiter
 from app.core.security import generate_ec_p256_keypair
 from app.db.models import Base, Profile, Recipient, Transfer, VirtualAccount, Wallet
 from app.db.session import close_db, configure_engine, create_engine_from_url
@@ -79,7 +80,7 @@ class TestEnv:
 
     def set_user(self, user_id: UUID, email: str = "jane@example.com") -> CurrentUser:
         """Override FastAPI get_current_user dependency for the given user."""
-        cu = CurrentUser(id=str(user_id), email=email)
+        cu = CurrentUser(id=user_id, email=email)
         fastapi_app = _get_fastapi_app()
         if fastapi_app is not None:
             fastapi_app.dependency_overrides[get_current_user] = lambda: cu
@@ -288,6 +289,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
         await conn.run_sync(Base.metadata.create_all)
 
     configure_engine(engine)
+    reset_auth_rate_limiter()
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     due_client = DueClient(test_settings)
 
@@ -295,10 +297,13 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
         "app.config",
         "app.clients.due",
         "app.core.auth",
+        "app.core.rate_limit",
         "app.clients.vault",
         "app.db.session",
+        "app.routers.auth",
         "app.routers.meta",
         "app.routers.sandbox",
+        "app.services.auth",
         "app.services.meta",
         "app.services.sandbox",
         "app.services.admin",
@@ -331,6 +336,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
             _monkeypatch=monkeypatch,
         )
     finally:
+        reset_auth_rate_limiter()
         if fastapi_app is not None:
             fastapi_app.dependency_overrides.clear()
         await due_client.aclose()
