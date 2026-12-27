@@ -1069,3 +1069,64 @@ async def test_transfer_information_requests(env: TestEnv) -> None:
 
         r_missing = client.get(f"/api/transfers/{uuid4()}/information-requests")
         assert r_missing.status_code == 404
+
+
+@respx.mock
+async def test_transient_db_error_during_limit_check_does_not_mark_limit_rejected(
+    env: TestEnv,
+) -> None:
+    tight_settings = make_test_settings(
+        max_transfer_usd=Decimal("5000"),
+        daily_transfer_limit_usd=Decimal("1000"),
+    )
+    env._monkeypatch.setattr("app.services.transfers.get_settings", lambda: tight_settings)
+
+    profile = await env.seed_profile(
+        email="transient@example.com",
+        due_account_id="acct_transient",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    env.set_user(profile.id, profile.email)
+    rcp = await env.seed_recipient(profile.id, due_recipient_id="rcp_transient", is_active=True)
+    w_ext = await env.seed_wallet(
+        profile.id,
+        kind="external",
+        due_wallet_id="wlt_transient",
+        address="0x6666666666666666666666666666666666666666",
+        is_primary=True,
+    )
+
+    respx.post("https://api.sandbox.due.network/v1/transfers").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "tf_transient_db",
+                "status": "awaiting_funds",
+                "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "100.00"},
+                "destination": {"rail": "ach", "currency": "USD", "amount": "100.00"},
+            },
+        )
+    )
+
+    async def _db_down(*_args: object, **_kwargs: object) -> object:
+        raise DueAPIError(503, "database_unavailable", "Database is temporarily unavailable.")
+
+    env._monkeypatch.setattr("app.services.transfers.list_user_outbound_transfers_since", _db_down)
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/transfers",
+            json={
+                "quote_token": "opaque_quote_token_12345",
+                "recipient_id": str(rcp.id),
+                "source_wallet_id": str(w_ext.id),
+                "external_id": "ext-transient-db",
+            },
+        )
+        assert res.status_code == 503
+        assert res.json()["detail"]["code"] == "database_unavailable"
+
+        listed = client.get("/api/transfers?sync=false").json()["transfers"]
+        row = next(t for t in listed if t["due_transfer_id"] == "tf_transient_db")
+        assert row["status"] == "awaiting_funds"

@@ -559,16 +559,17 @@ async def _create_and_persist_transfer(
                 settings,
                 exclude_transfer_id=tx_row.id,
             )
-        except DueAPIError:
-            await upsert_transfer(
-                user_id,
-                {**transfer, "status": "limit_rejected"},
-                direction="out",
-                wallet_id=wallet.id if wallet is not None else None,
-                recipient_id=recipient.id,
-                external_id=payload.external_id,
-                usd_equivalent=usd_amount,
-            )
+        except DueAPIError as exc:
+            if exc.code in {"transfer_exceeds_per_tx_limit", "daily_transfer_limit_exceeded"}:
+                await upsert_transfer(
+                    user_id,
+                    {**transfer, "status": "limit_rejected"},
+                    direction="out",
+                    wallet_id=wallet.id if wallet is not None else None,
+                    recipient_id=recipient.id,
+                    external_id=payload.external_id,
+                    usd_equivalent=usd_amount,
+                )
             raise
 
     tx_row, execution_mode, funding_address = await _fund_transfer(

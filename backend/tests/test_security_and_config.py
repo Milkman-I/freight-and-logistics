@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 from decimal import Decimal
 from uuid import uuid4
 
@@ -9,11 +10,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Request
 from pydantic import ValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 
 from app.config import Settings
 from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
-from app.core.rate_limit import get_client_ip
+from app.core.rate_limit import SlidingWindowRateLimiter, get_client_ip
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -25,6 +26,13 @@ from app.core.security import (
     sign_ecdsa_p256_base64url,
     sign_ecdsa_p256_hex,
     verify_password,
+)
+from app.db.session import translate_db_error
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    SignupRequest,
+    UpdateProfileRequest,
 )
 from app.schemas.onboarding import CreateOnboardingAccountRequest
 from app.schemas.sandbox import SandboxRejectRequest
@@ -367,3 +375,96 @@ def test_schema_validation_and_adversarial_inputs() -> None:
         )
     with pytest.raises(ValidationError):
         SandboxRejectRequest(reject_type="SOFT")
+
+    # Auth schemas: degenerate Gmail canonicalization & whitespace-only category
+    for bad_email in ("...@gmail.com", "+tag@gmail.com", "..+tag@googlemail.com"):
+        with pytest.raises(ValidationError):
+            SignupRequest(email=bad_email, password="StrongPassword123!")
+        with pytest.raises(ValidationError):
+            LoginRequest(email=bad_email, password="StrongPassword123!")
+        with pytest.raises(ValidationError):
+            ForgotPasswordRequest(email=bad_email)
+
+    assert UpdateProfileRequest(category="  freight_forwarder  ").category == "freight_forwarder"
+    assert UpdateProfileRequest(category=None).category is None
+    with pytest.raises(ValidationError):
+        UpdateProfileRequest(category="   ")
+
+
+def test_sliding_window_rate_limiter_evicts_stale_buckets() -> None:
+    now = [100.0]
+    limiter = SlidingWindowRateLimiter(clock=lambda: now[0], sweep_threshold=4)
+
+    for i in range(4):
+        limiter.check(f"stale:{i}", limit=5, window_seconds=60)
+    assert len(limiter._buckets) == 4
+
+    # Advance partially: add an active key before the first batch expires
+    now[0] = 140.0
+    limiter.check("active:1", limit=5, window_seconds=60)
+    assert len(limiter._buckets) == 5
+
+    # Advance past the first batch's 60s window while keeping active:1 unexpired
+    now[0] = 165.0
+    limiter.check("fresh:1", limit=5, window_seconds=60)
+
+    # All 4 stale buckets are evicted; active:1 and fresh:1 remain
+    assert set(limiter._buckets.keys()) == {"active:1", "fresh:1"}
+
+    # Advance past everything -> only newest bucket remains after sweep
+    now[0] = 300.0
+    limiter.check("newest:1", limit=5, window_seconds=60)
+    assert set(limiter._buckets.keys()) == {"newest:1"}
+
+
+def test_translate_db_error_logs_server_side_without_leaking_details(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cases: list[tuple[SQLAlchemyError, int, str, int, str]] = [
+        (
+            IntegrityError(
+                "INSERT INTO profiles (email) VALUES (:e)", {}, Exception("UNIQUE fail")
+            ),
+            409,
+            "db_conflict",
+            logging.WARNING,
+            "INSERT INTO profiles",
+        ),
+        (
+            DataError("UPDATE wallets SET amount = :a", {}, Exception("numeric overflow")),
+            422,
+            "invalid_db_input",
+            logging.WARNING,
+            "UPDATE wallets",
+        ),
+        (
+            OperationalError("SELECT 1 FROM transfers", {}, Exception("connection refused")),
+            503,
+            "database_unavailable",
+            logging.ERROR,
+            "SELECT 1 FROM transfers",
+        ),
+        (
+            SQLAlchemyError("internal_secret_table_boom"),
+            500,
+            "database_error",
+            logging.ERROR,
+            "internal_secret_table_boom",
+        ),
+    ]
+
+    for exc, expected_status, expected_code, expected_level, secret_marker in cases:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="app.db.session"):
+            api_err = translate_db_error(exc)
+
+        assert api_err.status_code == expected_status
+        assert api_err.code == expected_code
+        assert secret_marker not in api_err.message
+        assert len(caplog.records) == 1
+        rec = caplog.records[0]
+        assert rec.levelno == expected_level
+        assert type(exc).__name__ in rec.getMessage()
+        assert secret_marker in rec.getMessage()
+        if expected_level == logging.ERROR:
+            assert rec.exc_info is not None

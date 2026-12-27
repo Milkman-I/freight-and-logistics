@@ -12,34 +12,67 @@ from app.core.errors import DueAPIError
 class SlidingWindowRateLimiter:
     """In-memory sliding-window rate limiter keyed by arbitrary bucket identifiers."""
 
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+    _SWEEP_THRESHOLD = 4096
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sweep_threshold: int = _SWEEP_THRESHOLD,
+    ) -> None:
         self._clock = clock
+        self._sweep_threshold = max(1, sweep_threshold)
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
+        self._max_window: int = 0
+        self._last_sweep: float = clock()
+
+    def _sweep_locked(self, now: float, sweep_cutoff: float) -> None:
+        """Evict buckets that are empty or whose newest entry has expired."""
+        stale_keys = [
+            bucket_key
+            for bucket_key, entries in self._buckets.items()
+            if not entries or entries[-1] <= sweep_cutoff
+        ]
+        for bucket_key in stale_keys:
+            del self._buckets[bucket_key]
+        self._last_sweep = now
 
     def check(self, key: str, *, limit: int, window_seconds: int) -> None:
         """Record a request under key or raise 429 if the sliding window limit is reached."""
         now = self._clock()
         cutoff = now - window_seconds
         with self._lock:
+            if window_seconds > self._max_window:
+                self._max_window = window_seconds
+            if (
+                len(self._buckets) >= self._sweep_threshold
+                or now - self._last_sweep >= self._max_window
+            ):
+                self._sweep_locked(now, now - self._max_window)
+
             entries = self._buckets.get(key)
             if entries is None:
                 entries = deque()
-                self._buckets[key] = entries
             while entries and entries[0] <= cutoff:
                 entries.popleft()
             if len(entries) >= limit:
+                if not entries:
+                    self._buckets.pop(key, None)
                 raise DueAPIError(
                     429,
                     "rate_limit_exceeded",
                     "Too many requests. Please try again later.",
                 )
             entries.append(now)
+            self._buckets[key] = entries
 
     def reset(self) -> None:
         """Clear all tracked rate-limit windows."""
         with self._lock:
             self._buckets.clear()
+            self._max_window = 0
+            self._last_sweep = self._clock()
 
 
 _auth_rate_limiter = SlidingWindowRateLimiter()

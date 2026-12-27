@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -14,6 +15,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import Settings, get_settings
 from app.core.errors import DueAPIError
+
+logger = logging.getLogger(__name__)
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -116,9 +119,13 @@ async def close_db() -> None:
 def translate_db_error(exc: SQLAlchemyError) -> DueAPIError:
     """Map a SQLAlchemy exception to a normalized DueAPIError without leaking SQL."""
     if isinstance(exc, IntegrityError):
+        logger.warning("Database %s: %s", type(exc).__name__, exc)
         return DueAPIError(409, "db_conflict", "A database conflict occurred.")
     if isinstance(exc, DataError):
+        logger.warning("Database %s: %s", type(exc).__name__, exc)
         return DueAPIError(422, "invalid_db_input", "Invalid data provided for database operation.")
     if isinstance(exc, OperationalError):
+        logger.error("Database %s: %s", type(exc).__name__, exc, exc_info=exc)
         return DueAPIError(503, "database_unavailable", "Database is temporarily unavailable.")
+    logger.error("Database %s: %s", type(exc).__name__, exc, exc_info=exc)
     return DueAPIError(500, "database_error", "An unexpected database error occurred.")

@@ -72,6 +72,18 @@ def test_signup_creates_user_returns_tokens_and_rejects_canonical_gmail_duplicat
         assert dup.status_code == 409
         assert dup.json()["detail"]["code"] == "email_already_registered"
 
+        # Degenerate Gmail local parts that collapse to empty -> 422
+        for bad_email in ("...@gmail.com", "+tag@gmail.com"):
+            bad_res = client.post(
+                "/api/auth/signup",
+                json={
+                    "email": bad_email,
+                    "password": "StrongPassword123!",
+                    "full_name": "Bad Email",
+                },
+            )
+            assert bad_res.status_code == 422
+
 
 async def test_login_success_wrong_password_unknown_email_and_deactivated(env: TestEnv) -> None:
     await env.seed_profile(
@@ -309,7 +321,15 @@ async def test_me_get_and_patch_with_post_onboarding_lock(env: TestEnv) -> None:
         assert me_data["full_name"] == "Initial Name"
         assert "password_hash" not in me_data
 
-        # PATCH /api/auth/me before onboarding updates fields and uppercases country
+        # PATCH /api/auth/me rejects whitespace-only category
+        bad_cat = client.patch(
+            "/api/auth/me",
+            headers=headers,
+            json={"category": "   "},
+        )
+        assert bad_cat.status_code == 422
+
+        # PATCH /api/auth/me updates fields, strips category, and uppercases country
         patch_pre = client.patch(
             "/api/auth/me",
             headers=headers,
@@ -317,7 +337,7 @@ async def test_me_get_and_patch_with_post_onboarding_lock(env: TestEnv) -> None:
                 "full_name": "Updated Name",
                 "account_type": "business",
                 "country": "gb",
-                "category": "freight_forwarder",
+                "category": "  freight_forwarder  ",
             },
         )
         assert patch_pre.status_code == 200

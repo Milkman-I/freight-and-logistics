@@ -6,12 +6,16 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.utils.validation import canonicalize_email
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _validate_email(value: str) -> str:
     cleaned = value.strip()
     if not cleaned or len(cleaned) > 320 or not _EMAIL_RE.match(cleaned):
+        raise ValueError("Invalid email address.")
+    if not canonicalize_email(cleaned).split("@", 1)[0]:
         raise ValueError("Invalid email address.")
     return cleaned
 
@@ -85,6 +89,16 @@ class UpdateProfileRequest(BaseModel):
     account_type: Literal["individual", "business"] | None = None
     country: str | None = Field(default=None, min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
     category: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("category")
+    @classmethod
+    def _validate_category(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Category must not be blank.")
+        return cleaned
 
 
 class UserProfileResponse(BaseModel):
