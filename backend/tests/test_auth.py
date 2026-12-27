@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import smtplib
 import ssl
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import aiosmtplib
 import httpx
 import pytest
 import respx
@@ -160,19 +160,19 @@ async def test_forgot_password_smtp_uses_verified_tls_and_hides_smtp_errors(
     await env.seed_profile(email="smtp-user@example.com")
     env.patch_settings(smtp_host="smtp.example.com", smtp_port=587, smtp_use_tls=True)
 
-    smtp_mock = MagicMock()
-    smtp_ctx = MagicMock()
-    smtp_ctx.__enter__.return_value = smtp_mock
-    env.monkeypatch.setattr(smtplib, "SMTP", MagicMock(return_value=smtp_ctx))
+    send_mock = AsyncMock()
+    env.monkeypatch.setattr(aiosmtplib, "send", send_mock)
 
     res = client.post("/api/auth/forgot-password", json={"email": "smtp-user@example.com"})
     assert res.status_code == 200
-    smtp_mock.starttls.assert_called_once()
-    assert isinstance(smtp_mock.starttls.call_args.kwargs["context"], ssl.SSLContext)
+    send_mock.assert_awaited_once()
+    assert send_mock.await_args is not None
+    assert send_mock.await_args.kwargs["start_tls"] is True
+    assert isinstance(send_mock.await_args.kwargs["tls_context"], ssl.SSLContext)
 
     # SMTP failure must still return generic 200 (never leak user existence via 500)
     env.monkeypatch.setattr(
-        smtplib, "SMTP", MagicMock(side_effect=smtplib.SMTPException("relay down"))
+        aiosmtplib, "send", AsyncMock(side_effect=aiosmtplib.SMTPException("relay down"))
     )
     res_fail = client.post("/api/auth/forgot-password", json={"email": "smtp-user@example.com"})
     assert res_fail.status_code == 200

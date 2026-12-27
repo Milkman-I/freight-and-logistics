@@ -1,9 +1,9 @@
-import asyncio
 import logging
-import smtplib
 import ssl
 from collections.abc import Awaitable, Callable
 from email.message import EmailMessage
+
+import aiosmtplib
 
 from app.config import Settings
 
@@ -12,8 +12,12 @@ logger = logging.getLogger(__name__)
 PasswordResetEmailSender = Callable[[str, str, Settings], Awaitable[None]]
 
 
-def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings) -> None:
-    """Send a password reset email synchronously via stdlib smtplib."""
+def _build_password_reset_message(
+    to_email: str,
+    reset_url: str,
+    settings: Settings,
+) -> EmailMessage:
+    """Build the plaintext password reset email message."""
     msg = EmailMessage()
     msg["Subject"] = "Reset your Freight & Logistics password"
     msg["From"] = settings.smtp_from_email
@@ -24,12 +28,7 @@ def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings)
         f"This link expires in {settings.password_reset_token_ttl_minutes} minutes.\n"
         "If you did not request this, you can safely ignore this email.\n"
     )
-    with smtplib.SMTP(settings.smtp_host.strip(), settings.smtp_port, timeout=15) as server:
-        if settings.smtp_use_tls:
-            server.starttls(context=ssl.create_default_context())
-        if settings.smtp_username.strip():
-            server.login(settings.smtp_username, settings.smtp_password)
-        server.send_message(msg)
+    return msg
 
 
 async def send_password_reset_email(
@@ -37,11 +36,23 @@ async def send_password_reset_email(
     reset_url: str,
     settings: Settings,
 ) -> None:
-    """Deliver password reset URL via SMTP when configured, else log in non-live mode."""
+    """Deliver password reset URL via async SMTP when configured, else log in non-live mode."""
     if settings.smtp_host.strip():
+        msg = _build_password_reset_message(to_email, reset_url, settings)
+        username = settings.smtp_username.strip() or None
+        password = settings.smtp_password if username else None
         try:
-            await asyncio.to_thread(_send_smtp_password_reset, to_email, reset_url, settings)
-        except (smtplib.SMTPException, OSError) as exc:
+            await aiosmtplib.send(
+                msg,
+                hostname=settings.smtp_host.strip(),
+                port=settings.smtp_port,
+                username=username,
+                password=password,
+                start_tls=settings.smtp_use_tls,
+                tls_context=ssl.create_default_context(),
+                timeout=15.0,
+            )
+        except (aiosmtplib.SMTPException, OSError) as exc:
             logger.error(
                 "Failed to deliver password reset email via SMTP (%s).",
                 type(exc).__name__,
