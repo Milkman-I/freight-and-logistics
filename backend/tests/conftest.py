@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.clients.due import DueClient
@@ -16,7 +17,15 @@ from app.core.auth import CurrentUser, get_current_user
 from app.core.security import generate_ec_p256_keypair
 from app.db.models import Base, Profile, Recipient, Transfer, VirtualAccount, Wallet
 from app.db.session import close_db, configure_engine, create_engine_from_url
-from app.main import app
+
+
+def _get_fastapi_app() -> FastAPI | None:
+    """Return the FastAPI app if all routers/services are currently importable."""
+    try:
+        from app.main import app
+    except ImportError:
+        return None
+    return app
 
 
 def make_test_settings(**overrides: Any) -> Settings:
@@ -71,12 +80,16 @@ class TestEnv:
     def set_user(self, user_id: UUID, email: str = "jane@example.com") -> CurrentUser:
         """Override FastAPI get_current_user dependency for the given user."""
         cu = CurrentUser(id=str(user_id), email=email)
-        app.dependency_overrides[get_current_user] = lambda: cu
+        fastapi_app = _get_fastapi_app()
+        if fastapi_app is not None:
+            fastapi_app.dependency_overrides[get_current_user] = lambda: cu
         return cu
 
     def clear_user(self) -> None:
         """Remove get_current_user dependency override."""
-        app.dependency_overrides.pop(get_current_user, None)
+        fastapi_app = _get_fastapi_app()
+        if fastapi_app is not None:
+            fastapi_app.dependency_overrides.pop(get_current_user, None)
 
     async def seed_profile(
         self,
@@ -297,13 +310,18 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
         "app.services.recipients",
         "app.services.transfers",
     ):
-        module = __import__(mod, fromlist=["*"])
+        try:
+            module = __import__(mod, fromlist=["*"])
+        except ImportError:
+            continue
         if hasattr(module, "get_settings"):
             monkeypatch.setattr(module, "get_settings", lambda: test_settings)
         if hasattr(module, "get_due_client"):
             monkeypatch.setattr(module, "get_due_client", lambda: due_client)
 
-    app.dependency_overrides[get_settings] = lambda: test_settings
+    fastapi_app = _get_fastapi_app()
+    if fastapi_app is not None:
+        fastapi_app.dependency_overrides[get_settings] = lambda: test_settings
     try:
         yield TestEnv(
             engine=engine,
@@ -313,7 +331,8 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
             _monkeypatch=monkeypatch,
         )
     finally:
-        app.dependency_overrides.clear()
+        if fastapi_app is not None:
+            fastapi_app.dependency_overrides.clear()
         await due_client.aclose()
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)

@@ -1,34 +1,144 @@
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
-from app.clients.supabase import get_supabase_client
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
-
-async def list_user_virtual_accounts(user_id: str) -> list[dict[str, Any]]:
-    """List all virtual accounts for a user ordered by creation time."""
-    return await get_supabase_client().fetch_many(
-        "virtual_accounts", {"user_id": user_id}, order_by="created_at"
-    )
+from app.db.models import VirtualAccount
+from app.db.session import session_scope, translate_db_error
 
 
-async def get_user_virtual_account(user_id: str, va_id: str) -> dict[str, Any] | None:
+async def list_user_virtual_accounts(user_id: UUID) -> list[VirtualAccount]:
+    """List all virtual accounts for a user ordered oldest first."""
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(VirtualAccount)
+                .where(VirtualAccount.user_id == user_id)
+                .order_by(VirtualAccount.created_at.asc())
+            )
+            return list((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def get_user_virtual_account(user_id: UUID, va_id: UUID) -> VirtualAccount | None:
     """Fetch a virtual account owned by a user."""
-    return await get_supabase_client().fetch_one(
-        "virtual_accounts", {"id": va_id, "user_id": user_id}
-    )
+    try:
+        async with session_scope() as session:
+            stmt = select(VirtualAccount).where(
+                VirtualAccount.id == va_id,
+                VirtualAccount.user_id == user_id,
+            )
+            return await session.scalar(stmt)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
-async def find_active_virtual_account(filters: dict[str, Any]) -> dict[str, Any] | None:
-    """Return an existing pending or active virtual account matching filters."""
-    rows = await get_supabase_client().fetch_many(
-        "virtual_accounts",
-        filters,
-        in_filters={"status": ["pending", "active"]},
-        order_by="created_at",
-        limit=1,
-    )
-    return rows[0] if rows else None
+async def get_active_virtual_account(
+    user_id: UUID,
+    *,
+    wallet_id: UUID,
+    schema_in: str,
+    currency_in: str,
+    rail_out: str,
+    currency_out: str,
+) -> VirtualAccount | None:
+    """Return the oldest pending or active virtual account matching the requested rail."""
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(VirtualAccount)
+                .where(
+                    VirtualAccount.user_id == user_id,
+                    VirtualAccount.wallet_id == wallet_id,
+                    VirtualAccount.schema_in == schema_in,
+                    VirtualAccount.currency_in == currency_in,
+                    VirtualAccount.rail_out == rail_out,
+                    VirtualAccount.currency_out == currency_out,
+                    VirtualAccount.status.in_(("pending", "active")),
+                )
+                .order_by(VirtualAccount.created_at.asc())
+                .limit(1)
+            )
+            return await session.scalar(stmt)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
-async def save_virtual_account(row: dict[str, Any]) -> dict[str, Any]:
-    """Upsert a virtual account on due_va_key."""
-    return await get_supabase_client().upsert_one("virtual_accounts", row, on_conflict="due_va_key")
+async def save_virtual_account(
+    *,
+    user_id: UUID,
+    due_va_key: str,
+    schema_in: str,
+    currency_in: str,
+    rail_out: str,
+    currency_out: str,
+    status: str,
+    is_named: bool = False,
+    wallet_id: UUID | None = None,
+    due_va_id: str | None = None,
+    reference: str | None = None,
+    routing_number: str | None = None,
+    account_number: str | None = None,
+    iban: str | None = None,
+    bank_name: str | None = None,
+    beneficiary_name: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> VirtualAccount:
+    """Upsert a virtual account on due_va_key, preserving existing wallet_id if None."""
+    try:
+        async with session_scope() as session:
+            existing = await session.scalar(
+                select(VirtualAccount).where(
+                    VirtualAccount.user_id == user_id,
+                    VirtualAccount.due_va_key == due_va_key,
+                )
+            )
+            if existing is not None:
+                existing.schema_in = schema_in
+                existing.currency_in = currency_in
+                existing.rail_out = rail_out
+                existing.currency_out = currency_out
+                existing.status = status
+                existing.is_named = is_named
+                if wallet_id is not None:
+                    existing.wallet_id = wallet_id
+                existing.due_va_id = due_va_id
+                existing.reference = reference
+                existing.routing_number = routing_number
+                existing.account_number = account_number
+                existing.iban = iban
+                existing.bank_name = bank_name
+                existing.beneficiary_name = beneficiary_name
+                existing.details = details
+                existing.updated_at = datetime.now(UTC)
+                va = existing
+            else:
+                va = VirtualAccount(
+                    user_id=user_id,
+                    due_va_key=due_va_key,
+                    schema_in=schema_in,
+                    currency_in=currency_in,
+                    rail_out=rail_out,
+                    currency_out=currency_out,
+                    status=status,
+                    is_named=is_named,
+                    wallet_id=wallet_id,
+                    due_va_id=due_va_id,
+                    reference=reference,
+                    routing_number=routing_number,
+                    account_number=account_number,
+                    iban=iban,
+                    bank_name=bank_name,
+                    beneficiary_name=beneficiary_name,
+                    details=details,
+                )
+                session.add(va)
+
+            await session.commit()
+            await session.refresh(va)
+            return va
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc

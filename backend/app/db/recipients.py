@@ -1,32 +1,111 @@
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
-from app.clients.supabase import get_supabase_client
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.db.models import Recipient
+from app.db.session import session_scope, translate_db_error
 
 
-async def list_active_recipients(user_id: str) -> list[dict[str, Any]]:
+async def list_user_active_recipients(user_id: UUID) -> list[Recipient]:
     """List active recipients for a user ordered newest first."""
-    return await get_supabase_client().fetch_many(
-        "recipients", {"user_id": user_id, "is_active": True}, order_by="created_at", desc=True
-    )
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(Recipient)
+                .where(Recipient.user_id == user_id, Recipient.is_active.is_(True))
+                .order_by(Recipient.created_at.desc())
+            )
+            return list((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
 async def get_user_recipient(
-    user_id: str, recipient_id: str, *, active_only: bool = False
-) -> dict[str, Any] | None:
-    """Fetch a recipient owned by a user."""
-    filters: dict[str, Any] = {"id": recipient_id, "user_id": user_id}
-    if active_only:
-        filters["is_active"] = True
-    return await get_supabase_client().fetch_one("recipients", filters)
+    user_id: UUID,
+    recipient_id: UUID,
+    *,
+    active_only: bool = False,
+) -> Recipient | None:
+    """Fetch a recipient owned by a user, optionally restricting to active rows."""
+    try:
+        async with session_scope() as session:
+            stmt = select(Recipient).where(
+                Recipient.id == recipient_id,
+                Recipient.user_id == user_id,
+            )
+            if active_only:
+                stmt = stmt.where(Recipient.is_active.is_(True))
+            return await session.scalar(stmt)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
-async def save_recipient(row: dict[str, Any]) -> dict[str, Any]:
-    """Upsert a recipient on due_recipient_id."""
-    return await get_supabase_client().upsert_one("recipients", row, on_conflict="due_recipient_id")
+async def save_recipient(
+    *,
+    user_id: UUID,
+    due_recipient_id: str,
+    label: str,
+    schema: str,
+    is_external: bool,
+    is_active: bool,
+    details: dict[str, Any],
+) -> Recipient:
+    """Upsert a recipient record on due_recipient_id."""
+    try:
+        async with session_scope() as session:
+            existing = await session.scalar(
+                select(Recipient).where(
+                    Recipient.user_id == user_id,
+                    Recipient.due_recipient_id == due_recipient_id,
+                )
+            )
+            if existing is not None:
+                existing.label = label
+                existing.schema = schema
+                existing.is_external = is_external
+                existing.is_active = is_active
+                existing.details = details
+                existing.updated_at = datetime.now(UTC)
+                recipient = existing
+            else:
+                recipient = Recipient(
+                    user_id=user_id,
+                    due_recipient_id=due_recipient_id,
+                    label=label,
+                    schema=schema,
+                    is_external=is_external,
+                    is_active=is_active,
+                    details=details,
+                )
+                session.add(recipient)
+
+            await session.commit()
+            await session.refresh(recipient)
+            return recipient
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
-async def deactivate_recipient(user_id: str, recipient_id: str) -> list[dict[str, Any]]:
-    """Soft-deactivate a recipient owned by a user."""
-    return await get_supabase_client().update(
-        "recipients", {"is_active": False}, {"id": recipient_id, "user_id": user_id}
-    )
+async def deactivate_user_recipient(user_id: UUID, recipient_id: UUID) -> Recipient | None:
+    """Soft-deactivate a recipient owned by a user and return the updated row."""
+    try:
+        async with session_scope() as session:
+            recipient = await session.scalar(
+                select(Recipient).where(
+                    Recipient.id == recipient_id,
+                    Recipient.user_id == user_id,
+                )
+            )
+            if recipient is None:
+                return None
+
+            recipient.is_active = False
+            recipient.updated_at = datetime.now(UTC)
+            await session.commit()
+            await session.refresh(recipient)
+            return recipient
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
