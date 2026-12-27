@@ -1,1 +1,5 @@
-FANDL_DB_URL="postgresql://postgres.uruyalkqyuiosbasufpu:<DB_PASSWORD>@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require"
+PGHOST=127.0.0.1
+PGPORT=5432
+PGDATABASE=fandl
+PGUSER=fandl_app
+PGPASSWORD=<STRONG_PASSWORD>

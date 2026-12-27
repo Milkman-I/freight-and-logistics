@@ -5,8 +5,15 @@ BACKUP_ROOT="/opt/fandl-backups"
 FILES_DIR="$BACKUP_ROOT/files"
 mkdir -p "$FILES_DIR"
 
-# Load FANDL_DB_URL safely from chmod 600 .db_env
+if ! command -v pg_dump >/dev/null 2>&1; then
+    echo "[$(date -u +%FT%TZ)] ERROR: native pg_dump not found in PATH" >&2
+    exit 1
+fi
+
+# Load PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD (or PGPASSFILE)
+# safely from chmod 600 .db_env so credentials never appear in ps arguments.
 set -a
+# shellcheck disable=SC1091
 source "$BACKUP_ROOT/.db_env"
 set +a
 
@@ -14,8 +21,16 @@ STAMP="$(date -u +%Y%m%d-%H%M%S)"
 OUT_FILE="$FILES_DIR/fandl-${STAMP}.sql.gz"
 TMP_FILE="${OUT_FILE}.tmp"
 
-echo "[$(date -u +%FT%TZ)] Starting F&L Postgres backup..."
-docker run --rm postgres:17-alpine pg_dump "$FANDL_DB_URL" --schema=public --no-owner --no-privileges | gzip -c > "$TMP_FILE"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+echo "[$(date -u +%FT%TZ)] Starting native F&L Postgres backup..."
+pg_dump --schema=public --no-owner --no-privileges | gzip -c > "$TMP_FILE"
+
+if [[ ! -s "$TMP_FILE" ]] || [[ "$(gzip -dc "$TMP_FILE" | wc -c)" -eq 0 ]]; then
+    echo "[$(date -u +%FT%TZ)] ERROR: backup output is empty or corrupted" >&2
+    exit 1
+fi
+
 mv "$TMP_FILE" "$OUT_FILE"
 
 SIZE_BYTES="$(wc -c < "$OUT_FILE")"

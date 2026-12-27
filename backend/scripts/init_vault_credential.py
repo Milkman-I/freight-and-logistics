@@ -2,10 +2,11 @@
 
 import argparse
 import asyncio
+import os
 import pathlib
 import sys
 
-from app.clients.due import DueClient
+from app.clients.due import DueClient, extract_items, require_field
 from app.clients.vault import VaultClient
 from app.config import get_settings
 from app.core.security import generate_ec_p256_keypair
@@ -41,10 +42,12 @@ def _update_env_file(
     if not seen_pem:
         updated.append(f'{pem_key}="{escaped_pem}"')
     env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(env_path, 0o600)
     return id_key, pem_key
 
 
-async def _run(name: str, write_env: bool, env_file: pathlib.Path) -> None:
+async def _run(name: str, *, write_env: bool, env_file: pathlib.Path) -> None:
     settings = get_settings()
     if not settings.due_api_key.strip():
         print("ERROR: DUE_API_KEY must be set in .env or environment.", file=sys.stderr)
@@ -52,9 +55,10 @@ async def _run(name: str, write_env: bool, env_file: pathlib.Path) -> None:
 
     async with DueClient(settings) as due:
         existing = await due.get("/v1/vaults/credentials")
-        if isinstance(existing, list) and len(existing) > 0:
+        existing_items = extract_items(existing)
+        if existing_items:
             print(
-                f"NOTE: {len(existing)} credential(s) already exist on Due. "
+                f"NOTE: {len(existing_items)} credential(s) already exist on Due. "
                 "New credentials require approval from an existing credential."
             )
 
@@ -65,7 +69,7 @@ async def _run(name: str, write_env: bool, env_file: pathlib.Path) -> None:
             private_key=private_key,
             public_pem=public_pem,
         )
-    cred_id = str(cred["id"])
+    cred_id = str(require_field(cred, "id", context="register vault credential"))
     approved = cred.get("approveUntil") is None
     print(f"Registered vault credential: id={cred_id} approved={approved}")
 
@@ -86,7 +90,7 @@ def main() -> None:
     parser.add_argument("--write-env", action="store_true", help="Write values into .env")
     parser.add_argument("--env-file", default=".env", help="Path to .env file")
     args = parser.parse_args()
-    asyncio.run(_run(args.name, args.write_env, pathlib.Path(args.env_file)))
+    asyncio.run(_run(args.name, write_env=args.write_env, env_file=pathlib.Path(args.env_file)))
 
 
 if __name__ == "__main__":
