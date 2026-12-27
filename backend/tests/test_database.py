@@ -1,0 +1,481 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic.config import Config
+from sqlalchemy import inspect, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from alembic import command
+from app.config import get_settings
+from app.core.errors import DueAPIError
+from app.db.auth_tokens import (
+    consume_password_reset_and_set_password,
+    create_password_reset_token,
+    create_refresh_token,
+    get_refresh_token_by_hash,
+    get_valid_password_reset_token_by_hash,
+    revoke_all_user_refresh_tokens,
+    revoke_refresh_family,
+    revoke_refresh_token_by_hash,
+    rotate_refresh_token,
+)
+from app.db.compliance import (
+    get_user_rfi,
+    get_user_submission,
+    list_user_endorsements,
+    list_user_open_submissions,
+    list_user_rfis,
+    save_endorsement,
+    save_rfi,
+    save_submission,
+)
+from app.db.models import (
+    Base,
+    ComplianceSubmission,
+    Endorsement,
+    PasswordResetToken,
+    Profile,
+    RefreshToken,
+    Transfer,
+    VirtualAccount,
+    Wallet,
+)
+from app.db.profiles import (
+    create_profile,
+    get_profile,
+    get_profile_by_canonical_email,
+    list_profiles,
+    update_profile,
+)
+from app.db.recipients import (
+    deactivate_user_recipient,
+    get_user_recipient,
+    list_user_active_recipients,
+    save_recipient,
+)
+from app.db.transfers import (
+    get_user_transfer,
+    get_user_transfer_by_external_id,
+    list_user_outbound_transfers_since,
+    list_user_transfers,
+    save_transfer,
+)
+from app.db.virtual_accounts import (
+    get_active_virtual_account,
+    get_user_virtual_account,
+    list_user_virtual_accounts,
+    save_virtual_account,
+)
+from app.db.wallets import (
+    get_user_vault_wallet,
+    get_user_wallet,
+    get_user_wallet_by_address,
+    get_user_wallet_by_due_id,
+    list_user_wallets,
+    promote_wallet_primary,
+    save_wallet,
+)
+from tests.conftest import TestEnv
+
+
+async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> None:
+    user = await env.seed_profile(email="checks@example.com")
+
+    # profiles.status rejects "blocked"
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                Profile(
+                    email="b@example.com",
+                    canonical_email="b@example.com",
+                    status="blocked",
+                )
+            )
+
+    # negative app_fee_amount and out-of-range app_fee_bps rejected
+    for kwargs in (
+        {"app_fee_amount": Decimal("-1")},
+        {"app_fee_bps": 10001},
+        {"kyc_status": "unknown_state"},
+    ):
+        with pytest.raises(IntegrityError):
+            async with env.session_factory() as session, session.begin():
+                session.add(
+                    Profile(
+                        email=f"{uuid4().hex}@example.com",
+                        canonical_email=f"{uuid4().hex}@example.com",
+                        **kwargs,
+                    )
+                )
+
+    # duplicate canonical_email rejected
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(Profile(email="Checks@example.com", canonical_email="checks@example.com"))
+
+    # Endorsement, ComplianceSubmission, VirtualAccount, Transfer CHECK constraints
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(Endorsement(user_id=user.id, code="usd_pr_bank_v1", status="bogus"))
+
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                ComplianceSubmission(user_id=user.id, due_submission_id="sub_bad", status="bogus")
+            )
+
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                VirtualAccount(
+                    user_id=user.id,
+                    due_va_key="va_bad_status",
+                    schema_in="bank_us",
+                    currency_in="USD",
+                    rail_out="base-sepolia",
+                    currency_out="USDC",
+                    status="bogus",
+                )
+            )
+
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                Transfer(
+                    user_id=user.id,
+                    due_transfer_id="tf_neg",
+                    direction="out",
+                    amount=Decimal("-5"),
+                    currency="USD",
+                )
+            )
+
+
+async def test_wallet_partial_unique_indexes_and_cascade_delete(env: TestEnv) -> None:
+    user = await env.seed_profile(email="wallet-idx@example.com")
+    await env.seed_wallet(
+        user.id, kind="due_vault", address="0x" + "1" * 40, due_wallet_id="w1", is_primary=True
+    )
+
+    # Second due_vault for same user rejected
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                Wallet(
+                    user_id=user.id,
+                    kind="due_vault",
+                    address="0x" + "2" * 40,
+                    due_wallet_id="w2",
+                    is_primary=False,
+                )
+            )
+
+    # Second primary wallet for same user rejected
+    with pytest.raises(IntegrityError):
+        async with env.session_factory() as session, session.begin():
+            session.add(
+                Wallet(
+                    user_id=user.id,
+                    kind="external",
+                    address="0x" + "3" * 40,
+                    due_wallet_id="w3",
+                    is_primary=True,
+                )
+            )
+
+    # FK cascade delete removes RefreshToken and Wallet rows
+    now = datetime.now(UTC)
+    await create_refresh_token(
+        user_id=user.id,
+        token_hash="h_cascade",
+        family_id=uuid4(),
+        expires_at=now + timedelta(days=1),
+    )
+    async with env.session_factory() as session, session.begin():
+        profile = await session.get(Profile, user.id)
+        assert profile is not None
+        await session.delete(profile)
+
+    async with env.session_factory() as session:
+        assert (await session.scalars(select(Wallet))).all() == []
+        assert (await session.scalars(select(RefreshToken))).all() == []
+
+
+async def test_alembic_upgrade_downgrade_matches_orm_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_file = tmp_path / "alembic_parity.db"
+    db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    get_settings.cache_clear()
+
+    backend_root = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_root / "alembic"))
+
+    try:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        engine = create_async_engine(db_url)
+        try:
+            async with engine.connect() as conn:
+                migrated_tables = await conn.run_sync(
+                    lambda sync_c: set(inspect(sync_c).get_table_names())
+                )
+            assert Base.metadata.tables.keys() <= migrated_tables
+        finally:
+            await engine.dispose()
+
+        await asyncio.to_thread(command.downgrade, cfg, "base")
+        engine = create_async_engine(db_url)
+        try:
+            async with engine.connect() as conn:
+                remaining = await conn.run_sync(
+                    lambda sync_c: set(inspect(sync_c).get_table_names())
+                )
+            assert not (Base.metadata.tables.keys() & remaining)
+        finally:
+            await engine.dispose()
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_profiles_repository_crud_search_and_pagination(env: TestEnv) -> None:
+    alice = await create_profile(
+        email="Alice@Freight.io",
+        canonical_email="alice@freight.io",
+        password_hash="hash_a",
+        full_name="Alice Freight",
+    )
+    bob = await create_profile(
+        email="bob@logistics.io",
+        canonical_email="bob@logistics.io",
+        password_hash=None,
+        must_reset_password=True,
+        full_name="Bob Logistics",
+    )
+
+    assert (await get_profile(alice.id)) is not None
+    assert (await get_profile_by_canonical_email("bob@logistics.io")) is not None
+    assert len(await list_profiles()) == 2
+    assert [p.id for p in await list_profiles(search="logistics")] == [bob.id]
+    assert len(await list_profiles(limit=1, offset=0)) == 1
+
+    updated = await update_profile(alice.id, due_account_id="acct_alice", app_fee_bps=100)
+    assert updated is not None
+    assert updated.due_account_id == "acct_alice"
+    assert updated.app_fee_bps == 100
+
+    with pytest.raises(ValueError, match="Unknown"):
+        await update_profile(alice.id, nonexistent_col="x")
+
+
+async def test_auth_tokens_repository_rotation_and_password_reset(env: TestEnv) -> None:
+    user = await env.seed_profile(
+        email="migrated@example.com", password=None, must_reset_password=True
+    )
+    family_id = uuid4()
+    now = datetime.now(UTC)
+
+    tok1 = await create_refresh_token(
+        user_id=user.id,
+        token_hash="hash_1",
+        family_id=family_id,
+        expires_at=now + timedelta(days=7),
+    )
+    tok2 = await rotate_refresh_token(
+        tok1.id,
+        user_id=user.id,
+        family_id=family_id,
+        new_token_hash="hash_2",
+        expires_at=now + timedelta(days=7),
+    )
+    assert (await get_refresh_token_by_hash("hash_1")).revoked_at is not None  # type: ignore[union-attr]
+    assert tok2.revoked_at is None
+
+    # Re-rotating already-revoked token raises ValueError
+    with pytest.raises(ValueError, match="refresh_token_already_revoked"):
+        await rotate_refresh_token(
+            tok1.id,
+            user_id=user.id,
+            family_id=family_id,
+            new_token_hash="hash_3",
+            expires_at=now + timedelta(days=7),
+        )
+
+    assert await revoke_refresh_family(family_id) == 1
+    assert await revoke_refresh_token_by_hash("hash_2") is False
+
+    # Password reset consumes token atomically, clears must_reset_password, revokes active tokens
+    await create_refresh_token(
+        user_id=user.id,
+        token_hash="hash_active",
+        family_id=uuid4(),
+        expires_at=now + timedelta(days=7),
+    )
+    await create_password_reset_token(
+        user_id=user.id,
+        token_hash="reset_hash_1",
+        expires_at=now + timedelta(minutes=30),
+    )
+    assert await get_valid_password_reset_token_by_hash("reset_hash_1") is not None
+
+    profile = await consume_password_reset_and_set_password(
+        "reset_hash_1", new_password_hash="new_argon2_hash"
+    )
+    assert profile is not None
+    assert profile.password_hash == "new_argon2_hash"
+    assert profile.must_reset_password is False
+    assert (await get_refresh_token_by_hash("hash_active")).revoked_at is not None  # type: ignore[union-attr]
+    assert (
+        await consume_password_reset_and_set_password("reset_hash_1", new_password_hash="x") is None
+    )
+    assert await revoke_all_user_refresh_tokens(user.id) == 0
+
+
+async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: TestEnv) -> None:
+    user = await env.seed_profile(email="repos@example.com")
+
+    # Atomic wallet save & primary promotion
+    w1 = await save_wallet(
+        user_id=user.id,
+        kind="due_vault",
+        due_wallet_id="wlt_1",
+        due_vault_key_id="key_1",
+        address="0x" + "1" * 40,
+        make_primary=True,
+    )
+    w2 = await save_wallet(
+        user_id=user.id,
+        kind="external",
+        due_wallet_id="wlt_2",
+        due_vault_key_id=None,
+        address="0x" + "2" * 40,
+        make_primary=True,
+    )
+    assert w2.is_primary is True
+    assert (await get_user_wallet(user.id, w1.id)).is_primary is False  # type: ignore[union-attr]
+    promoted = await promote_wallet_primary(user.id, w1.id)
+    assert promoted is not None and promoted.is_primary is True
+    assert await promote_wallet_primary(user.id, uuid4()) is None
+    assert (await get_user_vault_wallet(user.id)) is not None
+    assert (await get_user_wallet_by_address(user.id, w2.address)) is not None
+    assert (await get_user_wallet_by_due_id(user.id, "wlt_2")) is not None
+    assert len(await list_user_wallets(user.id)) == 2
+
+    # Compliance upserts preserve due_rfi_id
+    await save_submission(
+        user_id=user.id, due_submission_id="sub_1", status="open", due_rfi_id="rfi_1"
+    )
+    sub = await save_submission(user_id=user.id, due_submission_id="sub_1", status="processing")
+    assert sub.due_rfi_id == "rfi_1"
+    assert await get_user_submission(user.id, "sub_1") is not None
+    assert await list_user_open_submissions(user.id) == []
+
+    await save_rfi(user_id=user.id, due_rfi_id="rfi_1", kind="due_diligence", status="requested")
+    assert await get_user_rfi(user.id, "rfi_1") is not None
+    assert len(await list_user_rfis(user.id)) == 1
+
+    await save_endorsement(user_id=user.id, code="usd_pr_bank_v1", status="approved")
+    assert len(await list_user_endorsements(user.id, codes=["usd_pr_bank_v1"])) == 1
+
+    # Virtual account upsert preserves wallet_id
+    va = await save_virtual_account(
+        user_id=user.id,
+        wallet_id=w1.id,
+        due_va_key="va_k1",
+        schema_in="bank_us",
+        currency_in="USD",
+        rail_out="base-sepolia",
+        currency_out="USDC",
+        status="pending",
+    )
+    va_upd = await save_virtual_account(
+        user_id=user.id,
+        due_va_key="va_k1",
+        schema_in="bank_us",
+        currency_in="USD",
+        rail_out="base-sepolia",
+        currency_out="USDC",
+        status="active",
+    )
+    assert va_upd.wallet_id == w1.id
+    assert await get_user_virtual_account(user.id, va.id) is not None
+    assert (
+        await get_active_virtual_account(
+            user.id,
+            wallet_id=w1.id,
+            schema_in="bank_us",
+            currency_in="USD",
+            rail_out="base-sepolia",
+            currency_out="USDC",
+        )
+        is not None
+    )
+    assert len(await list_user_virtual_accounts(user.id)) == 1
+
+    # Recipients upsert & deactivate
+    rcp = await save_recipient(
+        user_id=user.id,
+        due_recipient_id="rcp_1",
+        label="Euro Partner",
+        schema="bank_sepa",
+        is_external=True,
+        is_active=True,
+        details={"schema": "bank_sepa", "IBAN": "DE89370400440532013000"},
+    )
+    assert len(await list_user_active_recipients(user.id)) == 1
+    assert await get_user_recipient(user.id, rcp.id, active_only=True) is not None
+    assert (await deactivate_user_recipient(user.id, rcp.id)) is not None
+    assert await list_user_active_recipients(user.id) == []
+
+    # Transfers upsert preserves metadata & exclude_transfer_id works
+    tf = await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_1",
+        direction="out",
+        amount=Decimal("250"),
+        currency="USDC",
+        status="awaiting_funds",
+        fee=Decimal("1"),
+        app_fee=Decimal("2"),
+        wallet_id=w1.id,
+        recipient_id=rcp.id,
+        external_id="ext_1",
+        usd_equivalent=Decimal("250"),
+        category="external_sweep",
+    )
+    tf_upd = await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_1",
+        direction="out",
+        amount=Decimal("250"),
+        currency="USDC",
+        status="settled",
+        fee=Decimal("1"),
+        app_fee=Decimal("2"),
+    )
+    assert tf_upd.category == "external_sweep"
+    assert tf_upd.usd_equivalent == Decimal("250")
+    assert await get_user_transfer(user.id, tf.id) is not None
+    assert await get_user_transfer_by_external_id(user.id, "ext_1") is not None
+    assert len(await list_user_transfers(user.id)) == 1
+
+    since = datetime.now(UTC) - timedelta(hours=1)
+    assert len(await list_user_outbound_transfers_since(user.id, since)) == 1
+    assert await list_user_outbound_transfers_since(user.id, since, exclude_transfer_id=tf.id) == []
+
+    # DB integrity conflict translates to DueAPIError(409, "db_conflict")
+    with pytest.raises(DueAPIError) as conflict:
+        await create_profile(
+            email="REPOS@example.com", canonical_email="repos@example.com", password_hash="x"
+        )
+    assert conflict.value.status_code == 409
+    assert conflict.value.code == "db_conflict"
+    assert (await env.session_factory().scalars(select(PasswordResetToken))) is not None

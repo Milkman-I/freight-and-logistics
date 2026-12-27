@@ -1,364 +1,318 @@
+from __future__ import annotations
+
+import smtplib
+import ssl
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
-import jwt
 import pytest
 import respx
-from fastapi import Depends, FastAPI
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.auth import (
-    get_current_user,
-    get_optional_due_account_id,
-    get_user_profile,
-    require_due_account,
-    require_verified_user,
-)
-from app.core.errors import DueAPIError, due_api_error_handler, sqlalchemy_error_handler
-from app.core.security import create_access_token
-from app.db.compliance import save_rfi, save_submission
-from app.db.profiles import get_profile
-from app.main import app as full_app
-from app.routers import auth as auth_router
+from app.core.auth import get_optional_due_account_id, require_verified_user
+from app.core.errors import DueAPIError
+from app.core.security import hash_opaque_token
+from app.db.auth_tokens import create_refresh_token
 from app.schemas.auth import CurrentUser
-from tests.conftest import TestEnv, make_test_settings
+from app.services import auth as auth_svc
+from tests.conftest import DEFAULT_TEST_PASSWORD, DUE_SANDBOX_URL, TestEnv
 
 
-def _make_auth_app() -> FastAPI:
-    """Create a minimal FastAPI app mounting auth routes and guard probe routes."""
-    auth_app = FastAPI()
-    auth_app.add_exception_handler(DueAPIError, due_api_error_handler)
-    auth_app.add_exception_handler(SQLAlchemyError, sqlalchemy_error_handler)
-    auth_app.include_router(auth_router.router)
-
-    @auth_app.get("/_test/profile")
-    async def _probe_profile(
-        user: Annotated[CurrentUser, Depends(get_current_user)],
-    ) -> dict[str, str]:
-        profile = await get_user_profile(user.id)
-        return {"id": str(profile.id), "status": profile.status}
-
-    @auth_app.get("/_test/due-account")
-    async def _probe_due_account(
-        user: Annotated[CurrentUser, Depends(get_current_user)],
-    ) -> dict[str, str]:
-        profile, due_account_id = await require_due_account(user)
-        return {"id": str(profile.id), "due_account_id": due_account_id}
-
-    @auth_app.get("/_test/verified")
-    async def _probe_verified(
-        user: Annotated[CurrentUser, Depends(get_current_user)],
-    ) -> dict[str, str]:
-        profile, due_account_id = await require_verified_user(user)
-        return {
-            "id": str(profile.id),
-            "due_account_id": due_account_id,
-            "kyc_status": profile.kyc_status,
-            "tos_status": profile.tos_status,
-        }
-
-    return auth_app
-
-
-async def test_local_jwt_auth_missing_malformed_expired_wrong_secret_wrong_type_and_valid(
-    env: TestEnv,
-) -> None:
-    active_user = await env.seed_profile(email="jane@example.com", status="active")
-    blocked_user = await env.seed_profile(email="blocked@example.com", status="deactivated")
-
-    valid_tok, _ = create_access_token(active_user.id, active_user.email, env.settings)
-    blocked_tok, _ = create_access_token(blocked_user.id, blocked_user.email, env.settings)
-    ghost_tok, _ = create_access_token(uuid4(), "ghost@example.com", env.settings)
-
-    now = int(datetime.now(UTC).timestamp())
-    expired_tok = jwt.encode(
-        {
-            "sub": str(active_user.id),
-            "email": active_user.email,
-            "type": "access",
-            "iat": now - 120,
-            "exp": now - 60,
+def test_signup_login_logout_and_canonical_gmail_dedupe(env: TestEnv, client: TestClient) -> None:
+    res = client.post(
+        "/api/auth/signup",
+        json={
+            "email": "Jane.Doe+ship@googlemail.com",
+            "password": DEFAULT_TEST_PASSWORD,
+            "full_name": "Jane Doe",
         },
-        env.settings.jwt_secret_key,
-        algorithm="HS256",
     )
-    wrong_secret_tok = jwt.encode(
-        {
-            "sub": str(active_user.id),
-            "email": active_user.email,
-            "type": "access",
-            "iat": now,
-            "exp": now + 300,
-        },
-        "completely-different-jwt-secret-key-32bytes",
-        algorithm="HS256",
+    assert res.status_code == 201
+    body = res.json()
+    assert body["token_type"] == "bearer"
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert "password_hash" not in body["user"]
+    assert body["user"]["must_reset_password"] is False
+
+    # Canonical Gmail duplicate fails 409
+    dup = client.post(
+        "/api/auth/signup",
+        json={"email": "janedoe@gmail.com", "password": DEFAULT_TEST_PASSWORD},
     )
-    wrong_type_tok = jwt.encode(
-        {
-            "sub": str(active_user.id),
-            "email": active_user.email,
-            "type": "refresh",
-            "iat": now,
-            "exp": now + 300,
-        },
-        env.settings.jwt_secret_key,
-        algorithm="HS256",
+    assert dup.status_code == 409
+    assert dup.json()["detail"]["code"] == "email_already_registered"
+
+    # Login with canonical alias succeeds; wrong password fails 401
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "janedoe@gmail.com", "password": DEFAULT_TEST_PASSWORD},
     )
-    bad_uuid_tok = jwt.encode(
-        {
-            "sub": "not-a-uuid",
-            "email": active_user.email,
-            "type": "access",
-            "iat": now,
-            "exp": now + 300,
-        },
-        env.settings.jwt_secret_key,
-        algorithm="HS256",
+    assert login.status_code == 200
+    assert login.json()["access_token"]
+
+    bad_pw = client.post(
+        "/api/auth/login",
+        json={"email": "janedoe@gmail.com", "password": "WrongPassword!"},
     )
+    assert bad_pw.status_code == 401
+    assert bad_pw.json()["detail"]["code"] == "invalid_credentials"
 
-    app = _make_auth_app()
-    with TestClient(app) as client:
-        # Missing Authorization header -> 401 missing_bearer_token
-        r_missing = client.get("/_test/profile")
-        assert r_missing.status_code == 401
-        assert r_missing.json()["detail"]["code"] == "missing_bearer_token"
-
-        # Non-Bearer scheme / empty Bearer -> 401 missing_bearer_token
-        for header in ("Basic abc123", "Bearer ", "Bearer"):
-            res = client.get("/_test/profile", headers={"Authorization": header})
-            assert res.status_code == 401
-            assert res.json()["detail"]["code"] == "missing_bearer_token"
-
-        # Malformed / forged / expired / wrong-secret / wrong-type / bad-uuid JWT -> 401
-        for bad_tok in (
-            "not-a-jwt",
-            "eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.",
-            expired_tok,
-            wrong_secret_tok,
-            wrong_type_tok,
-            bad_uuid_tok,
-        ):
-            r_bad = client.get("/_test/profile", headers={"Authorization": f"Bearer {bad_tok}"})
-            assert r_bad.status_code == 401
-            assert r_bad.json()["detail"]["code"] == "invalid_token"
-
-        # Valid JWT -> 200
-        r_ok = client.get("/_test/profile", headers={"Authorization": f"Bearer {valid_tok}"})
-        assert r_ok.status_code == 200
-        assert r_ok.json() == {"id": str(active_user.id), "status": "active"}
-
-        # Missing profile row -> 404 profile_not_found
-        r_ghost = client.get("/_test/profile", headers={"Authorization": f"Bearer {ghost_tok}"})
-        assert r_ghost.status_code == 404
-        assert r_ghost.json()["detail"]["code"] == "profile_not_found"
-
-        # Deactivated profile -> 403 account_blocked
-        r_blocked = client.get("/_test/profile", headers={"Authorization": f"Bearer {blocked_tok}"})
-        assert r_blocked.status_code == 403
-        assert r_blocked.json()["detail"]["code"] == "account_blocked"
+    # Logout revokes refresh token and is idempotent
+    refresh_tok = login.json()["refresh_token"]
+    assert client.post("/api/auth/logout", json={"refresh_token": refresh_tok}).status_code == 200
+    assert client.post("/api/auth/logout", json={"refresh_token": refresh_tok}).status_code == 200
+    assert client.post("/api/auth/refresh", json={"refresh_token": refresh_tok}).status_code == 401
 
 
-async def test_optional_due_account_id_handles_invalid_valid_and_503(
-    env: TestEnv, monkeypatch: pytest.MonkeyPatch
+def test_refresh_rotation_and_reuse_revokes_entire_family(env: TestEnv, client: TestClient) -> None:
+    signup = client.post(
+        "/api/auth/signup",
+        json={"email": "rotate@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    tok1 = signup.json()["refresh_token"]
+
+    rotated = client.post("/api/auth/refresh", json={"refresh_token": tok1})
+    assert rotated.status_code == 200
+    tok2 = rotated.json()["refresh_token"]
+    assert tok2 != tok1
+
+    # Replaying old rotated token revokes the entire token family (including tok2)
+    replayed = client.post("/api/auth/refresh", json={"refresh_token": tok1})
+    assert replayed.status_code == 401
+    assert replayed.json()["detail"]["code"] == "invalid_refresh_token"
+
+    revoked_new = client.post("/api/auth/refresh", json={"refresh_token": tok2})
+    assert revoked_new.status_code == 401
+    assert revoked_new.json()["detail"]["code"] == "invalid_refresh_token"
+
+
+async def test_migrated_user_forced_password_reset_blocks_login_and_refresh(
+    env: TestEnv, client: TestClient
 ) -> None:
     user = await env.seed_profile(
-        email="opt@example.com",
-        due_account_id="acct_opt_1",
-        status="active",
+        email="legacy@example.com",
+        password=None,
+        must_reset_password=True,
     )
-    blocked = await env.seed_profile(
-        email="opt_blocked@example.com",
-        due_account_id="acct_blocked_1",
-        status="deactivated",
+    raw_refresh = "migrated-existing-refresh-token-value"
+    await create_refresh_token(
+        user_id=user.id,
+        token_hash=hash_opaque_token(raw_refresh),
+        family_id=uuid4(),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
-    valid_tok, _ = create_access_token(user.id, user.email, env.settings)
-    blocked_tok, _ = create_access_token(blocked.id, blocked.email, env.settings)
 
-    assert await get_optional_due_account_id(None) is None
+    # Blocked on both /login and /refresh with 403 password_reset_required
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "legacy@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    assert login_res.status_code == 403
+    assert login_res.json()["detail"]["code"] == "password_reset_required"
+
+    refresh_res = client.post("/api/auth/refresh", json={"refresh_token": raw_refresh})
+    assert refresh_res.status_code == 403
+    assert refresh_res.json()["detail"]["code"] == "password_reset_required"
+
+    # Request reset token (capture delivered URL via DI)
+    captured_urls: list[str] = []
+
+    async def capture_email(_email: str, reset_url: str, _settings: object) -> None:
+        captured_urls.append(reset_url)
+
+    env.monkeypatch.setattr(auth_svc, "default_send_password_reset_email", capture_email)
+    forgot = client.post("/api/auth/forgot-password", json={"email": "legacy@example.com"})
+    assert forgot.status_code == 200
+    assert len(captured_urls) == 1
+    reset_token = captured_urls[0].split("token=", 1)[1]
+
+    # Complete reset -> unlocks login, invalidates old refresh & reset tokens
+    reset_ok = client.post(
+        "/api/auth/reset-password",
+        json={"token": reset_token, "new_password": "BrandNewPassword123!"},
+    )
+    assert reset_ok.status_code == 200
+
     assert (
-        await get_optional_due_account_id(
-            HTTPAuthorizationCredentials(scheme="Bearer", credentials="invalid-token")
-        )
-        is None
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": reset_token, "new_password": "AnotherPassword123!"},
+        ).status_code
+        == 400
     )
-    assert (
-        await get_optional_due_account_id(
-            HTTPAuthorizationCredentials(scheme="Bearer", credentials=blocked_tok)
-        )
-        is None
+    assert client.post("/api/auth/refresh", json={"refresh_token": raw_refresh}).status_code == 401
+
+    unlocked = client.post(
+        "/api/auth/login",
+        json={"email": "legacy@example.com", "password": "BrandNewPassword123!"},
     )
-    assert (
-        await get_optional_due_account_id(
-            HTTPAuthorizationCredentials(scheme="Bearer", credentials=valid_tok)
-        )
-        == "acct_opt_1"
-    )
-
-    # Missing jwt_secret_key (503 auth_not_configured) propagates instead of returning None
-    unconfigured = make_test_settings(jwt_secret_key="")
-    monkeypatch.setattr("app.core.auth.get_settings", lambda: unconfigured)
-    with pytest.raises(DueAPIError) as exc_info:
-        await get_optional_due_account_id(
-            HTTPAuthorizationCredentials(scheme="Bearer", credentials=valid_tok)
-        )
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.code == "auth_not_configured"
+    assert unlocked.status_code == 200
+    assert unlocked.json()["user"]["must_reset_password"] is False
 
 
-@respx.mock
-async def test_account_and_verification_guards_with_sync(env: TestEnv) -> None:
-    no_due_user = await env.seed_profile(
-        email="nodue@example.com",
-        due_account_id=None,
-        kyc_status="not_started",
-        tos_status="pending",
-    )
-    sync_user = await env.seed_profile(
-        email="sync@example.com",
-        due_account_id="acct_due_sync_1",
-        kyc_status="under_review",
-        tos_status="pending",
-    )
-
-    no_due_tok, _ = create_access_token(no_due_user.id, no_due_user.email, env.settings)
-    sync_tok, _ = create_access_token(sync_user.id, sync_user.email, env.settings)
-
-    account_route = respx.get("https://api.sandbox.due.network/v1/accounts/acct_due_sync_1").mock(
-        side_effect=[
-            httpx.Response(
-                200,
-                json={
-                    "status": "onboarding",
-                    "kyc": {"status": "manual_review"},
-                    "tos": {"status": "pending"},
-                },
-            ),
-            httpx.Response(
-                200,
-                json={
-                    "status": "active",
-                    "kyc": {"status": "passed"},
-                    "tos": {"status": "pending"},
-                },
-            ),
-            httpx.Response(
-                200,
-                json={
-                    "status": "active",
-                    "kyc": {"status": "passed"},
-                    "tos": {"status": "accepted"},
-                },
-            ),
-        ]
-    )
-
-    app = _make_auth_app()
-    with TestClient(app) as client:
-        # No due_account_id yet -> 409 onboarding_not_started
-        r_no_due = client.get(
-            "/_test/due-account",
-            headers={"Authorization": f"Bearer {no_due_tok}"},
-        )
-        assert r_no_due.status_code == 409
-        assert r_no_due.json()["detail"]["code"] == "onboarding_not_started"
-
-        # 1st sync: KYC still manual_review -> 403 kyc_not_approved
-        r_kyc = client.get("/_test/verified", headers={"Authorization": f"Bearer {sync_tok}"})
-        assert r_kyc.status_code == 403
-        assert r_kyc.json()["detail"]["code"] == "kyc_not_approved"
-
-        # 2nd sync: KYC passed, ToS pending -> 403 tos_not_accepted
-        r_tos = client.get("/_test/verified", headers={"Authorization": f"Bearer {sync_tok}"})
-        assert r_tos.status_code == 403
-        assert r_tos.json()["detail"]["code"] == "tos_not_accepted"
-
-        # 3rd sync: KYC passed + ToS accepted -> 200 and persisted
-        r_ok = client.get("/_test/verified", headers={"Authorization": f"Bearer {sync_tok}"})
-        assert r_ok.status_code == 200
-        assert r_ok.json()["kyc_status"] == "approved"
-        assert r_ok.json()["tos_status"] == "accepted"
-        assert account_route.call_count == 3
-
-    reloaded = await get_profile(sync_user.id)
-    assert reloaded is not None
-    assert reloaded.kyc_status == "approved"
-    assert reloaded.tos_status == "accepted"
-
-
-@respx.mock
-async def test_require_verified_user_blocks_immediately_when_due_sync_returns_deactivated(
-    env: TestEnv,
+async def test_forgot_password_smtp_uses_verified_tls_and_hides_smtp_errors(
+    env: TestEnv, client: TestClient
 ) -> None:
-    """Review Focus #5: deactivated status returned by Due during sync raises 403 immediately."""
-    profile = await env.seed_profile(
-        email="revoked_on_due@example.com",
-        due_account_id="acct_deact_1",
+    await env.seed_profile(email="smtp-user@example.com")
+    env.patch_settings(smtp_host="smtp.example.com", smtp_port=587, smtp_use_tls=True)
+
+    smtp_mock = MagicMock()
+    smtp_ctx = MagicMock()
+    smtp_ctx.__enter__.return_value = smtp_mock
+    env.monkeypatch.setattr(smtplib, "SMTP", MagicMock(return_value=smtp_ctx))
+
+    res = client.post("/api/auth/forgot-password", json={"email": "smtp-user@example.com"})
+    assert res.status_code == 200
+    smtp_mock.starttls.assert_called_once()
+    assert isinstance(smtp_mock.starttls.call_args.kwargs["context"], ssl.SSLContext)
+
+    # SMTP failure must still return generic 200 (never leak user existence via 500)
+    env.monkeypatch.setattr(
+        smtplib, "SMTP", MagicMock(side_effect=smtplib.SMTPException("relay down"))
+    )
+    res_fail = client.post("/api/auth/forgot-password", json={"email": "smtp-user@example.com"})
+    assert res_fail.status_code == 200
+
+
+async def test_me_profile_and_post_onboarding_lock(env: TestEnv, client: TestClient) -> None:
+    user = await env.seed_profile(
+        email="profile@example.com",
+        due_account_id=None,
+        account_type=None,
+        country=None,
+        category=None,
+    )
+    headers = env.bearer_headers(user.id, user.email)
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert "password_hash" not in me.json()
+
+    # Before Due account creation, onboarding fields can be updated
+    upd = client.patch(
+        "/api/auth/me",
+        headers=headers,
+        json={
+            "full_name": "Updated Name",
+            "account_type": "business",
+            "country": "de",
+            "category": "logistics",
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["country"] == "DE"
+
+    # After due_account_id is set, onboarding fields are locked (403)
+    await env.seed_profile(
+        user_id=user.id,
+        email=user.email,
+        due_account_id="acct_locked",
+        account_type="business",
+        country="DE",
+        category="logistics",
+    )
+    locked = client.patch("/api/auth/me", headers=headers, json={"country": "US"})
+    assert locked.status_code == 403
+    assert locked.json()["detail"]["code"] == "onboarding_profile_locked"
+
+    # full_name remains editable
+    name_ok = client.patch("/api/auth/me", headers=headers, json={"full_name": "New Name"})
+    assert name_ok.status_code == 200
+    assert name_ok.json()["full_name"] == "New Name"
+
+
+async def test_auth_rate_limiting_and_deactivated_login(env: TestEnv, client: TestClient) -> None:
+    await env.seed_profile(email="deact@example.com", status="deactivated")
+    deact = client.post(
+        "/api/auth/login",
+        json={"email": "deact@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    assert deact.status_code == 403
+    assert deact.json()["detail"]["code"] == "account_blocked"
+
+    env.patch_settings(auth_rate_limit_enabled=True, auth_login_rate_limit=2)
+    for _ in range(2):
+        r = client.post(
+            "/api/auth/reset-password",
+            json={"token": "invalid-reset-token-12345", "new_password": DEFAULT_TEST_PASSWORD},
+        )
+        assert r.status_code == 400
+    throttled = client.post(
+        "/api/auth/reset-password",
+        json={"token": "invalid-reset-token-12345", "new_password": DEFAULT_TEST_PASSWORD},
+    )
+    assert throttled.status_code == 429
+    assert throttled.json()["detail"]["code"] == "rate_limit_exceeded"
+
+
+@respx.mock
+async def test_require_verified_user_blocks_due_deactivated_account(env: TestEnv) -> None:
+    user = await env.seed_profile(
+        email="deact-sync@example.com",
+        due_account_id="acct_deact",
         kyc_status="under_review",
         tos_status="pending",
-        status="active",
     )
-    user = CurrentUser(id=profile.id, email=profile.email)
-
-    route = respx.get("https://api.sandbox.due.network/v1/accounts/acct_deact_1").mock(
+    respx.get(f"{DUE_SANDBOX_URL}/v1/accounts/acct_deact").mock(
         return_value=httpx.Response(
             200,
             json={
                 "status": "deactivated",
                 "kyc": {"status": "passed"},
-                "tos": {
-                    "status": "accepted",
-                    "acceptedAt": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
-                },
+                "tos": {"status": "accepted"},
             },
         )
     )
-
     with pytest.raises(DueAPIError) as exc_info:
-        await require_verified_user(user, due=env.due_client)
-
-    assert route.call_count == 1
+        await require_verified_user(CurrentUser(id=user.id, email=user.email), due=env.due_client)
     assert exc_info.value.status_code == 403
     assert exc_info.value.code == "account_blocked"
 
-    reloaded = await get_profile(profile.id)
-    assert reloaded is not None
-    assert reloaded.status == "deactivated"
-
-
-async def test_cross_user_idor_protection_across_resources(env: TestEnv) -> None:
-    victim = await env.seed_profile(email="victim@example.com", due_account_id="acct_u1")
-    attacker = await env.seed_profile(email="evil@example.com", due_account_id="acct_evil")
-
-    wallet = await env.seed_wallet(
-        victim.id,
-        kind="external",
-        due_wallet_id="wlt_u1",
-        address="0x1111111111111111111111111111111111111111",
-    )
-    va = await env.seed_virtual_account(victim.id, due_va_key="k_u1", status="active")
-    rcp = await env.seed_recipient(victim.id, due_recipient_id="rcp_due_u1", is_active=True)
-    tf = await env.seed_transfer(victim.id, due_transfer_id="due_tf_u1", direction="out")
-    await save_submission(user_id=victim.id, due_submission_id="ksub_u1", status="open")
-    await save_rfi(
-        user_id=victim.id,
-        due_rfi_id="ir_u1",
-        kind="due_diligence",
-        status="requested",
+    assert await get_optional_due_account_id(None) is None
+    assert (
+        await get_optional_due_account_id(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="bad-jwt")
+        )
+        is None
     )
 
-    env.set_user(attacker.id, attacker.email)
-    with TestClient(full_app) as client:
-        assert client.get(f"/api/wallets/{wallet.id}/balance").status_code == 404
-        assert client.get(f"/api/virtual-accounts/{va.id}").status_code == 404
-        assert client.delete(f"/api/virtual-accounts/{va.id}").status_code == 405
-        assert client.get(f"/api/virtual-accounts/{va.id}/micro-deposits").status_code == 404
-        assert client.get(f"/api/recipients/{rcp.id}").status_code == 404
-        assert client.delete(f"/api/recipients/{rcp.id}").status_code == 404
-        assert client.get(f"/api/transfers/{tf.id}").status_code == 404
-        assert client.post(f"/api/transfers/{tf.id}/funding-address").status_code == 404
-        assert client.post("/api/compliance/submissions/ksub_u1/link").status_code == 404
-        assert client.post("/api/compliance/rfi/ir_u1/link").status_code == 404
+
+async def test_cross_user_idor_isolation_across_all_resources(
+    env: TestEnv, client: TestClient
+) -> None:
+    victim = await env.seed_profile(email="victim@example.com", due_account_id="acct_victim")
+    attacker = await env.seed_profile(email="attacker@example.com", due_account_id="acct_attacker")
+
+    wallet = await env.seed_wallet(victim.id, due_wallet_id="wlt_v", address="0x" + "1" * 40)
+    va = await env.seed_virtual_account(victim.id, wallet_id=wallet.id, due_va_key="va_v")
+    rcp = await env.seed_recipient(victim.id, due_recipient_id="rcp_v")
+    tf = await env.seed_transfer(victim.id, wallet_id=wallet.id, recipient_id=rcp.id)
+    await env.seed_submission(victim.id, "ksub_victim")
+    await env.seed_rfi(victim.id, "ir_victim")
+
+    headers = env.bearer_headers(attacker.id, attacker.email)
+    assert client.get(f"/api/wallets/{wallet.id}/balance", headers=headers).status_code == 404
+    assert client.get(f"/api/virtual-accounts/{va.id}", headers=headers).status_code == 404
+    assert (
+        client.get(f"/api/virtual-accounts/{va.id}/micro-deposits", headers=headers).status_code
+        == 404
+    )
+    assert client.get(f"/api/recipients/{rcp.id}", headers=headers).status_code == 404
+    assert client.delete(f"/api/recipients/{rcp.id}", headers=headers).status_code == 404
+    assert client.get(f"/api/transfers/{tf.id}", headers=headers).status_code == 404
+    assert (
+        client.post(f"/api/transfers/{tf.id}/funding-address", headers=headers).status_code == 404
+    )
+    assert (
+        client.get(f"/api/transfers/{tf.id}/information-requests", headers=headers).status_code
+        == 404
+    )
+    assert (
+        client.post("/api/compliance/submissions/ksub_victim/link", headers=headers).status_code
+        == 404
+    )
+    assert client.post("/api/compliance/rfi/ir_victim/link", headers=headers).status_code == 404
