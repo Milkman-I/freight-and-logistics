@@ -39,7 +39,7 @@ async def link_external_wallet(
 
 
 @router.get("/{wallet_id}/balance")
-async def get_balance(
+async def get_wallet_balance(
     wallet_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> JsonValue:

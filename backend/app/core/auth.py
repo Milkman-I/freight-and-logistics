@@ -1,5 +1,4 @@
 import hmac
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -90,9 +89,6 @@ async def sync_profile_from_due(
     """Fetch latest account state from Due, persist profile updates, and enforce active status."""
     account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
     updates = extract_account_updates(account)
-    raw_accepted_at = updates.get("tos_accepted_at")
-    if isinstance(raw_accepted_at, str):
-        updates["tos_accepted_at"] = datetime.fromisoformat(raw_accepted_at.replace("Z", "+00:00"))
 
     if updates:
         updated = await update_profile(user_id, **updates)

@@ -78,11 +78,6 @@ class SlidingWindowRateLimiter:
 _auth_rate_limiter = SlidingWindowRateLimiter()
 
 
-def get_auth_rate_limiter() -> SlidingWindowRateLimiter:
-    """Return the shared auth SlidingWindowRateLimiter singleton."""
-    return _auth_rate_limiter
-
-
 def reset_auth_rate_limiter() -> None:
     """Reset the shared auth rate limiter state."""
     _auth_rate_limiter.reset()
@@ -119,7 +114,7 @@ def rate_limit_auth(bucket: str) -> Callable[[Request], Awaitable[None]]:
         if not settings.auth_rate_limit_enabled:
             return
         client_ip = get_client_ip(request, settings)
-        get_auth_rate_limiter().check(
+        _auth_rate_limiter.check(
             f"{bucket}:ip:{client_ip}",
             limit=settings.auth_login_rate_limit,
             window_seconds=settings.auth_rate_limit_window_seconds,
@@ -132,7 +127,7 @@ def enforce_email_rate_limit(bucket: str, canonical_email: str, settings: Settin
     """Enforce per-email sliding-window auth rate limiting when enabled."""
     if not settings.auth_rate_limit_enabled:
         return
-    get_auth_rate_limiter().check(
+    _auth_rate_limiter.check(
         f"{bucket}:email:{canonical_email}",
         limit=settings.auth_login_rate_limit,
         window_seconds=settings.auth_rate_limit_window_seconds,

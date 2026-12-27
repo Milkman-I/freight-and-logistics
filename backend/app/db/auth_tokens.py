@@ -6,13 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import PasswordResetToken, Profile, RefreshToken
 from app.db.session import session_scope, translate_db_error
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Normalize a datetime to timezone-aware UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+from app.utils.datetime import ensure_utc
 
 
 async def create_refresh_token(
@@ -29,7 +23,7 @@ async def create_refresh_token(
                 user_id=user_id,
                 token_hash=token_hash,
                 family_id=family_id,
-                expires_at=_as_utc(expires_at),
+                expires_at=ensure_utc(expires_at),
             )
             session.add(token)
             await session.commit()
@@ -81,7 +75,7 @@ async def rotate_refresh_token(
                 user_id=user_id,
                 token_hash=new_token_hash,
                 family_id=family_id,
-                expires_at=_as_utc(expires_at),
+                expires_at=ensure_utc(expires_at),
             )
             session.add(new_token)
             await session.commit()
@@ -139,32 +133,6 @@ async def revoke_refresh_family(family_id: UUID) -> int:
         raise translate_db_error(exc) from exc
 
 
-async def revoke_all_user_refresh_tokens(user_id: UUID) -> int:
-    """Revoke all unrevoked refresh tokens owned by a user and return the count revoked."""
-    try:
-        async with session_scope() as session:
-            now = datetime.now(UTC)
-            revoked_ids = (
-                (
-                    await session.execute(
-                        update(RefreshToken)
-                        .where(
-                            RefreshToken.user_id == user_id,
-                            RefreshToken.revoked_at.is_(None),
-                        )
-                        .values(revoked_at=now)
-                        .returning(RefreshToken.id)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            await session.commit()
-            return len(revoked_ids)
-    except SQLAlchemyError as exc:
-        raise translate_db_error(exc) from exc
-
-
 async def create_password_reset_token(
     *,
     user_id: UUID,
@@ -177,7 +145,7 @@ async def create_password_reset_token(
             token = PasswordResetToken(
                 user_id=user_id,
                 token_hash=token_hash,
-                expires_at=_as_utc(expires_at),
+                expires_at=ensure_utc(expires_at),
             )
             session.add(token)
             await session.commit()
@@ -195,7 +163,7 @@ async def get_valid_password_reset_token_by_hash(
     """Fetch an unused, unexpired password reset token by its SHA-256 hash."""
     try:
         async with session_scope() as session:
-            effective_now = _as_utc(now) if now is not None else datetime.now(UTC)
+            effective_now = ensure_utc(now) if now is not None else datetime.now(UTC)
             stmt = select(PasswordResetToken).where(
                 PasswordResetToken.token_hash == token_hash,
                 PasswordResetToken.used_at.is_(None),
@@ -215,7 +183,7 @@ async def consume_password_reset_and_set_password(
     """Atomically consume a valid reset token, update password, and revoke all sessions."""
     try:
         async with session_scope() as session:
-            effective_now = _as_utc(now) if now is not None else datetime.now(UTC)
+            effective_now = ensure_utc(now) if now is not None else datetime.now(UTC)
             user_id = (
                 await session.execute(
                     update(PasswordResetToken)

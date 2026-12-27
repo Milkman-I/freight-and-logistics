@@ -1,12 +1,11 @@
-import re
 from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-_EVM_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
-_STARKNET_RE = re.compile(r"^0x[a-fA-F0-9]{1,64}$")
+from app.core.errors import DueAPIError
+from app.utils.validation import normalize_wallet_address
 
 
 class LinkExternalWalletRequest(BaseModel):
@@ -19,24 +18,19 @@ class LinkExternalWalletRequest(BaseModel):
     @model_validator(mode="after")
     def validate_address(self) -> Self:
         """Normalize address casing/prefix and validate against network_family."""
-        addr = self.address.strip()
-        lower = addr.lower()
-        for prefix in ("evm:", "starknet:"):
-            if lower.startswith(prefix):
-                family = prefix.rstrip(":")
-                if family != self.network_family:
-                    raise ValueError(
-                        f"Address prefix '{family}:' does not match network_family "
-                        f"'{self.network_family}'."
-                    )
-                addr = addr.split(":", 1)[1]
-                break
-
-        if self.network_family == "evm" and not _EVM_RE.match(addr):
-            raise ValueError("Invalid EVM address; expected 0x followed by 40 hex characters.")
-        if self.network_family == "starknet" and not _STARKNET_RE.match(addr):
-            raise ValueError("Invalid Starknet address.")
-        self.address = addr.lower()
+        raw = self.address.strip()
+        lower = raw.lower()
+        has_prefix = lower.startswith(("evm:", "starknet:"))
+        prefixed = raw if has_prefix else f"{self.network_family}:{raw}"
+        try:
+            family, bare = normalize_wallet_address(prefixed)
+        except DueAPIError as exc:
+            raise ValueError(exc.message) from exc
+        if family != self.network_family:
+            raise ValueError(
+                f"Address prefix '{family}:' does not match network_family '{self.network_family}'."
+            )
+        self.address = bare
         return self
 
 

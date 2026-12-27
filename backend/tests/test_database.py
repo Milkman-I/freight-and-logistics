@@ -21,7 +21,6 @@ from app.db.auth_tokens import (
     create_refresh_token,
     get_refresh_token_by_hash,
     get_valid_password_reset_token_by_hash,
-    revoke_all_user_refresh_tokens,
     revoke_refresh_family,
     revoke_refresh_token_by_hash,
     rotate_refresh_token,
@@ -336,7 +335,6 @@ async def test_auth_tokens_repository_rotation_and_password_reset(env: TestEnv) 
     assert (
         await consume_password_reset_and_set_password("reset_hash_1", new_password_hash="x") is None
     )
-    assert await revoke_all_user_refresh_tokens(user.id) == 0
 
 
 async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: TestEnv) -> None:

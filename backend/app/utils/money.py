@@ -16,6 +16,12 @@ def _to_finite_decimal(raw: int | float | str | Decimal) -> Decimal:
     return val
 
 
+def _parse_optional_fee(raw: int | float | str | Decimal | None) -> Decimal:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return Decimal(0)
+    return parse_amount(raw)
+
+
 def parse_decimal(raw: str, *, allow_zero: bool) -> Decimal:
     """Validate and parse a decimal string for Pydantic request models."""
     val = _to_finite_decimal(raw)
@@ -40,13 +46,6 @@ def parse_amount(amount: int | float | str | Decimal | None) -> Decimal:
     return Decimal(0) if dec == 0 else dec
 
 
-def parse_optional_fee(raw: int | float | str | Decimal | None) -> Decimal:
-    """Parse an optional fee value, treating None or blank strings as Decimal(0)."""
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return Decimal(0)
-    return parse_amount(raw)
-
-
 def format_decimal(value: Decimal) -> str:
     """Format a finite Decimal as a plain fixed-point string without scientific notation."""
     if not value.is_finite():
@@ -60,7 +59,7 @@ def format_decimal(value: Decimal) -> str:
 
 def get_transfer_fee(src: dict[str, Any], dst: dict[str, Any], field: str) -> Decimal:
     """Return a fee ('fee' or 'applicationFee') from source or destination as a Decimal."""
-    src_amt = parse_optional_fee(src.get(field))
+    src_amt = _parse_optional_fee(src.get(field))
     if src_amt > 0:
         return src_amt
-    return parse_optional_fee(dst.get(field))
+    return _parse_optional_fee(dst.get(field))

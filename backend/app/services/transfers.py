@@ -31,10 +31,14 @@ from app.schemas.transfers import (
     TransferResponse,
 )
 from app.services.compliance import upsert_rfi
-from app.services.fees import get_user_fee
-from app.services.pricing import build_quote_body, compute_usd_amount
+from app.services.pricing import (
+    build_quote_body,
+    compute_usd_amount,
+    decode_quote_claims,
+    get_user_fee,
+)
 from app.services.wallets import get_owned_wallet
-from app.utils.jwt import decode_jwt_payload
+from app.utils.datetime import parse_iso_datetime
 from app.utils.money import get_transfer_fee, parse_amount
 
 type ExecutionMode = Literal[
@@ -65,21 +69,6 @@ def _parse_optional_fx_rate(raw: Any) -> Decimal | None:
     if not dec.is_finite() or dec < 0:
         return None
     return dec
-
-
-def _parse_optional_datetime(raw: Any) -> datetime | None:
-    """Parse an optional ISO-8601 timestamp string or datetime into a UTC datetime."""
-    if raw is None:
-        return None
-    if isinstance(raw, datetime):
-        return raw if raw.tzinfo is not None else raw.replace(tzinfo=UTC)
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def _pick_transfer_amount(src: dict[str, Any], dst: dict[str, Any]) -> tuple[str, Decimal]:
@@ -136,7 +125,7 @@ async def _precheck_and_resolve_quote_usd(
     user_id: UUID, quote_token: str, due: DueClient, settings: Settings
 ) -> Decimal | None:
     """Decode quote JWT claims and enforce USD limits before creating a transfer."""
-    claims = decode_jwt_payload(quote_token)
+    claims = decode_quote_claims(quote_token)
     for leg_key in ("source", "destination"):
         leg = claims.get(leg_key)
         if isinstance(leg, dict) and leg.get("currency") and parse_amount(leg.get("amount")) > 0:
@@ -178,7 +167,7 @@ async def _load_va_sweep_map(user_id: UUID) -> dict[str, tuple[UUID, str]]:
     return sweep_map
 
 
-async def upsert_transfer(
+async def _upsert_transfer(
     user_id: UUID,
     transfer: dict[str, Any],
     *,
@@ -218,7 +207,7 @@ async def upsert_transfer(
         source_currency=str(src["currency"]) if src.get("currency") else None,
         destination_currency=str(dst["currency"]) if dst.get("currency") else None,
         fx_rate=_parse_optional_fx_rate(transfer.get("fxRate")),
-        expires_at=_parse_optional_datetime(transfer.get("expiresAt")),
+        expires_at=parse_iso_datetime(transfer.get("expiresAt")),
         wallet_id=wallet_id,
         recipient_id=recipient_id,
         external_id=resolved_external_id,
@@ -343,7 +332,7 @@ async def _fund_transfer(
         )
         if new_status:
             transfer["status"] = new_status
-            tx_row = await upsert_transfer(
+            tx_row = await _upsert_transfer(
                 user_id,
                 transfer,
                 direction="out",
@@ -461,7 +450,7 @@ async def _replay_existing_transfer(
             "Due API returned a malformed transfer payload.",
         )
     if due_transfer.get("status") != "awaiting_funds":
-        tx_row = await upsert_transfer(
+        tx_row = await _upsert_transfer(
             user_id,
             due_transfer,
             direction=existing_tx.direction or "out",
@@ -541,7 +530,7 @@ async def _create_and_persist_transfer(
         usd_amount = await _resolve_transfer_usd(transfer, due)
 
     # Persist immediately so failures in limits, signing, or funding never orphan the transfer.
-    tx_row = await upsert_transfer(
+    tx_row = await _upsert_transfer(
         user_id,
         transfer,
         direction="out",
@@ -561,7 +550,7 @@ async def _create_and_persist_transfer(
             )
         except DueAPIError as exc:
             if exc.code in {"transfer_exceeds_per_tx_limit", "daily_transfer_limit_exceeded"}:
-                await upsert_transfer(
+                await _upsert_transfer(
                     user_id,
                     {**transfer, "status": "limit_rejected"},
                     direction="out",
@@ -715,7 +704,7 @@ async def list_transfers(
                 if sweep_map is None:
                     sweep_map = await _load_va_sweep_map(user.id)
                 wallet_id, category = sweep_map.get(str(va_id), (None, ""))
-            await upsert_transfer(
+            await _upsert_transfer(
                 user.id,
                 transfer,
                 direction=direction,
@@ -752,7 +741,7 @@ async def get_transfer(
             )
         if row.status == "limit_rejected" and transfer.get("status") == "awaiting_funds":
             transfer = {**transfer, "status": "limit_rejected"}
-        row = await upsert_transfer(
+        row = await _upsert_transfer(
             user.id,
             transfer,
             direction=row.direction,

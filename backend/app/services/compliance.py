@@ -46,7 +46,7 @@ _VALID_ENDORSEMENT_STATUSES: frozenset[str] = frozenset(
 )
 
 
-# --- Status, URL & Error Helpers ---
+# --- Private Helpers ---
 
 
 def _normalize_submission_status(raw: object) -> str:
@@ -88,13 +88,9 @@ def _map_endorsement_error(exc: DueAPIError) -> DueAPIError:
     return DueAPIError(exc.status_code, exc.code, friendly, fields=exc.fields)
 
 
-# --- Persistence Helpers ---
-
-
-async def upsert_submission(
+async def _upsert_submission(
     user_id: UUID, submission: dict[str, Any], *, due_rfi_id: str | None = None
 ) -> None:
-    """Upsert a Due KYC/KYB submission monotonically (open -> processing -> completed)."""
     raw_id = submission.get("id")
     if not raw_id:
         return
@@ -123,40 +119,6 @@ async def upsert_submission(
     )
 
 
-async def upsert_rfi(user_id: UUID, rfi: dict[str, Any]) -> None:
-    """Upsert an information request and any nested submission."""
-    raw_id = rfi.get("id")
-    if not raw_id:
-        return
-    rfi_id = str(raw_id)
-
-    submissions = rfi.get("submissions") or []
-    attempt_count = len(submissions) if isinstance(submissions, list) and submissions else 1
-    raw_active_sub = rfi.get("submissionId")
-    nested_submission = rfi.get("submission")
-    if isinstance(nested_submission, dict):
-        raw_active_sub = raw_active_sub or nested_submission.get("id")
-        await upsert_submission(user_id, nested_submission, due_rfi_id=rfi_id)
-
-    subject = rfi.get("subject")
-    subject_dict = subject if isinstance(subject, dict) else {}
-    raw_preset = rfi.get("presetCode")
-    raw_subject_kind = subject_dict.get("kind")
-    raw_subject_id = rfi.get("subjectId")
-
-    await save_rfi(
-        user_id=user_id,
-        due_rfi_id=rfi_id,
-        kind=str(rfi.get("kind") or "due_diligence"),
-        status=str(rfi.get("status") or "requested"),
-        preset_code=str(raw_preset) if raw_preset is not None else None,
-        subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
-        subject_id=str(raw_subject_id) if raw_subject_id is not None else None,
-        active_submission_id=str(raw_active_sub) if raw_active_sub is not None else None,
-        attempt_count=attempt_count,
-    )
-
-
 async def _persist_endorsement_items(user_id: UUID, res: dict[str, Any]) -> str | None:
     open_sub_id: str | None = None
     for rfi in res.get("informationRequests") or []:
@@ -169,14 +131,11 @@ async def _persist_endorsement_items(user_id: UUID, res: dict[str, Any]) -> str 
 
     for submission in [res.get("submission"), *(res.get("submissions") or [])]:
         if isinstance(submission, dict):
-            await upsert_submission(user_id, submission)
+            await _upsert_submission(user_id, submission)
             if open_sub_id is None and submission.get("status") == "open":
                 raw_sub_id = submission.get("id")
                 open_sub_id = str(raw_sub_id) if raw_sub_id else None
     return open_sub_id
-
-
-# --- Task Builders ---
 
 
 def _submission_to_task(
@@ -233,6 +192,61 @@ def _unmatched_rfi_to_task(rfi: InformationRequest) -> ComplianceTask:
     )
 
 
+async def _load_open_tasks(user_id: UUID, profile: Profile) -> list[ComplianceTask]:
+    submissions = await list_user_open_submissions(user_id)
+    rfis = await list_user_rfis(user_id)
+    return build_open_compliance_tasks(profile, submissions, rfis)
+
+
+async def _sync_compliance_state(
+    user: CurrentUser, due_account_id: str, due: DueClient
+) -> list[EndorsementSummary]:
+    for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
+        await upsert_rfi(user.id, rfi)
+
+    for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
+        await _upsert_submission(user.id, submission)
+
+    return await sync_endorsements(user, due=due, due_account_id=due_account_id)
+
+
+# --- Public Compliance API ---
+
+
+async def upsert_rfi(user_id: UUID, rfi: dict[str, Any]) -> None:
+    """Upsert an information request and any nested submission."""
+    raw_id = rfi.get("id")
+    if not raw_id:
+        return
+    rfi_id = str(raw_id)
+
+    submissions = rfi.get("submissions") or []
+    attempt_count = len(submissions) if isinstance(submissions, list) and submissions else 1
+    raw_active_sub = rfi.get("submissionId")
+    nested_submission = rfi.get("submission")
+    if isinstance(nested_submission, dict):
+        raw_active_sub = raw_active_sub or nested_submission.get("id")
+        await _upsert_submission(user_id, nested_submission, due_rfi_id=rfi_id)
+
+    subject = rfi.get("subject")
+    subject_dict = subject if isinstance(subject, dict) else {}
+    raw_preset = rfi.get("presetCode")
+    raw_subject_kind = subject_dict.get("kind")
+    raw_subject_id = rfi.get("subjectId")
+
+    await save_rfi(
+        user_id=user_id,
+        due_rfi_id=rfi_id,
+        kind=str(rfi.get("kind") or "due_diligence"),
+        status=str(rfi.get("status") or "requested"),
+        preset_code=str(raw_preset) if raw_preset is not None else None,
+        subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
+        subject_id=str(raw_subject_id) if raw_subject_id is not None else None,
+        active_submission_id=str(raw_active_sub) if raw_active_sub is not None else None,
+        attempt_count=attempt_count,
+    )
+
+
 def build_open_compliance_tasks(
     profile: Profile,
     submissions: list[ComplianceSubmission],
@@ -268,18 +282,32 @@ def build_open_compliance_tasks(
     return tasks
 
 
-async def _load_open_tasks(user_id: UUID, profile: Profile) -> list[ComplianceTask]:
-    submissions = await list_user_open_submissions(user_id)
-    rfis = await list_user_rfis(user_id)
-    return build_open_compliance_tasks(profile, submissions, rfis)
-
-
 async def count_open_compliance_tasks(user_id: UUID, profile: Profile) -> int:
     """Count actionable open compliance tasks for a user."""
     return len(await _load_open_tasks(user_id, profile))
 
 
-# --- Public Compliance API ---
+async def get_compliance_tasks(
+    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
+) -> ComplianceTasksResponse:
+    """Return open compliance tasks and endorsement statuses for the current user."""
+    client = due or get_due_client()
+    profile, due_account_id = await require_due_account(user)
+
+    if sync:
+        endorsements = await _sync_compliance_state(user, due_account_id, client)
+    else:
+        endorsement_rows = await list_user_endorsements(user.id)
+        endorsements = [
+            EndorsementSummary(
+                code=row.code,
+                status=_normalize_endorsement_status(row.status),
+            )
+            for row in endorsement_rows
+        ]
+
+    tasks = await _load_open_tasks(user.id, profile)
+    return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
 
 async def sync_endorsements(
@@ -304,18 +332,6 @@ async def sync_endorsements(
         )
         results.append(EndorsementSummary(code=code, status=endorsement_status))
     return results
-
-
-async def _sync_compliance_state(
-    user: CurrentUser, due_account_id: str, due: DueClient
-) -> list[EndorsementSummary]:
-    for rfi in await due.paginate_items("/v1/information_requests", account_id=due_account_id):
-        await upsert_rfi(user.id, rfi)
-
-    for submission in await due.paginate_items("/v1/kyc/submissions", account_id=due_account_id):
-        await upsert_submission(user.id, submission)
-
-    return await sync_endorsements(user, due=due, due_account_id=due_account_id)
 
 
 async def request_endorsement(
@@ -354,29 +370,6 @@ async def request_endorsement(
     )
 
 
-async def get_compliance_tasks(
-    user: CurrentUser, *, sync: bool = False, due: DueClient | None = None
-) -> ComplianceTasksResponse:
-    """Return open compliance tasks and endorsement statuses for the current user."""
-    client = due or get_due_client()
-    profile, due_account_id = await require_due_account(user)
-
-    if sync:
-        endorsements = await _sync_compliance_state(user, due_account_id, client)
-    else:
-        endorsement_rows = await list_user_endorsements(user.id)
-        endorsements = [
-            EndorsementSummary(
-                code=row.code,
-                status=_normalize_endorsement_status(row.status),
-            )
-            for row in endorsement_rows
-        ]
-
-    tasks = await _load_open_tasks(user.id, profile)
-    return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
-
-
 async def create_submission_hosted_link(
     user: CurrentUser,
     submission_id: str,
@@ -395,7 +388,7 @@ async def create_submission_hosted_link(
 
     live_sub = await client.get(f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id)
     if isinstance(live_sub, dict):
-        await upsert_submission(user.id, live_sub)
+        await _upsert_submission(user.id, live_sub)
         check_id = find_video_id_check_id(live_sub)
     else:
         check_id = None

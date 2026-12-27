@@ -24,17 +24,17 @@ backend/
     ├── routers/     # Thin HTTP routes (auth, onboarding, compliance, wallets,
     │                #  virtual_accounts, recipients, transfers, meta, admin, sandbox, health)
     ├── services/    # Stateless async domain logic (auth, onboarding, compliance, wallets,
-    │                #  virtual_accounts, recipients, transfers, fees, pricing, meta, admin, sandbox)
-    └── utils/       # Pure, stateless helpers (money, jwt, validation, due_mappers)
+    │                #  virtual_accounts, recipients, transfers, pricing, meta, admin, sandbox)
+    └── utils/       # Pure, stateless helpers (datetime, money, validation, due_mappers)
 ```
 
 ### Why `app/services/` Uses Functions Instead of Classes
-Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfers.py`, `fees.py`, `pricing.py`, etc.) rather than `*Service` classes:
+Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfers.py`, `pricing.py`, etc.) rather than `*Service` classes:
 - **No boilerplate state**: Services hold no instance state (`self`); shared HTTP connections live in `get_due_client()`, and database work opens short-lived async sessions via `session_scope()`.
 - **Clean dependency injection for tests**: Public service functions accept keyword-only overrides (`*, due: DueClient | None = None, settings: Settings | None = None`) that default to singletons in production and accept fakes/mocks in `pytest`.
 - **Consistent router imports**: Routers import services with `from app.services import <domain> as svc` and delegate in a single call.
 - **When classes ARE used**:
-  - Stateful infrastructure wrappers (`DueClient`, `VaultClient`, `AuthRateLimiter`)
+  - Stateful infrastructure wrappers (`DueClient`, `VaultClient`, `SlidingWindowRateLimiter`)
   - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`)
   - Configuration & data contracts (`Settings`, Pydantic `BaseModel` schemas, `CurrentUser`)
   - Exceptions (`DueAPIError`)

@@ -7,13 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Normalize a datetime to timezone-aware UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+from app.utils.datetime import ensure_utc
 
 
 async def list_user_transfers(user_id: UUID, *, limit: int = 200) -> list[Transfer]:
@@ -43,7 +37,7 @@ async def list_user_outbound_transfers_since(
             stmt = select(Transfer).where(
                 Transfer.user_id == user_id,
                 Transfer.direction == "out",
-                Transfer.created_at >= _as_utc(since),
+                Transfer.created_at >= ensure_utc(since),
             )
             if exclude_transfer_id is not None:
                 stmt = stmt.where(Transfer.id != exclude_transfer_id)
@@ -104,7 +98,7 @@ async def save_transfer(
     """Upsert a transfer on due_transfer_id while preserving unset optional metadata."""
     try:
         async with session_scope() as session:
-            normalized_expires = _as_utc(expires_at) if expires_at is not None else None
+            normalized_expires = ensure_utc(expires_at) if expires_at is not None else None
             existing = await session.scalar(
                 select(Transfer).where(
                     Transfer.user_id == user_id,

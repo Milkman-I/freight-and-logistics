@@ -1,6 +1,7 @@
 import json
 from typing import Any
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.clients.due import DueClient, get_due_client, require_field
@@ -120,7 +121,7 @@ class VaultClient:
             return cred_id, self._cached_key[1]
         try:
             key = load_ec_private_key(pem)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
             raise DueAPIError(
                 503,
                 "vault_signing_invalid",

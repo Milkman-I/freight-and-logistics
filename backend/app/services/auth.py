@@ -51,6 +51,7 @@ from app.schemas.auth import (
     UpdateProfileRequest,
     UserProfileResponse,
 )
+from app.utils.datetime import ensure_utc
 from app.utils.validation import canonicalize_email, validate_country_code
 
 logger = logging.getLogger(__name__)
@@ -58,13 +59,6 @@ logger = logging.getLogger(__name__)
 PasswordResetEmailSender = Callable[[str, str, Settings], Awaitable[None]]
 
 _LOCKED_POST_ONBOARDING_FIELDS = ("account_type", "country", "category")
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Normalize naive or aware timestamps to timezone-aware UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
 
 
 def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings) -> None:
@@ -85,6 +79,42 @@ def _send_smtp_password_reset(to_email: str, reset_url: str, settings: Settings)
         if settings.smtp_username.strip():
             server.login(settings.smtp_username, settings.smtp_password)
         server.send_message(msg)
+
+
+def _require_active_unlocked_profile(profile: Profile) -> str:
+    """Enforce active account status and completed password reset, returning password_hash."""
+    if profile.status != "active":
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "account_blocked",
+            "Your account has been suspended. Please contact support.",
+        )
+    if profile.password_hash is None or profile.must_reset_password:
+        raise DueAPIError(
+            status.HTTP_403_FORBIDDEN,
+            "password_reset_required",
+            "Please reset your password to activate your account.",
+        )
+    return profile.password_hash
+
+
+async def _issue_new_session(profile: Profile, settings: Settings) -> AuthTokenResponse:
+    """Mint a new access JWT + fresh refresh token family for the given active profile."""
+    access_token, expires_in = create_access_token(profile.id, profile.email, settings)
+    raw_refresh, refresh_hash = generate_opaque_token()
+    expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_ttl_days)
+    await create_refresh_token(
+        user_id=profile.id,
+        token_hash=refresh_hash,
+        family_id=uuid4(),
+        expires_at=expires_at,
+    )
+    return AuthTokenResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        expires_in=expires_in,
+        user=UserProfileResponse.model_validate(profile),
+    )
 
 
 async def default_send_password_reset_email(
@@ -113,25 +143,6 @@ async def default_send_password_reset_email(
 def get_password_reset_email_sender() -> PasswordResetEmailSender:
     """FastAPI dependency provider for the password reset email sender callable."""
     return default_send_password_reset_email
-
-
-async def _issue_new_session(profile: Profile, settings: Settings) -> AuthTokenResponse:
-    """Mint a new access JWT + fresh refresh token family for the given active profile."""
-    access_token, expires_in = create_access_token(profile.id, profile.email, settings)
-    raw_refresh, refresh_hash = generate_opaque_token()
-    expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_ttl_days)
-    await create_refresh_token(
-        user_id=profile.id,
-        token_hash=refresh_hash,
-        family_id=uuid4(),
-        expires_at=expires_at,
-    )
-    return AuthTokenResponse(
-        access_token=access_token,
-        refresh_token=raw_refresh,
-        expires_in=expires_in,
-        user=UserProfileResponse.model_validate(profile),
-    )
 
 
 async def signup_user(payload: SignupRequest) -> AuthTokenResponse:
@@ -186,21 +197,9 @@ async def login_user(payload: LoginRequest) -> AuthTokenResponse:
             "Invalid email or password.",
         )
 
-    if profile.status != "active":
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
-            "account_blocked",
-            "Your account has been suspended. Please contact support.",
-        )
+    password_hash = _require_active_unlocked_profile(profile)
 
-    if profile.password_hash is None or profile.must_reset_password:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
-            "password_reset_required",
-            "Please reset your password to activate your account.",
-        )
-
-    if not await asyncio.to_thread(verify_password, payload.password, profile.password_hash):
+    if not await asyncio.to_thread(verify_password, payload.password, password_hash):
         raise DueAPIError(
             status.HTTP_401_UNAUTHORIZED,
             "invalid_credentials",
@@ -231,7 +230,7 @@ async def refresh_session(payload: RefreshTokenRequest) -> AuthTokenResponse:
             "Invalid or expired refresh token.",
         )
 
-    if _as_utc(token.expires_at) <= datetime.now(UTC):
+    if ensure_utc(token.expires_at) <= datetime.now(UTC):
         raise DueAPIError(
             status.HTTP_401_UNAUTHORIZED,
             "invalid_refresh_token",
@@ -246,19 +245,7 @@ async def refresh_session(payload: RefreshTokenRequest) -> AuthTokenResponse:
             "Invalid or expired refresh token.",
         )
 
-    if profile.status != "active":
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
-            "account_blocked",
-            "Your account has been suspended. Please contact support.",
-        )
-
-    if profile.password_hash is None or profile.must_reset_password:
-        raise DueAPIError(
-            status.HTTP_403_FORBIDDEN,
-            "password_reset_required",
-            "Please reset your password to activate your account.",
-        )
+    _require_active_unlocked_profile(profile)
 
     access_token, expires_in = create_access_token(profile.id, profile.email, settings)
     new_raw_refresh, new_refresh_hash = generate_opaque_token()

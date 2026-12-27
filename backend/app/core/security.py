@@ -21,6 +21,17 @@ _JWT_ALGORITHM = "HS256"
 _PASSWORD_HASHER = PasswordHash((Argon2Hasher(),))
 
 
+def _require_jwt_secret(settings: Settings) -> str:
+    secret = settings.jwt_secret_key.strip()
+    if not secret:
+        raise DueAPIError(
+            503,
+            "auth_not_configured",
+            "JWT authentication is not configured on this server.",
+        )
+    return secret
+
+
 def hash_password(plain: str) -> str:
     """Hash a plaintext password using Argon2id."""
     return _PASSWORD_HASHER.hash(plain)
@@ -35,17 +46,6 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 DUMMY_PASSWORD_HASH: str = hash_password("dummy-constant-time-password-placeholder")
-
-
-def _require_jwt_secret(settings: Settings) -> str:
-    secret = settings.jwt_secret_key.strip()
-    if not secret:
-        raise DueAPIError(
-            503,
-            "auth_not_configured",
-            "JWT authentication is not configured on this server.",
-        )
-    return secret
 
 
 def create_access_token(user_id: UUID, email: str, settings: Settings) -> tuple[str, int]:

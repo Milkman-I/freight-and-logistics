@@ -7,7 +7,7 @@ from uuid import UUID
 from app.config import Settings
 from app.core.errors import DueAPIError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
-from app.services.fees import apply_application_fees
+from app.services.pricing import apply_application_fees
 
 
 @dataclass(frozen=True)
@@ -85,13 +85,11 @@ class BaseBankRail:
         """Extract normalized virtual_accounts columns from Due's virtual account payload."""
         raw_details = virtual_account.get("details")
         details = raw_details if isinstance(raw_details, dict) else {}
-        bank_name_raw = details.get("bankName")
-        bank_name = str(bank_name_raw).strip() if bank_name_raw else None
         return {
             "routing_number": self._first_detail(details, self.routing_keys),
             "account_number": self._first_detail(details, self.account_keys),
             "iban": self._first_detail(details, self.iban_keys),
-            "bank_name": bank_name,
+            "bank_name": self._first_detail(details, ("bankName",)),
         }
 
     def build_va_payload(

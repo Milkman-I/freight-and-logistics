@@ -55,7 +55,7 @@ async def _update_user_profile(
     return AdminUserUpdateResponse(user=_format_user_fee_row(updated, settings))
 
 
-async def list_users_with_fees(
+async def list_users(
     *,
     search: str | None = None,
     limit: int | None = None,

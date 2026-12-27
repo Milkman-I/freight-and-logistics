@@ -6,7 +6,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
-from app.services.compliance import build_open_compliance_tasks, upsert_submission
+from app.services.compliance import _upsert_submission, build_open_compliance_tasks
 from tests.conftest import DUE_SANDBOX_URL, TestEnv
 
 
@@ -191,8 +191,8 @@ async def test_compliance_endorsements_tasks_links_and_path_traversal_guard(
     assert req_res.json()["open_submission_id"] == "ksub_eur_1"
 
     # Monotonic submission status: completed never downgrades back to open
-    await upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
-    await upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
+    await _upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
+    await _upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
 
     respx.get(f"{DUE_SANDBOX_URL}/v1/information_requests").mock(
         return_value=httpx.Response(200, json=[])

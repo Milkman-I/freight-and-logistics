@@ -16,10 +16,13 @@ from app.core.due_errors import DueErrorCode
 from app.core.errors import DueAPIError
 from app.core.security import generate_ec_p256_keypair
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
-from app.services.fees import apply_application_fees
-from app.services.pricing import build_quote_body, compute_usd_amount
+from app.services.pricing import (
+    apply_application_fees,
+    build_quote_body,
+    compute_usd_amount,
+    decode_quote_claims,
+)
 from app.utils.due_mappers import build_tos_url, extract_va_fields, map_due_kyc_status
-from app.utils.jwt import decode_jwt_payload
 from app.utils.money import format_decimal, get_transfer_fee, parse_amount
 from tests.conftest import DUE_FX_URL, DUE_SANDBOX_URL, SAMPLE_ADDRESS, make_test_settings
 
@@ -146,7 +149,7 @@ async def test_money_fees_pricing_and_due_mappers() -> None:
     with pytest.raises(DueAPIError):
         parse_amount("-5")
     assert get_transfer_fee({"fee": ""}, {"fee": "1.25"}, "fee") == Decimal("1.25")
-    assert decode_jwt_payload("not-a-jwt") == {}
+    assert decode_quote_claims("not-a-jwt") == {}
 
     settings = make_test_settings(
         default_app_fee_bps=150, default_app_fee_amount=Decimal("0.00001")

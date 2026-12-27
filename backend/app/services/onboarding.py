@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Any, cast
 
 from app.clients.due import DueClient, get_due_client, require_field
@@ -106,11 +105,6 @@ async def create_onboarding_account(
 
         due_account_id = str(require_field(account, "id", context="create account"))
         account_updates = extract_account_updates(account)
-        raw_accepted_at = account_updates.get("tos_accepted_at")
-        if isinstance(raw_accepted_at, str):
-            account_updates["tos_accepted_at"] = datetime.fromisoformat(
-                raw_accepted_at.replace("Z", "+00:00")
-            )
 
         updates: dict[str, object] = {
             "tos_status": "pending",

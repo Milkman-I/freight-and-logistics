@@ -20,7 +20,7 @@ from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest, VirtualAccountResponse
 from app.services.compliance import sync_endorsements
-from app.services.fees import get_user_fee
+from app.services.pricing import get_user_fee
 from app.services.wallets import get_owned_wallet
 from app.utils.due_mappers import extract_va_fields
 

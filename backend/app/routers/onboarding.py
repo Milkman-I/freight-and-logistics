@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 
 @router.get("/status", response_model=OnboardingStatusResponse)
-async def get_status(
+async def get_onboarding_status(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     sync: bool = Query(default=True),
 ) -> OnboardingStatusResponse:
@@ -28,7 +28,7 @@ async def get_status(
 
 
 @router.post("/account", response_model=OnboardingAccountResponse)
-async def create_account(
+async def create_onboarding_account(
     payload: CreateOnboardingAccountRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> OnboardingAccountResponse:

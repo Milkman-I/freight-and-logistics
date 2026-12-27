@@ -14,6 +14,29 @@ from app.core.errors import DueAPIError
 
 logger = logging.getLogger(__name__)
 
+
+def _parse_retry_after(header_value: str | None, attempt: int) -> float:
+    """Parse an HTTP Retry-After header (seconds or HTTP-date), clamped to [0.0, 5.0]."""
+    raw = (header_value or "").strip()
+    if raw:
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                dt = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                dt = None
+            if dt is not None:
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                delta = (dt - datetime.now(UTC)).total_seconds()
+                return max(0.0, min(delta, 5.0))
+        else:
+            if math.isfinite(seconds):
+                return max(0.0, min(seconds, 5.0))
+    return min(0.25 * (2**attempt), 5.0)
+
+
 # --- Response Helpers ---
 
 
@@ -39,28 +62,6 @@ def extract_items(raw: Any, key: str = "items") -> list[dict[str, Any]]:
     return [item for item in items if isinstance(item, dict)]
 
 
-def _parse_retry_after(header_value: str | None, attempt: int) -> float:
-    """Parse an HTTP Retry-After header (seconds or HTTP-date), clamped to [0.0, 5.0]."""
-    raw = (header_value or "").strip()
-    if raw:
-        try:
-            seconds = float(raw)
-        except ValueError:
-            try:
-                dt = parsedate_to_datetime(raw)
-            except (TypeError, ValueError, OverflowError):
-                dt = None
-            if dt is not None:
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=UTC)
-                delta = (dt - datetime.now(UTC)).total_seconds()
-                return max(0.0, min(delta, 5.0))
-        else:
-            if math.isfinite(seconds):
-                return max(0.0, min(seconds, 5.0))
-    return min(0.25 * (2**attempt), 5.0)
-
-
 # --- Client ---
 
 
@@ -76,12 +77,6 @@ class DueClient:
 
     async def __aexit__(self, *_: object) -> None:
         await self.aclose()
-
-    async def aclose(self) -> None:
-        """Close the underlying HTTPX connection pool."""
-        if self._client is not None and not self._client.is_closed:
-            await self._client.aclose()
-        self._client = None
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
@@ -132,6 +127,12 @@ class DueClient:
             request_id=str(request_id) if request_id else None,
             raw=body,
         )
+
+    async def aclose(self) -> None:
+        """Close the underlying HTTPX connection pool."""
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
 
     async def request(
         self,

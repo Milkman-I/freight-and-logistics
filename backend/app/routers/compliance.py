@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/compliance", tags=["compliance"])
 
 
 @router.get("/tasks", response_model=ComplianceTasksResponse)
-async def list_tasks(
+async def get_compliance_tasks(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     sync: bool = Query(default=True),
 ) -> ComplianceTasksResponse:
@@ -25,7 +25,7 @@ async def list_tasks(
 
 
 @router.get("/endorsements", response_model=list[EndorsementSummary])
-async def list_endorsements(
+async def sync_endorsements(
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> list[EndorsementSummary]:
     """List all Due endorsements for the current user."""

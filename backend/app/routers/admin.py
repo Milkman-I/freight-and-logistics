@@ -25,7 +25,7 @@ async def list_users(
     offset: int = Query(default=0, ge=0),
 ) -> AdminUsersListResponse:
     """List users with their current per-user and effective application fees."""
-    return await svc.list_users_with_fees(search=search, limit=limit, offset=offset)
+    return await svc.list_users(search=search, limit=limit, offset=offset)
 
 
 @router.patch("/users/{user_id}/fees", response_model=AdminUserUpdateResponse)

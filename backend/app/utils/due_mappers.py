@@ -6,8 +6,7 @@ from app.banks import get_bank_rail
 from app.clients.due import require_field
 from app.config import Settings
 from app.core.errors import DueAPIError
-
-# --- Account / KYC / ToS ---
+from app.utils.datetime import parse_iso_datetime
 
 DUE_KYC_STATUS_MAP: dict[str, str] = {
     "pending": "not_started",
@@ -18,73 +17,13 @@ DUE_KYC_STATUS_MAP: dict[str, str] = {
 }
 
 
-def map_due_kyc_status(raw_status: str | None) -> str:
-    """Normalize Due's kyc.status into profiles.kyc_status."""
-    if not raw_status:
-        return "not_started"
-    return DUE_KYC_STATUS_MAP.get(raw_status, "under_review")
-
-
-def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
-    """Extract profile column updates from a Due account payload."""
-    kyc_obj = account.get("kyc") or {}
-    tos_obj = account.get("tos") or {}
-    updates: dict[str, Any] = {}
-    if kyc_obj.get("status"):
-        updates["kyc_status"] = map_due_kyc_status(kyc_obj.get("status"))
-    if tos_obj.get("status") in ("pending", "accepted"):
-        updates["tos_status"] = tos_obj["status"]
-    if tos_obj.get("token"):
-        updates["tos_token"] = tos_obj["token"]
-    if tos_obj.get("link"):
-        updates["tos_link"] = tos_obj["link"]
-    if tos_obj.get("acceptedAt"):
-        updates["tos_accepted_at"] = tos_obj["acceptedAt"]
-    if account.get("status") == "deactivated":
-        updates["status"] = "deactivated"
-    elif account.get("status") in ("active", "onboarding"):
-        updates["status"] = "active"
-    return updates
-
-
-def build_tos_url(
-    tos_link: str | None, settings: Settings, redirect_url: str | None = None
-) -> str | None:
-    """Build a full Due Terms of Service URL with optional redirect query parameter."""
-    if not tos_link:
-        return None
-    base = settings.due_app_url.rstrip("/")
-    url = (
-        tos_link
-        if tos_link.startswith(("http://", "https://"))
-        else f"{base}/{tos_link.lstrip('/')}"
-    )
-    if redirect_url:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}redirect={quote(redirect_url, safe='')}"
-    return url
-
-
-# --- Compliance ---
-
-
-def find_video_id_check_id(submission: dict[str, Any]) -> str | None:
-    """Return checkId if the submission contains a sumsub_video_id external check."""
-    for check in submission.get("externalChecks") or []:
-        if isinstance(check, dict) and check.get("type") == "sumsub_video_id" and check.get("id"):
-            return str(check["id"])
-    return None
-
-
-# --- Virtual Accounts ---
-
-
 def _extract_beneficiary(details: dict[str, Any]) -> str | None:
-    beneficiary = (
-        details.get("accountName") or details.get("companyName") or details.get("beneficiaryName")
-    )
-    if beneficiary:
-        return str(beneficiary).strip() or None
+    for key in ("accountName", "companyName", "beneficiaryName"):
+        raw = details.get(key)
+        if raw:
+            cleaned = str(raw).strip()
+            if cleaned:
+                return cleaned
     first_name = str(details.get("firstName") or "").strip()
     if first_name:
         last_name = str(details.get("lastName") or "").strip()
@@ -126,6 +65,62 @@ def _require_non_blank(virtual_account: dict[str, Any], key: str) -> str:
             f"Due API response missing '{key}' (virtual account).",
         )
     return val
+
+
+def map_due_kyc_status(raw_status: str | None) -> str:
+    """Normalize Due's kyc.status into profiles.kyc_status."""
+    if not raw_status:
+        return "not_started"
+    return DUE_KYC_STATUS_MAP.get(raw_status, "under_review")
+
+
+def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
+    """Extract profile column updates from a Due account payload."""
+    kyc_obj = account.get("kyc") or {}
+    tos_obj = account.get("tos") or {}
+    updates: dict[str, Any] = {}
+    if kyc_obj.get("status"):
+        updates["kyc_status"] = map_due_kyc_status(kyc_obj.get("status"))
+    if tos_obj.get("status") in ("pending", "accepted"):
+        updates["tos_status"] = tos_obj["status"]
+    if tos_obj.get("token"):
+        updates["tos_token"] = tos_obj["token"]
+    if tos_obj.get("link"):
+        updates["tos_link"] = tos_obj["link"]
+    accepted_at = parse_iso_datetime(tos_obj.get("acceptedAt"))
+    if accepted_at is not None:
+        updates["tos_accepted_at"] = accepted_at
+    if account.get("status") == "deactivated":
+        updates["status"] = "deactivated"
+    elif account.get("status") in ("active", "onboarding"):
+        updates["status"] = "active"
+    return updates
+
+
+def build_tos_url(
+    tos_link: str | None, settings: Settings, redirect_url: str | None = None
+) -> str | None:
+    """Build a full Due Terms of Service URL with optional redirect query parameter."""
+    if not tos_link:
+        return None
+    base = settings.due_app_url.rstrip("/")
+    url = (
+        tos_link
+        if tos_link.startswith(("http://", "https://"))
+        else f"{base}/{tos_link.lstrip('/')}"
+    )
+    if redirect_url:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}redirect={quote(redirect_url, safe='')}"
+    return url
+
+
+def find_video_id_check_id(submission: dict[str, Any]) -> str | None:
+    """Return checkId if the submission contains a sumsub_video_id external check."""
+    for check in submission.get("externalChecks") or []:
+        if isinstance(check, dict) and check.get("type") == "sumsub_video_id" and check.get("id"):
+            return str(check["id"])
+    return None
 
 
 def extract_va_fields(
