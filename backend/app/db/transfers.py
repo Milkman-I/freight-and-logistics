@@ -47,6 +47,19 @@ async def list_user_outbound_transfers_since(
         raise translate_db_error(exc) from exc
 
 
+async def list_user_limit_rejected_due_ids(user_id: UUID) -> set[str]:
+    """Return all due_transfer_ids currently marked limit_rejected for a user."""
+    try:
+        async with session_scope() as session:
+            stmt = select(Transfer.due_transfer_id).where(
+                Transfer.user_id == user_id,
+                Transfer.status == "limit_rejected",
+            )
+            return set((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
 async def get_user_transfer(user_id: UUID, transfer_id: UUID) -> Transfer | None:
     """Fetch a transfer owned by a user."""
     try:

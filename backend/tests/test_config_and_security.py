@@ -80,6 +80,7 @@ def test_settings_mode_defaults_and_live_validation() -> None:
         _env_file=None,
         app_env="live",
         jwt_secret_key="x" * 32,
+        database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
         due_dev_api_key="dk_dev",
         due_live_api_key="dk_live",
         enable_sandbox_tools=True,
@@ -92,7 +93,21 @@ def test_settings_mode_defaults_and_live_validation() -> None:
 
     for bad_secret in ("", "short-secret", " " * 40):
         with pytest.raises(ValidationError):
-            Settings(_env_file=None, app_env="live", jwt_secret_key=bad_secret)
+            Settings(
+                _env_file=None,
+                app_env="live",
+                jwt_secret_key=bad_secret,
+                database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
+            )
+
+    for bad_db_url in ("", "   "):
+        with pytest.raises(ValidationError, match="DATABASE_URL"):
+            Settings(
+                _env_file=None,
+                app_env="live",
+                jwt_secret_key="x" * 32,
+                database_url=bad_db_url,
+            )
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,7 @@ from app.db.recipients import get_user_recipient
 from app.db.transfers import (
     get_user_transfer,
     get_user_transfer_by_external_id,
+    list_user_limit_rejected_due_ids,
     list_user_outbound_transfers_since,
     list_user_transfers,
     save_transfer,
@@ -156,7 +157,7 @@ async def _load_va_sweep_map(user_id: UUID) -> dict[str, tuple[UUID, str]]:
     for va in vas:
         if not va.due_va_id or va.wallet_id is None:
             continue
-        category = "external_sweep" if wallet_kinds.get(va.wallet_id) == "external" else ""
+        category = "external_sweep" if wallet_kinds.get(va.wallet_id) == WalletKind.EXTERNAL else ""
         sweep_map[va.due_va_id] = (va.wallet_id, category)
     return sweep_map
 
@@ -669,11 +670,7 @@ async def list_transfers(
     _, due_account_id = await require_due_account(user)
 
     if sync:
-        rejected_due_ids = {
-            t.due_transfer_id
-            for t in await list_user_transfers(user.id)
-            if t.status == "limit_rejected"
-        }
+        rejected_due_ids = await list_user_limit_rejected_due_ids(user.id)
         sweep_map: dict[str, tuple[UUID, str]] | None = None
         for transfer in await client.paginate_items("/v1/transfers", account_id=due_account_id):
             due_id = transfer.get("id")

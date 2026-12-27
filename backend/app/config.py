@@ -143,6 +143,8 @@ class Settings(BaseSettings):
         live = self.is_live
         if live and len(self.jwt_secret_key.strip()) < 32:
             raise ValueError("JWT_SECRET_KEY must be at least 32 characters in live mode.")
+        if live and not self.database_url.strip():
+            raise ValueError("DATABASE_URL must be configured in live mode.")
 
         self._apply_due_defaults(live=live)
         self._resolve_scoped_credentials("due_live_" if live else "due_dev_")

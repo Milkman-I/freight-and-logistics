@@ -62,6 +62,7 @@ from app.db.recipients import (
 from app.db.transfers import (
     get_user_transfer,
     get_user_transfer_by_external_id,
+    list_user_limit_rejected_due_ids,
     list_user_outbound_transfers_since,
     list_user_transfers,
     save_transfer,
@@ -468,6 +469,19 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     since = datetime.now(UTC) - timedelta(hours=1)
     assert len(await list_user_outbound_transfers_since(user.id, since)) == 1
     assert await list_user_outbound_transfers_since(user.id, since, exclude_transfer_id=tf.id) == []
+
+    # list_user_limit_rejected_due_ids returns only limit_rejected Due transfer IDs
+    await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_limit_rej",
+        direction="out",
+        amount=Decimal("500"),
+        currency="USDC",
+        status="limit_rejected",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+    )
+    assert await list_user_limit_rejected_due_ids(user.id) == {"tf_limit_rej"}
 
     # DB integrity conflict translates to ConflictError("db_conflict")
     with pytest.raises(ConflictError) as conflict:
