@@ -1,27 +1,30 @@
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
-from app.core.auth import CurrentUser, get_user_profile, require_due_account, sync_profile_from_due
-from app.core.due_errors import DueErrorCode, is_due_conflict
+from app.core.auth import get_user_profile, require_due_account, sync_profile_from_due
+from app.core.due_errors import DueErrorCode
 from app.core.errors import DueAPIError
+from app.db.models import Profile
 from app.db.profiles import update_profile
+from app.schemas.auth import CurrentUser
 from app.schemas.onboarding import (
+    AccountType,
     CreateOnboardingAccountRequest,
+    KycLinkResponse,
+    KycStatus,
     OnboardingAccountResponse,
     OnboardingStatusResponse,
+    TosLinkResponse,
+    TosStatus,
 )
 from app.services.compliance import count_open_compliance_tasks
-from app.utils.due_mappers import (
-    build_tos_url,
-    extract_account_updates,
-)
+from app.utils.due_mappers import build_tos_url, extract_account_updates
 
 
-def _check_onboarding_eligible(profile: dict[str, Any]) -> None:
-    if profile.get("status") == "deactivated":
-        raise DueAPIError(403, "account_deactivated", "This account has been deactivated.")
-    if profile.get("kyc_status") == "rejected":
+def _require_kyc_not_rejected(profile: Profile) -> None:
+    if profile.kyc_status == "rejected":
         raise DueAPIError(403, "kyc_rejected", "Identity verification was rejected.")
 
 
@@ -32,6 +35,13 @@ async def _find_due_account_by_external_id(due: DueClient, user_id: str) -> dict
     return None
 
 
+def _extract_kyc_link(session: Any) -> str | None:
+    if not isinstance(session, dict):
+        return None
+    raw_link = session.get("link")
+    return str(raw_link) if raw_link else None
+
+
 async def get_onboarding_status(
     user: CurrentUser,
     *,
@@ -40,23 +50,22 @@ async def get_onboarding_status(
     settings: Settings | None = None,
 ) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, ToS, and open compliance task counts."""
-    settings = settings or get_settings()
-    due = due or get_due_client()
+    resolved_settings = settings or get_settings()
+    client = due or get_due_client()
     profile = await get_user_profile(user.id)
-    due_account_id = profile.get("due_account_id")
 
-    if sync and due_account_id:
-        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
+    if sync and profile.due_account_id:
+        profile = await sync_profile_from_due(user.id, profile.due_account_id, due=client)
 
     open_count = await count_open_compliance_tasks(user.id, profile)
     return OnboardingStatusResponse(
-        due_account_id=profile.get("due_account_id"),
-        account_type=profile.get("account_type"),
-        country=profile.get("country"),
-        category=profile.get("category"),
-        kyc_status=profile.get("kyc_status", "not_started"),
-        tos_status=profile.get("tos_status", "pending"),
-        tos_url=build_tos_url(profile.get("tos_link"), settings),
+        due_account_id=profile.due_account_id,
+        account_type=cast(AccountType | None, profile.account_type),
+        country=profile.country,
+        category=profile.category,
+        kyc_status=cast(KycStatus, profile.kyc_status),
+        tos_status=cast(TosStatus, profile.tos_status),
+        tos_url=build_tos_url(profile.tos_link, resolved_settings),
         open_tasks_count=open_count,
     )
 
@@ -69,60 +78,62 @@ async def create_onboarding_account(
     settings: Settings | None = None,
 ) -> OnboardingAccountResponse:
     """Create or resume a user's Due onboarding account and return ToS/KYC links."""
-    settings = settings or get_settings()
-    due = due or get_due_client()
+    resolved_settings = settings or get_settings()
+    client = due or get_due_client()
     profile = await get_user_profile(user.id)
-    _check_onboarding_eligible(profile)
-    due_account_id = profile.get("due_account_id")
+    _require_kyc_not_rejected(profile)
+    due_account_id = profile.due_account_id
 
     if not due_account_id:
+        user_id_str = str(user.id)
         body: dict[str, Any] = {
             "type": payload.type,
-            "name": payload.name.strip(),
-            "email": profile.get("email") or user.email,
+            "name": payload.name,
+            "email": profile.email or user.email,
             "country": payload.country.upper(),
             "category": payload.category,
-            "externalId": user.id,
+            "externalId": user_id_str,
         }
         if payload.kyc_return_url:
             body["kycReturnUrl"] = payload.kyc_return_url
 
-        try:
-            account = await due.post("/v1/accounts", json_body=body)
-        except DueAPIError as exc:
-            if not is_due_conflict(exc, DueErrorCode.ACCOUNT_EXTERNAL_ID_CONFLICT):
-                raise
-            recovered = await _find_due_account_by_external_id(due, user.id)
-            if not recovered:
-                raise
-            account = recovered
+        account = await client.post_or_recover(
+            "/v1/accounts",
+            json_body=body,
+            conflict_codes=(DueErrorCode.ACCOUNT_EXTERNAL_ID_CONFLICT,),
+            recover=lambda: _find_due_account_by_external_id(client, user_id_str),
+        )
 
         due_account_id = str(require_field(account, "id", context="create account"))
         account_updates = extract_account_updates(account)
-        updated = await update_profile(
-            user.id,
-            {
-                "tos_status": "pending",
-                "due_account_id": due_account_id,
-                "account_type": payload.type,
-                "country": payload.country.upper(),
-                "category": payload.category,
-                "full_name": profile.get("full_name") or payload.name.strip(),
-                **account_updates,
-            },
-        )
-        profile = updated[0] if updated else await get_user_profile(user.id)
+        raw_accepted_at = account_updates.get("tos_accepted_at")
+        if isinstance(raw_accepted_at, str):
+            account_updates["tos_accepted_at"] = datetime.fromisoformat(
+                raw_accepted_at.replace("Z", "+00:00")
+            )
+
+        updates: dict[str, object] = {
+            "tos_status": "pending",
+            "due_account_id": due_account_id,
+            "account_type": payload.type,
+            "country": payload.country.upper(),
+            "category": payload.category,
+            "full_name": profile.full_name or payload.name,
+            **account_updates,
+        }
+        updated = await update_profile(user.id, **updates)
+        profile = updated if updated is not None else await get_user_profile(user.id)
 
     kyc_url: str | None = None
-    if profile.get("kyc_status") != "approved":
-        session = await due.post("/v1/kyc/session", account_id=due_account_id, json_body={})
-        kyc_url = session.get("link")
+    if profile.kyc_status != "approved":
+        session = await client.post("/v1/kyc/session", account_id=due_account_id, json_body={})
+        kyc_url = _extract_kyc_link(session)
 
     return OnboardingAccountResponse(
-        due_account_id=str(due_account_id),
-        kyc_status=profile.get("kyc_status", "not_started"),
-        tos_status=profile.get("tos_status", "pending"),
-        tos_url=build_tos_url(profile.get("tos_link"), settings, payload.kyc_return_url),
+        due_account_id=due_account_id,
+        kyc_status=cast(KycStatus, profile.kyc_status),
+        tos_status=cast(TosStatus, profile.tos_status),
+        tos_url=build_tos_url(profile.tos_link, resolved_settings, payload.kyc_return_url),
         kyc_url=kyc_url,
     )
 
@@ -133,32 +144,32 @@ async def get_tos_link(
     redirect_url: str | None = None,
     due: DueClient | None = None,
     settings: Settings | None = None,
-) -> dict[str, Any]:
+) -> TosLinkResponse:
     """Return the user's Terms of Service status and hosted acceptance URL."""
-    settings = settings or get_settings()
-    due = due or get_due_client()
+    resolved_settings = settings or get_settings()
+    client = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
-    if not profile.get("tos_link"):
-        profile = await sync_profile_from_due(user.id, due_account_id, due=due)
+    if not profile.tos_link:
+        profile = await sync_profile_from_due(user.id, due_account_id, due=client)
 
-    return {
-        "tos_status": profile.get("tos_status", "pending"),
-        "tos_url": build_tos_url(profile.get("tos_link"), settings, redirect_url),
-    }
+    return TosLinkResponse(
+        tos_status=cast(TosStatus, profile.tos_status),
+        tos_url=build_tos_url(profile.tos_link, resolved_settings, redirect_url),
+    )
 
 
-async def get_kyc_link(
+async def create_kyc_link(
     user: CurrentUser, *, force: bool = False, due: DueClient | None = None
-) -> dict[str, Any]:
+) -> KycLinkResponse:
     """Generate a hosted Sumsub KYC link for an unapproved onboarding account."""
-    due = due or get_due_client()
+    client = due or get_due_client()
     profile, due_account_id = await require_due_account(user)
-    _check_onboarding_eligible(profile)
-    if profile.get("kyc_status") == "approved":
+    _require_kyc_not_rejected(profile)
+    if profile.kyc_status == "approved":
         raise DueAPIError(409, "kyc_already_approved", "Identity verification is already approved.")
     body = {"force": True} if force else {}
-    session = await due.post("/v1/kyc/session", account_id=due_account_id, json_body=body)
-    return {
-        "kyc_status": profile.get("kyc_status", "not_started"),
-        "kyc_url": session.get("link"),
-    }
+    session = await client.post("/v1/kyc/session", account_id=due_account_id, json_body=body)
+    return KycLinkResponse(
+        kyc_status=cast(KycStatus, profile.kyc_status),
+        kyc_url=_extract_kyc_link(session),
+    )

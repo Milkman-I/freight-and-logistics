@@ -1,11 +1,13 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
 from app.config import get_settings
-from app.core.auth import CurrentUser, get_current_user
+from app.core.auth import get_current_user
 from app.core.errors import DueAPIError
-from app.schemas.sandbox import SandboxPayinRequest, SandboxRejectRequest
+from app.schemas.auth import CurrentUser
+from app.schemas.meta import JsonValue
+from app.schemas.sandbox import SandboxKycResponse, SandboxPayinRequest, SandboxRejectRequest
 from app.services import sandbox as svc
 
 
@@ -22,23 +24,27 @@ router = APIRouter(
 )
 
 
-@router.post("/kyc/approve")
-async def approve_kyc(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, Any]:
+@router.post("/kyc/approve", response_model=SandboxKycResponse)
+async def approve_kyc(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SandboxKycResponse:
     """Simulate Sumsub KYC approval in sandbox."""
     return await svc.approve_kyc(user)
 
 
-@router.post("/kyc/reject")
+@router.post("/kyc/reject", response_model=SandboxKycResponse)
 async def reject_kyc(
-    payload: SandboxRejectRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> dict[str, Any]:
+    payload: SandboxRejectRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SandboxKycResponse:
     """Simulate Sumsub KYC rejection or resubmission in sandbox."""
     return await svc.reject_kyc(user, payload)
 
 
 @router.post("/payin")
 async def simulate_payin(
-    payload: SandboxPayinRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> Any:
+    payload: SandboxPayinRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> JsonValue:
     """Simulate an incoming fiat pay-in in sandbox."""
     return await svc.simulate_payin(user, payload)

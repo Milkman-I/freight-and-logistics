@@ -1,14 +1,17 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.auth import CurrentUser, get_current_user
+from app.core.auth import get_current_user
+from app.schemas.auth import CurrentUser
 from app.schemas.onboarding import (
     CreateOnboardingAccountRequest,
     KycLinkRequest,
+    KycLinkResponse,
     OnboardingAccountResponse,
     OnboardingStatusResponse,
     TosLinkRequest,
+    TosLinkResponse,
 )
 from app.services import onboarding as svc
 
@@ -17,7 +20,8 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 @router.get("/status", response_model=OnboardingStatusResponse)
 async def get_status(
-    user: Annotated[CurrentUser, Depends(get_current_user)], sync: bool = Query(default=True)
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    sync: bool = Query(default=True),
 ) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, and ToS status."""
     return await svc.get_onboarding_status(user, sync=sync)
@@ -25,16 +29,18 @@ async def get_status(
 
 @router.post("/account", response_model=OnboardingAccountResponse)
 async def create_account(
-    payload: CreateOnboardingAccountRequest, user: Annotated[CurrentUser, Depends(get_current_user)]
+    payload: CreateOnboardingAccountRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> OnboardingAccountResponse:
     """Create or resume the user's Due onboarding account."""
     return await svc.create_onboarding_account(user, payload)
 
 
-@router.post("/tos/link")
+@router.post("/tos/link", response_model=TosLinkResponse)
 async def create_tos_link(
-    user: Annotated[CurrentUser, Depends(get_current_user)], payload: TosLinkRequest | None = None
-) -> dict[str, Any]:
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    payload: TosLinkRequest | None = None,
+) -> TosLinkResponse:
     """Return the hosted Terms of Service acceptance URL."""
     return await svc.get_tos_link(
         user,
@@ -42,12 +48,13 @@ async def create_tos_link(
     )
 
 
-@router.post("/kyc/link")
+@router.post("/kyc/link", response_model=KycLinkResponse)
 async def create_kyc_link(
-    user: Annotated[CurrentUser, Depends(get_current_user)], payload: KycLinkRequest | None = None
-) -> dict[str, Any]:
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    payload: KycLinkRequest | None = None,
+) -> KycLinkResponse:
     """Generate a hosted Sumsub KYC link."""
-    return await svc.get_kyc_link(
+    return await svc.create_kyc_link(
         user,
         force=payload.force if payload else False,
     )
