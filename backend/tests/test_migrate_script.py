@@ -732,7 +732,19 @@ def test_to_async_url_normalizes_schemes() -> None:
     )
     assert (
         _to_async_url("postgres://user:pass@localhost:5432/fandl?sslmode=require")
-        == "postgresql+asyncpg://user:pass@localhost:5432/fandl?sslmode=require"
+        == "postgresql+asyncpg://user:pass@localhost:5432/fandl?ssl=require"
+    )
+    assert (
+        _to_async_url(
+            "postgresql://user:pass@localhost:5432/fandl?sslmode=require&application_name=fandl"
+        )
+        == "postgresql+asyncpg://user:pass@localhost:5432/fandl?ssl=require&application_name=fandl"
+    )
+    assert (
+        _to_async_url(
+            "postgresql+asyncpg://user:pass@localhost:5432/fandl?ssl=verify-full&sslmode=require"
+        )
+        == "postgresql+asyncpg://user:pass@localhost:5432/fandl?ssl=verify-full"
     )
     assert (
         _to_async_url("postgresql+asyncpg://user:pass@localhost:5432/fandl")

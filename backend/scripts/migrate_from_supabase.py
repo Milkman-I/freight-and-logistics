@@ -10,6 +10,7 @@ import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -182,19 +183,37 @@ _BATCH_SIZE = 500
 
 
 def _to_async_url(url: str) -> str:
-    """Normalize PostgreSQL URLs to asyncpg while preserving async SQLite URLs."""
+    """Normalize PostgreSQL URLs to asyncpg (mapping sslmode->ssl) while preserving SQLite URLs."""
     cleaned = url.strip()
     if not cleaned:
         raise ValueError("Database URL must not be empty.")
-    if cleaned.startswith(("postgresql+asyncpg://", "sqlite+aiosqlite://")):
+    if cleaned.startswith("sqlite+aiosqlite://"):
         return cleaned
-    if cleaned.startswith("postgresql://"):
-        return "postgresql+asyncpg://" + cleaned.removeprefix("postgresql://")
-    if cleaned.startswith("postgres://"):
-        return "postgresql+asyncpg://" + cleaned.removeprefix("postgres://")
     if cleaned.startswith("sqlite://"):
         return "sqlite+aiosqlite://" + cleaned.removeprefix("sqlite://")
-    return cleaned
+
+    if cleaned.startswith("postgresql://"):
+        normalized = "postgresql+asyncpg://" + cleaned.removeprefix("postgresql://")
+    elif cleaned.startswith("postgres://"):
+        normalized = "postgresql+asyncpg://" + cleaned.removeprefix("postgres://")
+    else:
+        normalized = cleaned
+
+    if normalized.startswith("postgresql+asyncpg://"):
+        parsed = urlsplit(normalized)
+        if parsed.query:
+            params = parse_qsl(parsed.query, keep_blank_values=True)
+            has_ssl = any(key == "ssl" for key, _ in params)
+            translated: list[tuple[str, str]] = []
+            for key, value in params:
+                if key == "sslmode":
+                    if not has_ssl:
+                        translated.append(("ssl", value))
+                        has_ssl = True
+                else:
+                    translated.append((key, value))
+            normalized = urlunsplit(parsed._replace(query=urlencode(translated)))
+    return normalized
 
 
 def _coerce_uuid(value: Any) -> UUID | None:
