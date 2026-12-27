@@ -1,169 +1,22 @@
 import base64
-import copy
 import json
+import os
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
-from postgrest.exceptions import APIError
-from supabase_auth.errors import AuthApiError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.clients.due import DueClient
-from app.clients.supabase import SupabaseClient
 from app.config import Settings, get_settings
 from app.core.auth import CurrentUser, get_current_user
 from app.core.security import generate_ec_p256_keypair
+from app.db.models import Base, Profile, Recipient, Transfer, VirtualAccount, Wallet
+from app.db.session import close_db, configure_engine, create_engine_from_url
 from app.main import app
-
-
-@dataclass
-class FakeResult:
-    """Minimal mimic of PostgREST response object."""
-
-    data: Any
-
-
-class FakeQuery:
-    """In-memory async mimic of Supabase PostgREST query builder."""
-
-    def __init__(self, store: dict[str, list[dict[str, Any]]], table: str) -> None:
-        self._store = store
-        self._table = table
-        self._filters: list[tuple[str, str, Any]] = []
-        self._op = "select"
-        self._payload: Any = None
-        self._on_conflict: str | None = None
-        self._maybe_single = False
-        self._order_col: str | None = None
-        self._order_desc = False
-        self._limit: int | None = None
-
-    def select(self, _cols: str = "*") -> "FakeQuery":
-        self._op = "select"
-        return self
-
-    def update(self, payload: dict[str, Any]) -> "FakeQuery":
-        self._op = "update"
-        self._payload = copy.deepcopy(payload)
-        return self
-
-    def upsert(self, payload: dict[str, Any], on_conflict: str | None = None) -> "FakeQuery":
-        self._op = "upsert"
-        self._payload = copy.deepcopy(payload)
-        self._on_conflict = on_conflict
-        return self
-
-    def eq(self, col: str, val: Any) -> "FakeQuery":
-        self._filters.append(("eq", col, val))
-        return self
-
-    def in_(self, col: str, vals: list[Any]) -> "FakeQuery":
-        self._filters.append(("in", col, set(vals)))
-        return self
-
-    def gte(self, col: str, val: Any) -> "FakeQuery":
-        self._filters.append(("gte", col, val))
-        return self
-
-    def order(self, col: str, desc: bool = False) -> "FakeQuery":
-        self._order_col = col
-        self._order_desc = desc
-        return self
-
-    def limit(self, n: int) -> "FakeQuery":
-        self._limit = n
-        return self
-
-    def maybe_single(self) -> "FakeQuery":
-        self._maybe_single = True
-        return self
-
-    def _matches(self, row: dict[str, Any]) -> bool:
-        for op, col, val in self._filters:
-            rv = row.get(col)
-            if op == "eq" and rv != val:
-                return False
-            if op == "in" and rv not in val:
-                return False
-            if op == "gte" and (rv is None or str(rv) < str(val)):
-                return False
-        return True
-
-    async def execute(self) -> FakeResult:
-        rows = self._store.setdefault(self._table, [])
-        if self._op == "select":
-            matched = [copy.deepcopy(r) for r in rows if self._matches(r)]
-            if self._order_col:
-                matched.sort(
-                    key=lambda r: str(r.get(self._order_col) or ""),
-                    reverse=self._order_desc,
-                )
-            if self._limit is not None:
-                matched = matched[: self._limit]
-            if self._maybe_single:
-                if len(matched) > 1:
-                    raise APIError(
-                        {
-                            "message": "JSON object requested, multiple (or no) rows returned",
-                            "code": "PGRST116",
-                        }
-                    )
-                return FakeResult(data=matched[0] if matched else None)
-            return FakeResult(data=matched)
-
-        if self._op == "update":
-            updated: list[dict[str, Any]] = []
-            for row in rows:
-                if self._matches(row):
-                    row.update(copy.deepcopy(self._payload))
-                    updated.append(copy.deepcopy(row))
-            return FakeResult(data=updated)
-
-        if self._op == "upsert":
-            keys = [k.strip() for k in (self._on_conflict or "").split(",") if k.strip()]
-            existing = None
-            if keys:
-                for row in rows:
-                    if all(row.get(k) == self._payload.get(k) for k in keys):
-                        existing = row
-                        break
-            if existing is not None:
-                existing.update(copy.deepcopy(self._payload))
-                return FakeResult(data=[copy.deepcopy(existing)])
-            new_row = copy.deepcopy(self._payload)
-            new_row.setdefault("id", f"{self._table}_{len(rows) + 1}")
-            new_row.setdefault("created_at", datetime.now(UTC).isoformat())
-            rows.append(new_row)
-            return FakeResult(data=[copy.deepcopy(new_row)])
-
-        return FakeResult(data=[])
-
-
-class FakeAuth:
-    """In-memory async mimic of Supabase Auth client."""
-
-    def __init__(self) -> None:
-        self.tokens: dict[str, Any] = {}
-
-    async def get_user(self, token: str) -> Any:
-        if token not in self.tokens:
-            raise AuthApiError("Invalid or expired session token.", 401, None)
-        entry = self.tokens[token]
-        if isinstance(entry, Exception):
-            raise entry
-        return entry
-
-
-class FakeSupabase:
-    """In-memory async Supabase client for tests."""
-
-    def __init__(self, store: dict[str, list[dict[str, Any]]]) -> None:
-        self._store = store
-        self.auth = FakeAuth()
-
-    def table(self, name: str) -> FakeQuery:
-        return FakeQuery(self._store, name)
 
 
 def make_test_settings(**overrides: Any) -> Settings:
@@ -172,8 +25,9 @@ def make_test_settings(**overrides: Any) -> Settings:
     defaults: dict[str, Any] = {
         "_env_file": None,
         "app_env": "test",
-        "supabase_url": "https://test.supabase.co",
-        "supabase_service_role_key": "sb_test_service_key",
+        "database_url": "sqlite+aiosqlite:///:memory:",
+        "jwt_secret_key": "test-jwt-secret-key-at-least-32-bytes-long",
+        "auth_rate_limit_enabled": False,
         "due_api_url": "https://api.sandbox.due.network",
         "due_app_url": "https://app.sandbox.due.network",
         "due_fx_url": "https://api.due.network/fx",
@@ -184,8 +38,8 @@ def make_test_settings(**overrides: Any) -> Settings:
         "default_settlement_currency": "USDC",
         "default_payout_rail": "base-sepolia",
         "default_payout_currency": "USDC",
-        "max_transfer_usd": 1000.0,
-        "daily_transfer_limit_usd": 1500.0,
+        "max_transfer_usd": Decimal("1000"),
+        "daily_transfer_limit_usd": Decimal("1500"),
         "enable_sandbox_tools": True,
     }
     defaults.update(overrides)
@@ -204,18 +58,19 @@ def make_quote_jwt(amount: str, currency: str = "USDC", rail: str = "base-sepoli
 
 @dataclass
 class TestEnv:
-    """Bundle of in-memory DB, clients, settings, and helpers for tests."""
+    """Bundle of real async SQLAlchemy engine, session factory, clients, and seeding helpers."""
 
-    store: dict[str, list[dict[str, Any]]]
-    fake_db: FakeSupabase
-    sb_client: SupabaseClient
+    __test__ = False
+
+    engine: AsyncEngine
+    session_factory: async_sessionmaker[AsyncSession]
     due_client: DueClient
     settings: Settings
-    _monkeypatch: Any = field(repr=False)
+    _monkeypatch: pytest.MonkeyPatch = field(repr=False)
 
-    def set_user(self, user_id: str = "user-1", email: str = "jane@example.com") -> CurrentUser:
+    def set_user(self, user_id: UUID, email: str = "jane@example.com") -> CurrentUser:
         """Override FastAPI get_current_user dependency for the given user."""
-        cu = CurrentUser(id=user_id, email=email)
+        cu = CurrentUser(id=str(user_id), email=email)
         app.dependency_overrides[get_current_user] = lambda: cu
         return cu
 
@@ -223,81 +78,212 @@ class TestEnv:
         """Remove get_current_user dependency override."""
         app.dependency_overrides.pop(get_current_user, None)
 
-    def seed_profile(
+    async def seed_profile(
         self,
         *,
-        user_id: str = "user-1",
-        email: str = "jane@example.com",
-        due_account_id: str | None = "acct_due_1",
+        user_id: UUID | None = None,
+        email: str | None = None,
+        canonical_email: str | None = None,
+        password_hash: str | None = None,
+        must_reset_password: bool = False,
+        full_name: str = "Jane Doe",
+        account_type: str | None = "individual",
+        country: str | None = "US",
+        category: str | None = "employed",
+        due_account_id: str | None = None,
         kyc_status: str = "approved",
         tos_status: str = "accepted",
         status: str = "active",
-        account_type: str = "individual",
-        country: str = "US",
-        category: str = "employed",
-    ) -> dict[str, Any]:
-        """Insert or update a profile row in the in-memory store."""
-        row = {
-            "id": user_id,
-            "email": email,
-            "full_name": "Jane Doe",
-            "account_type": account_type,
-            "country": country,
-            "category": category,
-            "due_account_id": due_account_id,
-            "kyc_status": kyc_status,
-            "tos_status": tos_status,
-            "status": status,
-        }
-        profiles = self.store.setdefault("profiles", [])
-        for idx, existing in enumerate(profiles):
-            if existing.get("id") == user_id:
-                profiles[idx] = row
-                return row
-        profiles.append(row)
-        return row
+        app_fee_bps: int = 250,
+        app_fee_amount: Decimal = Decimal("0"),
+    ) -> Profile:
+        """Insert a Profile row into the test database and return the persisted instance."""
+        uid = user_id or uuid4()
+        resolved_email = email or f"user-{uid.hex[:8]}@example.com"
+        resolved_canonical = (
+            canonical_email if canonical_email is not None else resolved_email.strip().lower()
+        )
+        profile = Profile(
+            id=uid,
+            email=resolved_email,
+            canonical_email=resolved_canonical,
+            password_hash=password_hash,
+            must_reset_password=must_reset_password,
+            full_name=full_name,
+            account_type=account_type,
+            country=country,
+            category=category,
+            due_account_id=due_account_id,
+            kyc_status=kyc_status,
+            tos_status=tos_status,
+            status=status,
+            app_fee_bps=app_fee_bps,
+            app_fee_amount=app_fee_amount,
+        )
+        async with self.session_factory() as session:
+            session.add(profile)
+            await session.commit()
+            await session.refresh(profile)
+        return profile
+
+    async def seed_wallet(
+        self,
+        user_id: UUID,
+        *,
+        wallet_id: UUID | None = None,
+        kind: str = "external",
+        address: str | None = None,
+        network_family: str = "evm",
+        is_primary: bool = False,
+        due_wallet_id: str | None = None,
+        due_vault_key_id: str | None = None,
+    ) -> Wallet:
+        """Insert a Wallet row into the test database and return the persisted instance."""
+        wid = wallet_id or uuid4()
+        wallet = Wallet(
+            id=wid,
+            user_id=user_id,
+            kind=kind,
+            address=address or f"0x{wid.hex}",
+            network_family=network_family,
+            is_primary=is_primary,
+            due_wallet_id=due_wallet_id,
+            due_vault_key_id=due_vault_key_id,
+        )
+        async with self.session_factory() as session:
+            session.add(wallet)
+            await session.commit()
+            await session.refresh(wallet)
+        return wallet
+
+    async def seed_virtual_account(
+        self,
+        user_id: UUID,
+        *,
+        va_id: UUID | None = None,
+        wallet_id: UUID | None = None,
+        due_va_id: str | None = None,
+        due_va_key: str | None = None,
+        schema_in: str = "bank_us",
+        currency_in: str = "USD",
+        rail_out: str = "base-sepolia",
+        currency_out: str = "USDC",
+        status: str = "active",
+        details: dict[str, Any] | None = None,
+    ) -> VirtualAccount:
+        """Insert a VirtualAccount row into the test database and return the persisted instance."""
+        vid = va_id or uuid4()
+        va = VirtualAccount(
+            id=vid,
+            user_id=user_id,
+            wallet_id=wallet_id,
+            due_va_id=due_va_id,
+            due_va_key=due_va_key or f"va_key_{vid.hex[:12]}",
+            schema_in=schema_in,
+            currency_in=currency_in,
+            rail_out=rail_out,
+            currency_out=currency_out,
+            status=status,
+            details=details,
+        )
+        async with self.session_factory() as session:
+            session.add(va)
+            await session.commit()
+            await session.refresh(va)
+        return va
+
+    async def seed_recipient(
+        self,
+        user_id: UUID,
+        *,
+        recipient_id: UUID | None = None,
+        due_recipient_id: str | None = None,
+        label: str = "Test Recipient",
+        schema: str = "bank_us",
+        is_external: bool = True,
+        is_active: bool = True,
+        details: dict[str, Any] | None = None,
+    ) -> Recipient:
+        """Insert a Recipient row into the test database and return the persisted instance."""
+        rid = recipient_id or uuid4()
+        recipient = Recipient(
+            id=rid,
+            user_id=user_id,
+            due_recipient_id=due_recipient_id or f"rcp_{rid.hex[:12]}",
+            label=label,
+            schema=schema,
+            is_external=is_external,
+            is_active=is_active,
+            details=details if details is not None else {},
+        )
+        async with self.session_factory() as session:
+            session.add(recipient)
+            await session.commit()
+            await session.refresh(recipient)
+        return recipient
+
+    async def seed_transfer(
+        self,
+        user_id: UUID,
+        *,
+        transfer_id: UUID | None = None,
+        wallet_id: UUID | None = None,
+        recipient_id: UUID | None = None,
+        due_transfer_id: str | None = None,
+        external_id: str | None = None,
+        direction: str = "out",
+        amount: Decimal = Decimal("100"),
+        currency: str = "USDC",
+        status: str = "awaiting_funds",
+        usd_equivalent: Decimal | None = None,
+        fee: Decimal = Decimal("0"),
+        app_fee: Decimal = Decimal("0"),
+    ) -> Transfer:
+        """Insert a Transfer row into the test database and return the persisted instance."""
+        tid = transfer_id or uuid4()
+        transfer = Transfer(
+            id=tid,
+            user_id=user_id,
+            wallet_id=wallet_id,
+            recipient_id=recipient_id,
+            due_transfer_id=due_transfer_id or f"tx_{tid.hex[:12]}",
+            external_id=external_id,
+            direction=direction,
+            amount=amount,
+            currency=currency,
+            status=status,
+            usd_equivalent=usd_equivalent,
+            fee=fee,
+            app_fee=app_fee,
+        )
+        async with self.session_factory() as session:
+            session.add(transfer)
+            await session.commit()
+            await session.refresh(transfer)
+        return transfer
 
 
 @pytest.fixture()
-def env(monkeypatch: pytest.MonkeyPatch):
-    """Provide isolated in-memory Supabase and DueClient mocks across all app modules."""
-    test_settings = make_test_settings()
-    store: dict[str, list[dict[str, Any]]] = {
-        "profiles": [
-            {
-                "id": "user-1",
-                "email": "jane@example.com",
-                "full_name": "Jane Doe",
-                "kyc_status": "not_started",
-                "tos_status": "pending",
-                "due_account_id": None,
-                "status": "active",
-            }
-        ],
-        "wallets": [],
-        "endorsements": [],
-        "information_requests": [],
-        "compliance_submissions": [],
-        "virtual_accounts": [],
-        "recipients": [],
-        "transfers": [],
-    }
-    fake_db = FakeSupabase(store)
-    sb_client = SupabaseClient(test_settings, client=fake_db)  # type: ignore[arg-type]
+async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
+    """Provide an isolated real SQLAlchemy database and DueClient across app modules."""
+    database_url = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:").strip()
+    test_settings = make_test_settings(database_url=database_url)
+    engine = create_engine_from_url(database_url)
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+
+    configure_engine(engine)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
     due_client = DueClient(test_settings)
 
     for mod in (
         "app.config",
         "app.clients.due",
-        "app.clients.supabase",
         "app.core.auth",
         "app.clients.vault",
-        "app.db.compliance",
-        "app.db.profiles",
-        "app.db.recipients",
-        "app.db.transfers",
-        "app.db.virtual_accounts",
-        "app.db.wallets",
+        "app.db.session",
         "app.routers.meta",
         "app.routers.sandbox",
         "app.services.meta",
@@ -314,18 +300,21 @@ def env(monkeypatch: pytest.MonkeyPatch):
         module = __import__(mod, fromlist=["*"])
         if hasattr(module, "get_settings"):
             monkeypatch.setattr(module, "get_settings", lambda: test_settings)
-        if hasattr(module, "get_supabase_client"):
-            monkeypatch.setattr(module, "get_supabase_client", lambda: sb_client)
         if hasattr(module, "get_due_client"):
             monkeypatch.setattr(module, "get_due_client", lambda: due_client)
 
     app.dependency_overrides[get_settings] = lambda: test_settings
-    yield TestEnv(
-        store=store,
-        fake_db=fake_db,
-        sb_client=sb_client,
-        due_client=due_client,
-        settings=test_settings,
-        _monkeypatch=monkeypatch,
-    )
-    app.dependency_overrides.clear()
+    try:
+        yield TestEnv(
+            engine=engine,
+            session_factory=session_factory,
+            due_client=due_client,
+            settings=test_settings,
+            _monkeypatch=monkeypatch,
+        )
+    finally:
+        app.dependency_overrides.clear()
+        await due_client.aclose()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+        await close_db()
