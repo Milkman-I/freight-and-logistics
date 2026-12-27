@@ -307,13 +307,17 @@ async def test_migrate_dry_run_live_copy_and_idempotency(tmp_path: Path) -> None
             await conn.run_sync(Base.metadata.create_all)
 
         # 1. Dry-run reports all 8 tables and writes nothing
-        dry_counts = await migrate_database(src_url, dst_url, dry_run=True)
+        dry_counts = await migrate_database(
+            src_url, dst_url, dry_run=True, engine_factory=create_async_engine
+        )
         assert all(count == 1 for count in dry_counts.values())
         async with dst_engine.connect() as conn:
             assert (await conn.execute(select(Profile))).all() == []
 
         # 2. Live migration copies all 8 tables with forced password reset & canonical email
-        live_counts = await migrate_database(src_url, dst_url, dry_run=False)
+        live_counts = await migrate_database(
+            src_url, dst_url, dry_run=False, engine_factory=create_async_engine
+        )
         assert live_counts == dry_counts
 
         async with dst_engine.begin() as conn:
@@ -337,7 +341,7 @@ async def test_migrate_dry_run_live_copy_and_idempotency(tmp_path: Path) -> None
             )
 
         # 3. Re-running migration is idempotent and NEVER overwrites reset password!
-        await migrate_database(src_url, dst_url, dry_run=False)
+        await migrate_database(src_url, dst_url, dry_run=False, engine_factory=create_async_engine)
         async with dst_engine.connect() as conn:
             prof_after = (
                 await conn.execute(select(Profile).where(Profile.id == ids["user_id"]))

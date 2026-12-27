@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,7 +17,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.db.models import Base
 from app.db.session import create_engine_from_url
@@ -383,13 +384,14 @@ async def migrate_database(
     target_url: str,
     *,
     dry_run: bool = False,
+    engine_factory: Callable[[str], AsyncEngine] = create_engine_from_url,
 ) -> dict[str, int]:
     """Copy all 8 domain tables from Supabase Postgres into native PostgreSQL in one transaction."""
     async_source = _to_async_url(source_url)
     async_target = _to_async_url(target_url) if (not dry_run or target_url.strip()) else ""
 
-    source_engine = create_engine_from_url(async_source)
-    target_engine = None if dry_run else create_engine_from_url(async_target)
+    source_engine = engine_factory(async_source)
+    target_engine = None if dry_run else engine_factory(async_target)
     try:
         transformed: dict[str, list[dict[str, Any]]] = {}
         async with source_engine.connect() as source_conn:
