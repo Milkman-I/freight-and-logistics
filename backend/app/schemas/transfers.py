@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal, Self
+from typing import Any, Self
 from uuid import UUID
 
 from pydantic import (
@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.enums import ExecutionMode, TransferDirection
+from app.core.enums import ChannelType, ExecutionMode, TransferDirection
 from app.schemas.meta import JsonValue
 from app.utils.money import format_decimal, parse_decimal
 
@@ -83,7 +83,7 @@ class QuoteSideInput(BaseModel):
     rail: str = Field(min_length=1)
     currency: str = Field(min_length=3, max_length=10)
     amount: str | None = None
-    channel_type: Literal["deposit", "static_deposit", "withdrawal"] | None = None
+    channel_type: ChannelType | None = None
 
     @model_validator(mode="after")
     def validate_amount(self) -> Self:

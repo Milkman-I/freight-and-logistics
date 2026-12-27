@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.enums import (
     AccountType,
     EndorsementStatus,
+    HostedLinkKind,
     KycStatus,
     SubmissionStatus,
     TosStatus,
@@ -143,4 +144,4 @@ class HostedLinkResponse(BaseModel):
     """Hosted compliance submission, video-ID, or RFI session link."""
 
     url: str
-    kind: Literal["hosted_submission", "sumsub_video_id", "rfi_session"]
+    kind: HostedLinkKind

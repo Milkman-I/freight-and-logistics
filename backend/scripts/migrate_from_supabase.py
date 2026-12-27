@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.core.enums import KycStatus, TosStatus, UserStatus, WalletKind
 from app.db.models import Base
 from app.db.session import create_engine_from_url
 from app.utils.validation import canonicalize_email
@@ -306,9 +307,9 @@ def _transform_row(table_name: str, raw: dict[str, Any]) -> dict[str, Any]:
         row["password_hash"] = None
         row["must_reset_password"] = True
         row["full_name"] = "" if row["full_name"] is None else str(row["full_name"])
-        row["kyc_status"] = row["kyc_status"] or "not_started"
-        row["tos_status"] = row["tos_status"] or "pending"
-        row["status"] = row["status"] or "active"
+        row["kyc_status"] = row["kyc_status"] or KycStatus.NOT_STARTED.value
+        row["tos_status"] = row["tos_status"] or TosStatus.PENDING.value
+        row["status"] = row["status"] or UserStatus.ACTIVE.value
         row["app_fee_bps"] = 250 if row["app_fee_bps"] is None else int(row["app_fee_bps"])
     elif table_name == "information_requests":
         row["attempt_count"] = 1 if row["attempt_count"] is None else int(row["attempt_count"])
@@ -396,7 +397,7 @@ async def migrate_database(
 
         # Skip deprecated due_vault wallets and nullify dangling wallet_id references.
         skipped_wallet_ids = {
-            row["id"] for row in transformed["wallets"] if row.get("kind") != "external"
+            row["id"] for row in transformed["wallets"] if row.get("kind") != WalletKind.EXTERNAL
         }
         if skipped_wallet_ids:
             transformed["wallets"] = [

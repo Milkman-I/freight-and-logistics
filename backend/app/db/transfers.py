@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.enums import TransferDirection
+from app.core.enums import TransferDirection, TransferStatus
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
@@ -53,7 +53,7 @@ async def list_user_limit_rejected_due_ids(user_id: UUID) -> set[str]:
         async with session_scope() as session:
             stmt = select(Transfer.due_transfer_id).where(
                 Transfer.user_id == user_id,
-                Transfer.status == "limit_rejected",
+                Transfer.status == TransferStatus.LIMIT_REJECTED,
             )
             return set((await session.scalars(stmt)).all())
     except SQLAlchemyError as exc:

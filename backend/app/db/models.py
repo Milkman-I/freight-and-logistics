@@ -34,9 +34,11 @@ from app.core.enums import (
     EndorsementStatus,
     KycStatus,
     NetworkFamily,
+    RfiStatus,
     SubmissionStatus,
     TosStatus,
     TransferDirection,
+    TransferStatus,
     UserStatus,
     VirtualAccountStatus,
     WalletKind,
@@ -328,8 +330,8 @@ class InformationRequest(Base):
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,
-        default=EndorsementStatus.REQUESTED.value,
-        server_default=EndorsementStatus.REQUESTED.value,
+        default=RfiStatus.REQUESTED.value,
+        server_default=RfiStatus.REQUESTED.value,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -545,7 +547,10 @@ class Transfer(Base):
     destination_currency: Mapped[str | None] = mapped_column(Text, nullable=True)
     rail: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="awaiting_funds", server_default="awaiting_funds"
+        Text,
+        nullable=False,
+        default=TransferStatus.AWAITING_FUNDS.value,
+        server_default=TransferStatus.AWAITING_FUNDS.value,
     )
     fx_rate: Mapped[Decimal | None] = mapped_column(_numeric(24, 10), nullable=True)
     fee: Mapped[Decimal] = mapped_column(

@@ -6,7 +6,15 @@ from uuid import UUID
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, sync_profile_from_due
-from app.core.enums import EndorsementStatus, KycStatus, SubmissionStatus, UserStatus
+from app.core.enums import (
+    ComplianceTaskKind,
+    EndorsementStatus,
+    HostedLinkKind,
+    KycStatus,
+    RfiStatus,
+    SubmissionStatus,
+    UserStatus,
+)
 from app.core.errors import (
     ConflictError,
     DueUpstreamError,
@@ -62,7 +70,7 @@ class ComplianceService:
         for check in submission.get("externalChecks") or []:
             if (
                 isinstance(check, dict)
-                and check.get("type") == "sumsub_video_id"
+                and check.get("type") == HostedLinkKind.SUMSUB_VIDEO_ID
                 and check.get("id")
             ):
                 return str(check["id"])
@@ -123,12 +131,12 @@ class ComplianceService:
         rfi = rfi_by_id.get(rfi_id) if rfi_id else rfi_by_active_sub.get(sub_id)
         if rfi is not None:
             matched_rfi_id = rfi.due_rfi_id
-            if rfi.status != "requested":
+            if rfi.status != RfiStatus.REQUESTED:
                 return None, matched_rfi_id
             task = ComplianceTask(
                 submission_id=sub_id,
                 information_request_id=matched_rfi_id,
-                kind=rfi.kind or "due_diligence",
+                kind=rfi.kind or ComplianceTaskKind.DUE_DILIGENCE,
                 preset_code=submission.preset_code or rfi.preset_code,
                 subject_kind=submission.subject_kind or rfi.subject_kind,
                 is_video_id=bool(submission.is_video_id),
@@ -141,7 +149,7 @@ class ComplianceService:
             task = ComplianceTask(
                 submission_id=sub_id,
                 information_request_id=None,
-                kind="base_kyc",
+                kind=ComplianceTaskKind.BASE_KYC,
                 preset_code=submission.preset_code,
                 subject_kind=submission.subject_kind,
                 is_video_id=bool(submission.is_video_id),
@@ -157,7 +165,7 @@ class ComplianceService:
         return ComplianceTask(
             submission_id=None,
             information_request_id=rfi.due_rfi_id,
-            kind=rfi.kind or "due_diligence",
+            kind=rfi.kind or ComplianceTaskKind.DUE_DILIGENCE,
             preset_code=rfi.preset_code,
             subject_kind=rfi.subject_kind,
             is_video_id=False,
@@ -194,7 +202,7 @@ class ComplianceService:
             if (
                 not rfi.due_rfi_id
                 or rfi.due_rfi_id in matched_rfi_ids
-                or rfi.status != "requested"
+                or rfi.status != RfiStatus.REQUESTED
                 or rfi.active_submission_id
             ):
                 continue
@@ -311,8 +319,8 @@ class ComplianceService:
         await save_rfi(
             user_id=user_id,
             due_rfi_id=rfi_id,
-            kind=str(rfi.get("kind") or "due_diligence"),
-            status=str(rfi.get("status") or "requested"),
+            kind=str(rfi.get("kind") or ComplianceTaskKind.DUE_DILIGENCE),
+            status=str(rfi.get("status") or RfiStatus.REQUESTED),
             preset_code=str(raw_preset) if raw_preset is not None else None,
             subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
             subject_id=str(raw_subject_id) if raw_subject_id is not None else None,
@@ -443,7 +451,7 @@ class ComplianceService:
                     "due_malformed_response",
                     "Due API response missing video-ID link URL.",
                 )
-            return HostedLinkResponse(url=str(url), kind="sumsub_video_id")
+            return HostedLinkResponse(url=str(url), kind=HostedLinkKind.SUMSUB_VIDEO_ID)
 
         session = await self._due.post(
             "/v1/kyc/sessions",
@@ -453,7 +461,7 @@ class ComplianceService:
         token = str(require_field(session, "token", context="kyc session"))
         return HostedLinkResponse(
             url=self._hosted_submission_url(submission_id, token),
-            kind="hosted_submission",
+            kind=HostedLinkKind.HOSTED_SUBMISSION,
         )
 
     async def create_rfi_hosted_link(
@@ -496,7 +504,7 @@ class ComplianceService:
             raise DueUpstreamError(
                 502, "due_malformed_response", "Due did not return a hosted RFI link."
             )
-        return HostedLinkResponse(url=str(url), kind="rfi_session")
+        return HostedLinkResponse(url=str(url), kind=HostedLinkKind.RFI_SESSION)
 
 
 def get_compliance_service() -> ComplianceService:

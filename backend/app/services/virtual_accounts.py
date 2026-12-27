@@ -6,7 +6,7 @@ from app.clients.due import DueClient, extract_items, get_due_client, require_fi
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
-from app.core.enums import AccountType, EndorsementStatus, VirtualAccountStatus
+from app.core.enums import AccountType, ChannelType, EndorsementStatus, VirtualAccountStatus
 from app.core.errors import (
     ConflictError,
     DueUpstreamError,
@@ -112,7 +112,7 @@ class VirtualAccountService:
         return [
             channel
             for channel in channels
-            if channel.get("type") == "static_deposit"
+            if channel.get("type") == ChannelType.STATIC_DEPOSIT
             and str(channel.get("currencyCode", "")).upper() == currency_in
             and schema_in
             in [

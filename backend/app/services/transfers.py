@@ -7,7 +7,14 @@ from app.clients.due import DueClient, extract_items, get_due_client, require_fi
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
-from app.core.enums import ExecutionMode, TransferDirection, WalletKind
+from app.core.enums import (
+    ComplianceTaskKind,
+    ExecutionMode,
+    RfiStatus,
+    TransferDirection,
+    TransferStatus,
+    WalletKind,
+)
 from app.core.errors import ConflictError, DueUpstreamError, NotFoundError, TransferLimitError
 from app.db.models import Recipient, Transfer, Wallet
 from app.db.recipients import get_user_recipient
@@ -43,7 +50,13 @@ from app.utils.datetime import parse_iso_datetime
 from app.utils.money import get_transfer_fee, parse_amount
 
 _EXCLUDED_LIMIT_STATUSES: frozenset[str] = frozenset(
-    {"failed", "canceled", "expired", "refund_processed", "limit_rejected"}
+    {
+        TransferStatus.FAILED,
+        TransferStatus.CANCELED,
+        TransferStatus.EXPIRED,
+        TransferStatus.REFUND_PROCESSED,
+        TransferStatus.LIMIT_REJECTED,
+    }
 )
 
 
@@ -218,7 +231,7 @@ class TransferService:
             direction=direction,
             amount=amount,
             currency=currency,
-            status=str(transfer.get("status") or "awaiting_funds"),
+            status=str(transfer.get("status") or TransferStatus.AWAITING_FUNDS),
             fee=get_transfer_fee(src, dst, "fee"),
             app_fee=get_transfer_fee(src, dst, "applicationFee"),
             description=str(src.get("memo") or dst.get("memo") or rail_raw or ""),
@@ -340,7 +353,7 @@ class TransferService:
                 usd_amount,
                 exclude_transfer_id=row.id,
             )
-        if row.status == "limit_rejected":
+        if row.status == TransferStatus.LIMIT_REJECTED:
             raise TransferLimitError(
                 429,
                 "daily_transfer_limit_exceeded",
@@ -359,13 +372,13 @@ class TransferService:
         external_id: str,
     ) -> TransferExecutionResponse:
         """Re-enforce limits and retry funding if still awaiting_funds, else return replay."""
-        if existing_tx.status == "limit_rejected":
+        if existing_tx.status == TransferStatus.LIMIT_REJECTED:
             await self._enforce_funding_limits(
                 user_id=user_id,
                 row=existing_tx,
                 due_account_id=due_account_id,
             )
-        if existing_tx.status != "awaiting_funds":
+        if existing_tx.status != TransferStatus.AWAITING_FUNDS:
             return self._transfer_response(existing_tx, ExecutionMode.IDEMPOTENT_REPLAY)
 
         can_retry_funding = (
@@ -391,7 +404,7 @@ class TransferService:
                 "due_malformed_response",
                 "Due API returned a malformed transfer payload.",
             )
-        if due_transfer.get("status") != "awaiting_funds":
+        if due_transfer.get("status") != TransferStatus.AWAITING_FUNDS:
             tx_row = await self._upsert_transfer(
                 user_id,
                 due_transfer,
@@ -482,7 +495,7 @@ class TransferService:
             except TransferLimitError:
                 await self._upsert_transfer(
                     user_id,
-                    {**transfer, "status": "limit_rejected"},
+                    {**transfer, "status": TransferStatus.LIMIT_REJECTED},
                     direction=TransferDirection.OUT,
                     wallet_id=wallet.id if wallet is not None else None,
                     recipient_id=recipient.id,
@@ -587,8 +600,11 @@ class TransferService:
                 due_id = transfer.get("id")
                 if not due_id:
                     continue
-                if str(due_id) in rejected_due_ids and transfer.get("status") == "awaiting_funds":
-                    transfer = {**transfer, "status": "limit_rejected"}
+                if (
+                    str(due_id) in rejected_due_ids
+                    and transfer.get("status") == TransferStatus.AWAITING_FUNDS
+                ):
+                    transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
                 raw_src = transfer.get("source")
                 raw_dst = transfer.get("destination")
                 src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
@@ -634,8 +650,11 @@ class TransferService:
                     "due_malformed_response",
                     "Due API returned a malformed transfer payload.",
                 )
-            if row.status == "limit_rejected" and transfer.get("status") == "awaiting_funds":
-                transfer = {**transfer, "status": "limit_rejected"}
+            if (
+                row.status == TransferStatus.LIMIT_REJECTED
+                and transfer.get("status") == TransferStatus.AWAITING_FUNDS
+            ):
+                transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
             row = await self._upsert_transfer(
                 user.id,
                 transfer,
@@ -712,8 +731,8 @@ class TransferService:
             items.append(
                 TransferInformationRequestItem(
                     id=str(rfi["id"]) if rfi.get("id") is not None else None,
-                    kind=str(rfi.get("kind") or "due_diligence"),
-                    status=str(rfi.get("status") or "requested"),
+                    kind=str(rfi.get("kind") or ComplianceTaskKind.DUE_DILIGENCE),
+                    status=str(rfi.get("status") or RfiStatus.REQUESTED),
                     reason=str(raw_reason) if raw_reason is not None else None,
                     preset_code=str(rfi["presetCode"])
                     if rfi.get("presetCode") is not None

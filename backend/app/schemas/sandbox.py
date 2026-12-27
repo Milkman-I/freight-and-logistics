@@ -1,8 +1,9 @@
-from typing import Any, Literal, Self
+from typing import Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, model_validator
 
+from app.core.enums import SandboxRejectType
 from app.schemas.meta import JsonValue
 from app.utils.money import parse_decimal
 
@@ -10,7 +11,7 @@ from app.utils.money import parse_decimal
 class SandboxRejectRequest(BaseModel):
     """Payload to simulate a Sumsub KYC rejection in sandbox."""
 
-    reject_type: Literal["FINAL", "RETRY"] = "FINAL"
+    reject_type: SandboxRejectType = SandboxRejectType.FINAL
 
 
 class SandboxPayinRequest(BaseModel):
