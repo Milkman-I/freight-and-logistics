@@ -7,19 +7,22 @@ from app.core.enums import AccountType
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue, RuntimeConfigResponse
 from app.schemas.transfers import FxQuoteRequest
-from app.services import meta as svc
+from app.services.meta import MetaService, get_meta_service
 
 router = APIRouter(tags=["meta", "fx"])
 
 
 @router.get("/api/meta/config", response_model=RuntimeConfigResponse)
-async def get_runtime_config() -> RuntimeConfigResponse:
+async def get_runtime_config(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> RuntimeConfigResponse:
     """Return public runtime configuration (default settlement rail and sandbox flags)."""
     return svc.get_runtime_config()
 
 
 @router.get("/api/meta/categories")
 async def list_categories(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
     account_type: Annotated[AccountType, Query()] = AccountType.INDIVIDUAL,
     next_cursor: str | None = Query(default=None, alias="next"),
 ) -> JsonValue:
@@ -28,13 +31,16 @@ async def list_categories(
 
 
 @router.get("/api/meta/countries")
-async def list_countries() -> JsonValue:
+async def list_countries(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> JsonValue:
     """List supported countries."""
     return await svc.list_countries()
 
 
 @router.get("/api/meta/countries/{country}/subdivisions")
 async def list_country_subdivisions(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
     country: str = Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$"),
 ) -> JsonValue:
     """List subdivisions for a given 2-letter ISO country code."""
@@ -43,6 +49,7 @@ async def list_country_subdivisions(
 
 @router.get("/api/meta/channels")
 async def list_channels(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
     only_available: bool = Query(default=False),
     due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None,
 ) -> JsonValue:
@@ -51,19 +58,26 @@ async def list_channels(
 
 
 @router.get("/api/meta/schemas", dependencies=[Depends(get_current_user)])
-async def list_schemas() -> JsonValue:
+async def list_schemas(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> JsonValue:
     """List recipient schemas."""
     return await svc.list_schemas()
 
 
 @router.get("/api/meta/banks")
-async def list_banks() -> list[dict[str, Any]]:
+async def list_banks(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> list[dict[str, Any]]:
     """List all 11 supported bank rail definitions."""
     return svc.list_banks()
 
 
 @router.get("/api/meta/banks/{schema}")
-async def get_bank(schema: str) -> dict[str, Any]:
+async def get_bank(
+    schema: str,
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> dict[str, Any]:
     """Get a single bank rail definition by schema or alias."""
     return svc.get_bank(schema)
 
@@ -71,6 +85,7 @@ async def get_bank(schema: str) -> dict[str, Any]:
 @router.get("/api/meta/institutions/{country}/{schema}")
 async def list_institutions(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[MetaService, Depends(get_meta_service)],
     country: str = Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$"),
     schema: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
 ) -> JsonValue:
@@ -79,12 +94,17 @@ async def list_institutions(
 
 
 @router.get("/api/fx/markets")
-async def list_fx_markets() -> JsonValue:
+async def list_fx_markets(
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> JsonValue:
     """List public FX markets and ask rates."""
     return await svc.list_fx_markets()
 
 
 @router.post("/api/fx/quote")
-async def create_fx_quote(payload: FxQuoteRequest) -> JsonValue:
+async def create_fx_quote(
+    payload: FxQuoteRequest,
+    svc: Annotated[MetaService, Depends(get_meta_service)],
+) -> JsonValue:
     """Create a 30-second executable FX quote."""
     return await svc.create_fx_quote(payload)

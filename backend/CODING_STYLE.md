@@ -16,25 +16,26 @@ backend/
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
     ├── core/        # Auth guards, StrEnum domain types, AppError hierarchy, Due error mapping, rate limiting, crypto
-    ├── clients/     # External I/O clients (DueClient, VaultClient, SMTP email)
+    ├── clients/     # External I/O clients (DueClient, VaultClient, EmailClient)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
     │                #  compliance.py, virtual_accounts.py, recipients.py, transfers.py)
     ├── schemas/     # Typed Pydantic request/response models
     ├── routers/     # Thin HTTP routes (auth, onboarding, compliance, wallets,
     │                #  virtual_accounts, recipients, transfers, meta, admin, sandbox, health)
-    ├── services/    # Stateless async domain logic (auth, onboarding, compliance, wallets,
-    │                #  virtual_accounts, recipients, transfers, pricing, meta, admin, sandbox)
+    ├── services/    # OOP domain service classes wired via FastAPI Depends(...)
+    │                # (auth, onboarding, compliance, wallets, virtual_accounts,
+    │                #  recipients, transfers, meta, admin, sandbox; plus pure pricing.py)
     └── utils/       # Pure, stateless helpers (datetime, money, validation)
 ```
 
-### Why `app/services/` Uses Functions Instead of Classes
-Services are **stateless** domain modules (`auth.py`, `onboarding.py`, `transfers.py`, `pricing.py`, etc.) rather than `*Service` classes:
-- **No boilerplate state**: Services hold no instance state (`self`); shared HTTP connections live in `get_due_client()`, and database work opens short-lived async sessions via `session_scope()`.
-- **Clean dependency injection for tests**: Public service functions accept keyword-only overrides (`*, due: DueClient | None = None, settings: Settings | None = None`) that default to singletons in production and accept fakes/mocks in `pytest`.
-- **Consistent router imports**: Routers import services with `from app.services import <domain> as svc` and delegate in a single call.
-- **When classes ARE used**:
-  - Stateful infrastructure wrappers (`DueClient`, `VaultClient`, `SlidingWindowRateLimiter`)
+### Why `app/services/` Uses OOP Classes with FastAPI `Depends(...)`
+Each domain module exposes a `*Service` class (`AuthService`, `TransferService`, `WalletService`, etc.) and a `get_<domain>_service()` dependency provider:
+- **Dependencies live once on `self`**: `self._due`, `self._vault`, `self._settings`, `self._email` are set in `__init__` instead of repeated `*, due=None, settings=None` kwargs on every method.
+- **Easy testing**: Instantiate `TransferService(due=fake_due, settings=test_settings)` or override `get_<domain>_service` in FastAPI.
+- **Pure helpers stay functions**: `app/utils/` (`datetime.py`, `money.py`, `validation.py`), `app/core/security.py`, `app/services/pricing.py`, and `app/routers/` stay clean functions.
+- **Other classes**:
+  - External I/O wrappers (`DueClient`, `VaultClient`, `EmailClient`) and `SlidingWindowRateLimiter`
   - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`)
   - Configuration & data contracts (`Settings`, Pydantic `BaseModel` schemas, `CurrentUser`)
   - Exceptions (`AppError`, `InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`)

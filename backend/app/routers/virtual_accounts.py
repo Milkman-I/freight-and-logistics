@@ -11,7 +11,7 @@ from app.schemas.virtual_accounts import (
     VirtualAccountListResponse,
     VirtualAccountResponse,
 )
-from app.services import virtual_accounts as svc
+from app.services.virtual_accounts import VirtualAccountService, get_virtual_account_service
 
 router = APIRouter(prefix="/api/virtual-accounts", tags=["virtual-accounts"])
 
@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api/virtual-accounts", tags=["virtual-accounts"])
 @router.get("", response_model=VirtualAccountListResponse)
 async def list_virtual_accounts(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
     sync: bool = Query(default=True),
 ) -> VirtualAccountListResponse:
     """List virtual accounts for the authenticated user."""
@@ -29,6 +30,7 @@ async def list_virtual_accounts(
 async def create_virtual_account(
     payload: CreateVirtualAccountRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
 ) -> VirtualAccountResponse:
     """Provision a static virtual account linked to a wallet."""
     return await svc.create_virtual_account(user, payload)
@@ -38,6 +40,7 @@ async def create_virtual_account(
 async def get_virtual_account(
     account_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
     refresh: bool = Query(default=False),
 ) -> VirtualAccountResponse:
     """Fetch a virtual account by ID."""
@@ -48,6 +51,7 @@ async def get_virtual_account(
 async def list_micro_deposits(
     account_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
 ) -> JsonValue:
     """List micro-deposit verification transactions for a virtual account."""
     return await svc.list_micro_deposits(user, account_id)

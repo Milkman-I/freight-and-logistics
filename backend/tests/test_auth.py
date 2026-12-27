@@ -12,7 +12,7 @@ import respx
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 
-from app.clients import email as email_client
+from app.clients.email import EmailClient
 from app.core.auth import get_optional_due_account_id, require_verified_user
 from app.core.errors import PermissionDeniedError
 from app.core.security import hash_opaque_token
@@ -121,10 +121,10 @@ async def test_migrated_user_forced_password_reset_blocks_login_and_refresh(
     # Request reset token (capture delivered URL via DI)
     captured_urls: list[str] = []
 
-    async def capture_email(_email: str, reset_url: str, _settings: object) -> None:
+    async def capture_email(_self: EmailClient, _email: str, reset_url: str) -> None:
         captured_urls.append(reset_url)
 
-    env.monkeypatch.setattr(email_client, "send_password_reset_email", capture_email)
+    env.monkeypatch.setattr(EmailClient, "send_password_reset", capture_email)
     forgot = client.post("/api/auth/forgot-password", json={"email": "legacy@example.com"})
     assert forgot.status_code == 200
     assert len(captured_urls) == 1

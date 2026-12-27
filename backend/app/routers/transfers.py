@@ -14,7 +14,7 @@ from app.schemas.transfers import (
     TransferQuoteRequest,
     TransferResponse,
 )
-from app.services import transfers as svc
+from app.services.transfers import TransferService, get_transfer_service
 
 router = APIRouter(prefix="/api/transfers", tags=["transfers"])
 
@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api/transfers", tags=["transfers"])
 async def estimate_transfer(
     payload: TransferQuoteRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
 ) -> JsonValue:
     """Estimate fees and conversion rates for a transfer."""
     return await svc.estimate_transfer(user, payload)
@@ -32,6 +33,7 @@ async def estimate_transfer(
 async def quote_transfer(
     payload: TransferQuoteRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
 ) -> JsonValue:
     """Create a short-lived executable quote token for a transfer."""
     return await svc.quote_transfer(user, payload)
@@ -41,6 +43,7 @@ async def quote_transfer(
 async def create_transfer(
     payload: CreateTransferRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
 ) -> TransferExecutionResponse:
     """Create and fund an outbound transfer."""
     return await svc.create_transfer(user, payload)
@@ -49,6 +52,7 @@ async def create_transfer(
 @router.get("", response_model=TransferListResponse)
 async def list_transfers(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
     sync: bool = Query(default=True),
 ) -> TransferListResponse:
     """List transfers for the authenticated user."""
@@ -59,6 +63,7 @@ async def list_transfers(
 async def get_transfer(
     transfer_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
     sync: bool = Query(default=True),
 ) -> TransferResponse:
     """Fetch a transfer by ID."""
@@ -69,6 +74,7 @@ async def get_transfer(
 async def create_funding_address(
     transfer_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
 ) -> JsonValue:
     """Fetch a one-time funding address for an external-wallet transfer."""
     return await svc.create_funding_address(user, transfer_id)
@@ -81,6 +87,7 @@ async def create_funding_address(
 async def list_transfer_information_requests(
     transfer_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[TransferService, Depends(get_transfer_service)],
 ) -> TransferInformationRequestsResponse:
     """List compliance information requests (RFIs) attached to a transfer."""
     return await svc.list_transfer_information_requests(user, transfer_id)

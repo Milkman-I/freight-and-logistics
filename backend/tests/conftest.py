@@ -59,6 +59,7 @@ SAMPLE_ADDRESS: dict[str, str] = {
 _PATCHED_MODULES: tuple[str, ...] = (
     "app.config",
     "app.clients.due",
+    "app.clients.email",
     "app.clients.vault",
     "app.core.auth",
     "app.core.rate_limit",

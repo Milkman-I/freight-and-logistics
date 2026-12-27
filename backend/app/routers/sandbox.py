@@ -8,7 +8,7 @@ from app.core.errors import NotFoundError
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.sandbox import SandboxKycResponse, SandboxPayinRequest, SandboxRejectRequest
-from app.services import sandbox as svc
+from app.services.sandbox import SandboxService, get_sandbox_service
 
 
 def _ensure_sandbox_enabled() -> None:
@@ -27,6 +27,7 @@ router = APIRouter(
 @router.post("/kyc/approve", response_model=SandboxKycResponse)
 async def approve_kyc(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[SandboxService, Depends(get_sandbox_service)],
 ) -> SandboxKycResponse:
     """Simulate Sumsub KYC approval in sandbox."""
     return await svc.approve_kyc(user)
@@ -36,8 +37,9 @@ async def approve_kyc(
 async def reject_kyc(
     payload: SandboxRejectRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[SandboxService, Depends(get_sandbox_service)],
 ) -> SandboxKycResponse:
-    """Simulate Sumsub KYC rejection or resubmission in sandbox."""
+    """Simulate Sumsub KYC rejection or resubmission request in sandbox."""
     return await svc.reject_kyc(user, payload)
 
 
@@ -45,6 +47,7 @@ async def reject_kyc(
 async def simulate_payin(
     payload: SandboxPayinRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[SandboxService, Depends(get_sandbox_service)],
 ) -> JsonValue:
     """Simulate an incoming fiat pay-in in sandbox."""
     return await svc.simulate_payin(user, payload)

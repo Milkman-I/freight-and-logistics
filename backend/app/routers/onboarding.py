@@ -13,7 +13,7 @@ from app.schemas.onboarding import (
     TosLinkRequest,
     TosLinkResponse,
 )
-from app.services import onboarding as svc
+from app.services.onboarding import OnboardingService, get_onboarding_service
 
 router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 @router.get("/status", response_model=OnboardingStatusResponse)
 async def get_onboarding_status(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
     sync: bool = Query(default=True),
 ) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, and ToS status."""
@@ -31,6 +32,7 @@ async def get_onboarding_status(
 async def create_onboarding_account(
     payload: CreateOnboardingAccountRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
 ) -> OnboardingAccountResponse:
     """Create or resume the user's Due onboarding account."""
     return await svc.create_onboarding_account(user, payload)
@@ -39,6 +41,7 @@ async def create_onboarding_account(
 @router.post("/tos/link", response_model=TosLinkResponse)
 async def create_tos_link(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
     payload: TosLinkRequest | None = None,
 ) -> TosLinkResponse:
     """Return the hosted Terms of Service acceptance URL."""
@@ -51,6 +54,7 @@ async def create_tos_link(
 @router.post("/kyc/link", response_model=KycLinkResponse)
 async def create_kyc_link(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
     payload: KycLinkRequest | None = None,
 ) -> KycLinkResponse:
     """Generate a hosted Sumsub KYC link."""

@@ -6,7 +6,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
-from app.services.compliance import _upsert_submission, build_open_compliance_tasks
+from app.services.compliance import ComplianceService
 from tests.conftest import DUE_SANDBOX_URL, TestEnv
 
 
@@ -191,8 +191,9 @@ async def test_compliance_endorsements_tasks_links_and_path_traversal_guard(
     assert req_res.json()["open_submission_id"] == "ksub_eur_1"
 
     # Monotonic submission status: completed never downgrades back to open
-    await _upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
-    await _upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
+    compliance_svc = ComplianceService(due=env.due_client, settings=env.settings)
+    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
+    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
 
     respx.get(f"{DUE_SANDBOX_URL}/v1/information_requests").mock(
         return_value=httpx.Response(200, json=[])
@@ -249,7 +250,7 @@ async def test_compliance_endorsements_tasks_links_and_path_traversal_guard(
 
     # Unmatched RFI uses submission_id=None (never disguises due_rfi_id as submission_id)
     unmatched_rfi = await env.seed_rfi(user.id, "ir_no_sub", active_submission_id=None)
-    tasks = build_open_compliance_tasks(user, [], [unmatched_rfi])
+    tasks = ComplianceService.build_open_compliance_tasks(user, [], [unmatched_rfi])
     assert len(tasks) == 1
     assert tasks[0].submission_id is None
     assert tasks[0].information_request_id == "ir_no_sub"

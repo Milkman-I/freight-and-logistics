@@ -2,7 +2,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.clients.email import PasswordResetEmailSender, get_password_reset_email_sender
 from app.core.auth import get_current_user
 from app.core.rate_limit import rate_limit_auth
 from app.schemas.auth import (
@@ -18,7 +17,7 @@ from app.schemas.auth import (
     UpdateProfileRequest,
     UserProfileResponse,
 )
-from app.services import auth as svc
+from app.services.auth import AuthService, get_auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -29,7 +28,10 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_auth("signup"))],
 )
-async def signup(payload: SignupRequest) -> AuthTokenResponse:
+async def signup(
+    payload: SignupRequest,
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> AuthTokenResponse:
     """Create a new user account and return access and refresh tokens."""
     return await svc.signup_user(payload)
 
@@ -39,7 +41,10 @@ async def signup(payload: SignupRequest) -> AuthTokenResponse:
     response_model=AuthTokenResponse,
     dependencies=[Depends(rate_limit_auth("login"))],
 )
-async def login(payload: LoginRequest) -> AuthTokenResponse:
+async def login(
+    payload: LoginRequest,
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> AuthTokenResponse:
     """Sign in with email and password and return access and refresh tokens."""
     return await svc.login_user(payload)
 
@@ -49,13 +54,19 @@ async def login(payload: LoginRequest) -> AuthTokenResponse:
     response_model=AuthTokenResponse,
     dependencies=[Depends(rate_limit_auth("refresh"))],
 )
-async def refresh(payload: RefreshTokenRequest) -> AuthTokenResponse:
+async def refresh(
+    payload: RefreshTokenRequest,
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> AuthTokenResponse:
     """Exchange a valid refresh token for a rotated access/refresh token pair."""
     return await svc.refresh_session(payload)
 
 
 @router.post("/logout", response_model=MessageResponse)
-async def logout(payload: LogoutRequest) -> MessageResponse:
+async def logout(
+    payload: LogoutRequest,
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> MessageResponse:
     """Revoke the provided refresh token."""
     return await svc.logout_user(payload)
 
@@ -67,10 +78,10 @@ async def logout(payload: LogoutRequest) -> MessageResponse:
 )
 async def forgot_password(
     payload: ForgotPasswordRequest,
-    email_sender: Annotated[PasswordResetEmailSender, Depends(get_password_reset_email_sender)],
+    svc: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     """Initiate a password reset email flow for an active account."""
-    return await svc.forgot_password(payload, email_sender=email_sender)
+    return await svc.forgot_password(payload)
 
 
 @router.post(
@@ -78,7 +89,10 @@ async def forgot_password(
     response_model=MessageResponse,
     dependencies=[Depends(rate_limit_auth("reset_password"))],
 )
-async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
+async def reset_password(
+    payload: ResetPasswordRequest,
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> MessageResponse:
     """Set a new password using a single-use password reset token."""
     return await svc.reset_password(payload)
 
@@ -86,6 +100,7 @@ async def reset_password(payload: ResetPasswordRequest) -> MessageResponse:
 @router.get("/me", response_model=UserProfileResponse)
 async def get_me(
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[AuthService, Depends(get_auth_service)],
 ) -> UserProfileResponse:
     """Return the authenticated user's profile."""
     return await svc.get_current_user_profile(user)
@@ -95,6 +110,7 @@ async def get_me(
 async def update_me(
     payload: UpdateProfileRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[AuthService, Depends(get_auth_service)],
 ) -> UserProfileResponse:
     """Update editable fields on the authenticated user's profile."""
     return await svc.update_current_user_profile(user, payload)

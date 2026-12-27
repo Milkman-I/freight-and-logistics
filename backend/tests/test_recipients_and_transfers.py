@@ -7,7 +7,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from app.core.errors import ServiceUnavailableError
-from app.services import transfers as transfers_svc
+from app.services.transfers import TransferService
 from tests.conftest import DUE_SANDBOX_URL, SAMPLE_ADDRESS, TestEnv, make_quote_jwt
 
 
@@ -310,7 +310,7 @@ async def test_transient_db_error_does_not_mark_limit_rejected(
     async def boom(*_args: object, **_kwargs: object) -> None:
         raise ServiceUnavailableError("database_unavailable", "Database unavailable")
 
-    env.monkeypatch.setattr(transfers_svc, "_check_transfer_limits", boom)
+    env.monkeypatch.setattr(TransferService, "_check_transfer_limits", boom)
     res = client.post(
         "/api/transfers",
         json={
