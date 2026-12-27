@@ -14,6 +14,17 @@ from app.core.errors import DueUpstreamError, ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
+_HTTP_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+_HTTP_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20)
+_MAX_429_ATTEMPTS = 4
+_BASE_RETRY_DELAY_SECONDS = 0.25
+_MAX_RETRY_DELAY_SECONDS = 5.0
+_DEFAULT_MAX_PAGES = 20
+
+
+def _clamp_delay(seconds: float) -> float:
+    return max(0.0, min(seconds, _MAX_RETRY_DELAY_SECONDS))
+
 
 def _parse_retry_after(header_value: str | None, attempt: int) -> float:
     """Parse an HTTP Retry-After header (seconds or HTTP-date), clamped to [0.0, 5.0]."""
@@ -22,19 +33,20 @@ def _parse_retry_after(header_value: str | None, attempt: int) -> float:
         try:
             seconds = float(raw)
         except ValueError:
-            try:
-                dt = parsedate_to_datetime(raw)
-            except (TypeError, ValueError, OverflowError):
-                dt = None
-            if dt is not None:
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=UTC)
-                delta = (dt - datetime.now(UTC)).total_seconds()
-                return max(0.0, min(delta, 5.0))
-        else:
-            if math.isfinite(seconds):
-                return max(0.0, min(seconds, 5.0))
-    return min(0.25 * (2**attempt), 5.0)
+            seconds = math.nan
+        if math.isfinite(seconds):
+            return _clamp_delay(seconds)
+
+        try:
+            dt = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, OverflowError):
+            dt = None
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            return _clamp_delay((dt - datetime.now(UTC)).total_seconds())
+
+    return min(_BASE_RETRY_DELAY_SECONDS * (2**attempt), _MAX_RETRY_DELAY_SECONDS)
 
 
 # --- Response Helpers ---
@@ -81,8 +93,8 @@ class DueClient:
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(30.0, connect=10.0),
-                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+                timeout=_HTTP_TIMEOUT,
+                limits=_HTTP_LIMITS,
             )
         return self._client
 
@@ -99,7 +111,8 @@ class DueClient:
             headers["Due-Account-Id"] = account_id
         return headers
 
-    def _raise_for_response(self, res: httpx.Response) -> None:
+    @staticmethod
+    def _raise_for_response(res: httpx.Response) -> None:
         if res.is_success:
             return
         try:
@@ -130,6 +143,49 @@ class DueClient:
             raw=body,
         )
 
+    @staticmethod
+    def _decode_json(res: httpx.Response) -> Any:
+        if not res.content:
+            return {}
+        try:
+            return res.json()
+        except ValueError as exc:
+            raise DueUpstreamError(
+                502, "due_invalid_json", "Due API returned non-JSON response."
+            ) from exc
+
+    async def _send_with_retry(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        params: dict[str, Any] | None,
+        json_body: Any,
+    ) -> httpx.Response:
+        client = self._get_client()
+        for attempt in range(_MAX_429_ATTEMPTS):
+            try:
+                res = await client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=params,
+                    json=json_body,
+                )
+            except httpx.TimeoutException as exc:
+                raise DueUpstreamError(504, "due_timeout", "Due API request timed out.") from exc
+            except httpx.HTTPError as exc:
+                raise DueUpstreamError(
+                    502, "due_network_error", "Failed to reach Due API."
+                ) from exc
+
+            if res.status_code != 429 or attempt == _MAX_429_ATTEMPTS - 1:
+                return res
+            await asyncio.sleep(_parse_retry_after(res.headers.get("Retry-After"), attempt))
+
+        raise DueUpstreamError(502, "due_network_error", "Failed to reach Due API.")
+
     async def aclose(self) -> None:
         """Close the underlying HTTPX connection pool."""
         if self._client is not None and not self._client.is_closed:
@@ -152,39 +208,15 @@ class DueClient:
         headers = self._headers(account_id=account_id, with_auth=with_auth)
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
         url = f"{root}/{path.lstrip('/')}"
-        res: httpx.Response | None = None
-        for attempt in range(4):
-            try:
-                res = await self._get_client().request(
-                    method,
-                    url,
-                    headers=headers,
-                    params=clean_params or None,
-                    json=json_body,
-                )
-            except httpx.TimeoutException as exc:
-                raise DueUpstreamError(504, "due_timeout", "Due API request timed out.") from exc
-            except httpx.HTTPError as exc:
-                raise DueUpstreamError(
-                    502, "due_network_error", "Failed to reach Due API."
-                ) from exc
-
-            if res.status_code != 429 or attempt == 3:
-                break
-            await asyncio.sleep(_parse_retry_after(res.headers.get("Retry-After"), attempt))
-
-        if res is None:
-            raise DueUpstreamError(502, "due_network_error", "Failed to reach Due API.")
-
+        res = await self._send_with_retry(
+            method,
+            url,
+            headers=headers,
+            params=clean_params or None,
+            json_body=json_body,
+        )
         self._raise_for_response(res)
-        if not res.content:
-            return {}
-        try:
-            return res.json()
-        except ValueError as exc:
-            raise DueUpstreamError(
-                502, "due_invalid_json", "Due API returned non-JSON response."
-            ) from exc
+        return self._decode_json(res)
 
     async def get(
         self, path: str, *, params: dict[str, Any] | None = None, account_id: str | None = None
@@ -243,7 +275,7 @@ class DueClient:
         key: str = "items",
         params: dict[str, Any] | None = None,
         account_id: str | None = None,
-        max_pages: int = 20,
+        max_pages: int = _DEFAULT_MAX_PAGES,
     ) -> list[dict[str, Any]]:
         """Fetch all pages of a Due list endpoint using cursor pagination."""
         results: list[dict[str, Any]] = []
