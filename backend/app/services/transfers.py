@@ -4,7 +4,6 @@ from typing import Any, cast
 from uuid import UUID
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
-from app.clients.vault import VaultClient
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
@@ -54,18 +53,14 @@ class TransferService:
     def __init__(
         self,
         due: DueClient | None = None,
-        vault_client: VaultClient | None = None,
         settings: Settings | None = None,
         compliance: ComplianceService | None = None,
         wallets: WalletService | None = None,
     ) -> None:
         self._due = due or get_due_client()
         self._settings = settings or get_settings()
-        self._vault = vault_client or VaultClient(due=self._due, settings=self._settings)
         self._compliance = compliance or ComplianceService(due=self._due, settings=self._settings)
-        self._wallets = wallets or WalletService(
-            due=self._due, vault_client=self._vault, settings=self._settings
-        )
+        self._wallets = wallets or WalletService(due=self._due)
 
     # --- Static Parsing & Response Helpers ---
 
@@ -254,8 +249,8 @@ class TransferService:
             _, due_account_id = await require_verified_user(user, due=self._due)
         else:
             _, due_account_id = await require_due_account(user)
-        fee_bps, fee_amount = await get_user_fee(user.id, self._settings)
-        body = build_quote_body(payload, self._settings, fee_bps=fee_bps, fee_amount=fee_amount)
+        fee_bps = await get_user_fee(user.id, self._settings)
+        body = build_quote_body(payload, self._settings, fee_bps=fee_bps)
         return cast(
             JsonValue,
             await self._due.post(endpoint, account_id=due_account_id, json_body=body),
@@ -287,82 +282,16 @@ class TransferService:
             account_id=due_account_id,
         )
 
-    async def _sign_and_submit_vault(
-        self,
-        due_account_id: str,
-        due_tf_id: str,
-        key_id: str,
-    ) -> str | None:
-        """Fetch transfer_intent, sign all signables with the MPC vault key, and submit."""
-        intent = await self._due.post(
-            f"/v1/transfers/{due_tf_id}/transfer_intent",
-            account_id=due_account_id,
-            json_body={},
-        )
-        if not isinstance(intent, dict):
-            raise DueUpstreamError(
-                502,
-                "due_malformed_response",
-                "Due API returned a malformed transfer intent response.",
-            )
-        signables = intent.get("signables")
-        if not isinstance(signables, list) or not signables:
-            raise DueUpstreamError(
-                502,
-                "due_malformed_response",
-                "Due API transfer intent missing signables.",
-            )
-        for signable in signables:
-            if not isinstance(signable, dict) or not signable.get("hash"):
-                raise DueUpstreamError(
-                    502,
-                    "due_malformed_response",
-                    "Due API transfer intent signable missing hash.",
-                )
-            signable["signature"] = await self._vault.sign_hash(
-                vault_key_id=key_id,
-                hash_hex=str(signable["hash"]),
-            )
-        submitted = await self._due.post(
-            "/v1/transfer_intents/submit", account_id=due_account_id, json_body=intent
-        )
-        if isinstance(submitted, dict) and submitted.get("status"):
-            return str(submitted["status"])
-        return None
-
     async def _fund_transfer(
         self,
         *,
-        user_id: UUID,
         due_account_id: str,
         transfer: dict[str, Any],
         tx_row: Transfer,
         wallet: Wallet | None,
-        recipient_id: UUID,
-        external_id: str,
-        usd_amount: Decimal | None,
     ) -> tuple[Transfer, ExecutionMode, dict[str, Any] | None]:
-        """Execute wallet-specific funding (MPC vault intent, external address, or fiat)."""
+        """Execute wallet-specific funding (external address or fiat instructions)."""
         due_tf_id = str(transfer["id"])
-
-        if wallet is not None and wallet.kind == WalletKind.DUE_VAULT:
-            if not wallet.due_vault_key_id:
-                raise ConflictError("vault_key_missing", "Vault key ID missing for source wallet.")
-            new_status = await self._sign_and_submit_vault(
-                due_account_id, due_tf_id, wallet.due_vault_key_id
-            )
-            if new_status:
-                transfer["status"] = new_status
-                tx_row = await self._upsert_transfer(
-                    user_id,
-                    transfer,
-                    direction=TransferDirection.OUT,
-                    wallet_id=wallet.id,
-                    recipient_id=recipient_id,
-                    external_id=external_id,
-                    usd_equivalent=usd_amount,
-                )
-            return tx_row, ExecutionMode.VAULT_SUBMITTED, None
 
         if wallet is not None and wallet.kind == WalletKind.EXTERNAL:
             funding_address = await self._due.post(
@@ -441,7 +370,7 @@ class TransferService:
 
         can_retry_funding = (
             wallet is not None
-            and wallet.kind in {WalletKind.DUE_VAULT, WalletKind.EXTERNAL}
+            and wallet.kind == WalletKind.EXTERNAL
             and bool(existing_tx.due_transfer_id)
         )
         if not can_retry_funding:
@@ -489,14 +418,10 @@ class TransferService:
             else wallet
         )
         tx_row, execution_mode, funding_address = await self._fund_transfer(
-            user_id=user_id,
             due_account_id=due_account_id,
             transfer=due_transfer,
             tx_row=existing_tx,
             wallet=funding_wallet,
-            recipient_id=existing_tx.recipient_id or fallback_recipient_id,
-            external_id=external_id,
-            usd_amount=usd_amount,
         )
         return self._transfer_response(
             tx_row,
@@ -567,14 +492,10 @@ class TransferService:
                 raise
 
         tx_row, execution_mode, funding_address = await self._fund_transfer(
-            user_id=user_id,
             due_account_id=due_account_id,
             transfer=transfer,
             tx_row=tx_row,
             wallet=wallet,
-            recipient_id=recipient.id,
-            external_id=payload.external_id,
-            usd_amount=usd_amount,
         )
         return self._transfer_response(
             tx_row,
@@ -624,12 +545,6 @@ class TransferService:
             if payload.source_wallet_id is not None
             else None
         )
-        if (
-            wallet is not None
-            and wallet.kind == WalletKind.DUE_VAULT
-            and not wallet.due_vault_key_id
-        ):
-            raise ConflictError("vault_key_missing", "Vault key ID missing for source wallet.")
 
         existing_tx = await get_user_transfer_by_external_id(user.id, payload.external_id)
         if existing_tx is not None:

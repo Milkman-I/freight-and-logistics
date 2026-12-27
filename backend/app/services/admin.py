@@ -35,9 +35,7 @@ class AdminService:
             kyc_status=KycStatus(profile.kyc_status),
             status=UserStatus(profile.status),
             app_fee_bps=profile.app_fee_bps,
-            app_fee_amount=profile.app_fee_amount,
             effective_app_fee_bps=profile.app_fee_bps,
-            effective_app_fee_amount=profile.app_fee_amount,
             created_at=profile.created_at,
             updated_at=profile.updated_at,
         )
@@ -67,7 +65,6 @@ class AdminService:
         return AdminUsersListResponse(
             defaults=AdminFeeDefaults(
                 app_fee_bps=self._settings.default_app_fee_bps,
-                app_fee_amount=self._settings.default_app_fee_amount,
             ),
             users=[self._format_user_fee_row(row) for row in rows],
         )
@@ -77,28 +74,21 @@ class AdminService:
         user_id: UUID,
         payload: UpdateUserFeesRequest,
     ) -> AdminUserUpdateResponse:
-        """Update per-user application fee overrides (pass null to reset to global default)."""
-        updates: dict[str, object] = {}
-        if "app_fee_bps" in payload.model_fields_set:
-            updates["app_fee_bps"] = (
+        """Update per-user application fee override (pass null to reset to global default)."""
+        if "app_fee_bps" not in payload.model_fields_set:
+            raise InvalidInputError(
+                "no_fee_fields_provided",
+                "Provide 'app_fee_bps'.",
+                status_code=400,
+            )
+
+        updates: dict[str, object] = {
+            "app_fee_bps": (
                 payload.app_fee_bps
                 if payload.app_fee_bps is not None
                 else self._settings.default_app_fee_bps
             )
-        if "app_fee_amount" in payload.model_fields_set:
-            updates["app_fee_amount"] = (
-                payload.app_fee_amount
-                if payload.app_fee_amount is not None
-                else self._settings.default_app_fee_amount
-            )
-
-        if not updates:
-            raise InvalidInputError(
-                "no_fee_fields_provided",
-                "Provide at least one of 'app_fee_bps' or 'app_fee_amount'.",
-                status_code=400,
-            )
-
+        }
         return await self._update_user_profile(user_id, updates)
 
     async def update_user_status(

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import base64
 from decimal import Decimal
 from typing import Any
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -11,10 +9,9 @@ import respx
 
 from app.banks import GenericBankRail, get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, extract_items, require_field
-from app.clients.vault import VaultClient, generate_ec_p256_keypair, load_ec_private_key
 from app.core.auth import map_due_kyc_status
 from app.core.due_errors import DueErrorCode
-from app.core.errors import DueUpstreamError, InvalidInputError, ServiceUnavailableError
+from app.core.errors import DueUpstreamError, InvalidInputError
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
 from app.services.onboarding import OnboardingService
 from app.services.pricing import (
@@ -82,66 +79,6 @@ async def _async_val(val: dict[str, Any]) -> dict[str, Any]:
 
 
 @respx.mock
-async def test_vault_client_pattern1_pattern2_caching_and_errors() -> None:
-    priv, priv_pem, pub_pem = generate_ec_p256_keypair()
-    settings = make_test_settings(
-        due_vault_credential_id="passkey_1", due_vault_private_key_pem=priv_pem
-    )
-    async with DueClient(settings) as due:
-        vault = VaultClient(due=due, settings=settings)
-
-        # Pattern 1
-        respx.post(f"{DUE_SANDBOX_URL}/v1/vaults/credentials/init").mock(
-            return_value=httpx.Response(200, json={"challenge": "c1", "clientDataHash": "h1"})
-        )
-        respx.post(f"{DUE_SANDBOX_URL}/v1/vaults/credentials").mock(
-            return_value=httpx.Response(200, json={"id": "passkey_1"})
-        )
-        reg = await vault.register_first_credential(
-            name="F&L", private_key=priv, public_pem=pub_pem
-        )
-        assert reg["id"] == "passkey_1"
-
-        # Pattern 2 with 403 ACTION_SIGNATURE_REQUIRED + key caching
-        client_data = base64.urlsafe_b64encode(b'{"challenge":"sign"}').rstrip(b"=").decode("utf-8")
-        respx.post(f"{DUE_SANDBOX_URL}/v1/vaults/sign").mock(
-            side_effect=[
-                httpx.Response(
-                    403,
-                    json={
-                        "code": "ACTION_SIGNATURE_REQUIRED",
-                        "data": {
-                            "challengeIdentifier": "chid_1",
-                            "factors": {"Key": {"clientData": client_data}},
-                        },
-                    },
-                ),
-                httpx.Response(200, json={"signature": "0xsig1"}),
-                httpx.Response(200, json={"signature": "0xsig2"}),
-            ]
-        )
-        with patch(
-            "app.clients.vault.load_ec_private_key",
-            wraps=load_ec_private_key,
-        ) as spy_load:
-            assert await vault.sign_hash(vault_key_id="k1", hash_hex="0xaa") == "0xsig1"
-            assert await vault.sign_hash(vault_key_id="k1", hash_hex="0xbb") == "0xsig2"
-            assert spy_load.call_count == 1
-
-        # Malformed PEM raises 503 vault_signing_invalid
-        bad_vault = VaultClient(
-            due=due,
-            settings=make_test_settings(
-                due_vault_credential_id="p1", due_vault_private_key_pem="not-a-pem"
-            ),
-        )
-        with pytest.raises(ServiceUnavailableError) as bad_pem:
-            await bad_vault.create_vault()
-        assert bad_pem.value.status_code == 503
-        assert bad_pem.value.code == "vault_signing_invalid"
-
-
-@respx.mock
 async def test_money_fees_pricing_and_due_mappers() -> None:
     assert parse_amount("12.50") == Decimal("12.50")
     assert format_decimal(Decimal("0.00001000")) == "0.00001"
@@ -150,12 +87,10 @@ async def test_money_fees_pricing_and_due_mappers() -> None:
     assert get_transfer_fee({"fee": ""}, {"fee": "1.25"}, "fee") == Decimal("1.25")
     assert decode_quote_claims("not-a-jwt") == {}
 
-    settings = make_test_settings(
-        default_app_fee_bps=150, default_app_fee_amount=Decimal("0.00001")
-    )
+    settings = make_test_settings(default_app_fee_bps=150)
     target: dict[str, Any] = {}
     apply_application_fees(target, settings)
-    assert target == {"applicationFeeBps": 150, "applicationFeeAmount": "0.00001"}
+    assert target == {"applicationFeeBps": 150}
 
     # Quote builder omits zero leg
     req = TransferQuoteRequest(

@@ -1,8 +1,7 @@
 from datetime import datetime
-from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, Field
 
 from app.core.enums import AccountType, KycStatus, UserStatus
 
@@ -11,11 +10,6 @@ class UpdateUserFeesRequest(BaseModel):
     """Admin payload to set or clear per-user application fee overrides."""
 
     app_fee_bps: int | None = Field(default=None, ge=-1000, le=10000)
-    app_fee_amount: Decimal | None = Field(
-        default=None,
-        ge=Decimal("0"),
-        allow_inf_nan=False,
-    )
 
 
 class UpdateUserStatusRequest(BaseModel):
@@ -28,15 +22,10 @@ class AdminFeeDefaults(BaseModel):
     """Global default application fee configuration."""
 
     app_fee_bps: int
-    app_fee_amount: Decimal
-
-    @field_serializer("app_fee_amount", when_used="json")
-    def _serialize_amount(self, value: Decimal) -> float:
-        return float(value)
 
 
 class AdminUserResponse(BaseModel):
-    """Admin view of a user profile and its effective application fees."""
+    """Admin view of a user profile and its effective application fee."""
 
     id: UUID
     email: str
@@ -47,15 +36,9 @@ class AdminUserResponse(BaseModel):
     kyc_status: KycStatus
     status: UserStatus
     app_fee_bps: int
-    app_fee_amount: Decimal
     effective_app_fee_bps: int
-    effective_app_fee_amount: Decimal
     created_at: datetime
     updated_at: datetime
-
-    @field_serializer("app_fee_amount", "effective_app_fee_amount", when_used="json")
-    def _serialize_amount(self, value: Decimal) -> float:
-        return float(value)
 
 
 class AdminUsersListResponse(BaseModel):

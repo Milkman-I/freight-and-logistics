@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.enums import NetworkFamily, WalletKind
+from app.core.enums import NetworkFamily
 from app.db.models import Wallet
 from app.db.session import session_scope, translate_db_error
 
@@ -24,19 +24,6 @@ async def get_user_wallet(user_id: UUID, wallet_id: UUID) -> Wallet | None:
     try:
         async with session_scope() as session:
             stmt = select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user_id)
-            return await session.scalar(stmt)
-    except SQLAlchemyError as exc:
-        raise translate_db_error(exc) from exc
-
-
-async def get_user_vault_wallet(user_id: UUID) -> Wallet | None:
-    """Fetch the user's Due MPC Vault wallet if provisioned."""
-    try:
-        async with session_scope() as session:
-            stmt = select(Wallet).where(
-                Wallet.user_id == user_id,
-                Wallet.kind == WalletKind.DUE_VAULT,
-            )
             return await session.scalar(stmt)
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -70,7 +57,6 @@ async def save_wallet(
     user_id: UUID,
     kind: str,
     due_wallet_id: str | None,
-    due_vault_key_id: str | None,
     address: str,
     network_family: str = NetworkFamily.EVM,
     make_primary: bool = False,
@@ -102,7 +88,6 @@ async def save_wallet(
             if existing is not None:
                 existing.kind = kind
                 existing.due_wallet_id = due_wallet_id
-                existing.due_vault_key_id = due_vault_key_id
                 existing.address = address
                 existing.network_family = network_family
                 if make_primary:
@@ -114,7 +99,6 @@ async def save_wallet(
                     user_id=user_id,
                     kind=kind,
                     due_wallet_id=due_wallet_id,
-                    due_vault_key_id=due_vault_key_id,
                     address=address,
                     network_family=network_family,
                     is_primary=make_primary,

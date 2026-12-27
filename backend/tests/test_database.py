@@ -74,7 +74,6 @@ from app.db.virtual_accounts import (
     save_virtual_account,
 )
 from app.db.wallets import (
-    get_user_vault_wallet,
     get_user_wallet,
     get_user_wallet_by_address,
     get_user_wallet_by_due_id,
@@ -99,9 +98,8 @@ async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> Non
                 )
             )
 
-    # negative app_fee_amount and out-of-range app_fee_bps rejected
+    # out-of-range app_fee_bps and unknown kyc_status rejected
     for kwargs in (
-        {"app_fee_amount": Decimal("-1")},
         {"app_fee_bps": 10001},
         {"kyc_status": "unknown_state"},
     ):
@@ -161,10 +159,10 @@ async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> Non
 async def test_wallet_partial_unique_indexes_and_cascade_delete(env: TestEnv) -> None:
     user = await env.seed_profile(email="wallet-idx@example.com")
     await env.seed_wallet(
-        user.id, kind="due_vault", address="0x" + "1" * 40, due_wallet_id="w1", is_primary=True
+        user.id, kind="external", address="0x" + "1" * 40, due_wallet_id="w1", is_primary=True
     )
 
-    # Second due_vault for same user rejected
+    # Invalid wallet kind (removed due_vault) rejected by CHECK constraint
     with pytest.raises(IntegrityError):
         async with env.session_factory() as session, session.begin():
             session.add(
@@ -344,9 +342,8 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     # Atomic wallet save & primary promotion
     w1 = await save_wallet(
         user_id=user.id,
-        kind="due_vault",
+        kind="external",
         due_wallet_id="wlt_1",
-        due_vault_key_id="key_1",
         address="0x" + "1" * 40,
         make_primary=True,
     )
@@ -354,7 +351,6 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
         user_id=user.id,
         kind="external",
         due_wallet_id="wlt_2",
-        due_vault_key_id=None,
         address="0x" + "2" * 40,
         make_primary=True,
     )
@@ -363,7 +359,6 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     promoted = await promote_wallet_primary(user.id, w1.id)
     assert promoted is not None and promoted.is_primary is True
     assert await promote_wallet_primary(user.id, uuid4()) is None
-    assert (await get_user_vault_wallet(user.id)) is not None
     assert (await get_user_wallet_by_address(user.id, w2.address)) is not None
     assert (await get_user_wallet_by_due_id(user.id, "wlt_2")) is not None
     assert len(await list_user_wallets(user.id)) == 2

@@ -3,15 +3,12 @@ from typing import Any, cast
 from uuid import UUID
 
 from app.clients.due import DueClient, get_due_client, require_field
-from app.clients.vault import VaultClient
-from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
 from app.core.due_errors import DueErrorCode
-from app.core.enums import NetworkFamily, WalletKind
+from app.core.enums import WalletKind
 from app.core.errors import ConflictError, InvalidInputError, NotFoundError
 from app.db.models import Wallet
 from app.db.wallets import (
-    get_user_vault_wallet,
     get_user_wallet,
     get_user_wallet_by_address,
     list_user_wallets,
@@ -27,17 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 class WalletService:
-    """Due MPC Vault and external crypto wallet management."""
+    """External crypto wallet linking, sync, and balance lookup."""
 
-    def __init__(
-        self,
-        due: DueClient | None = None,
-        vault_client: VaultClient | None = None,
-        settings: Settings | None = None,
-    ) -> None:
+    def __init__(self, due: DueClient | None = None) -> None:
         self._due = due or get_due_client()
-        self._settings = settings or get_settings()
-        self._vault = vault_client or VaultClient(due=self._due, settings=self._settings)
 
     @staticmethod
     async def get_owned_wallet(user_id: UUID, wallet_id: UUID) -> Wallet:
@@ -106,7 +96,6 @@ class WalletService:
                     user_id=user.id,
                     kind=WalletKind.EXTERNAL,
                     due_wallet_id=due_wallet_id,
-                    due_vault_key_id=None,
                     address=bare_addr,
                     network_family=network_family,
                     make_primary=not has_any,
@@ -116,52 +105,6 @@ class WalletService:
                 known_addrs.add(bare_addr)
 
         return [WalletResponse.model_validate(w) for w in await list_user_wallets(user.id)]
-
-    async def create_vault_wallet(self, user: CurrentUser) -> WalletResponse:
-        """Idempotently create a Due MPC Vault and link it to the user's Due account."""
-        _, due_account_id = await require_verified_user(user, due=self._due)
-
-        existing = await get_user_vault_wallet(user.id)
-        if existing is not None:
-            return WalletResponse.model_validate(existing)
-
-        vault = await self._vault.create_vault()
-        key_id = str(require_field(vault, "id", context="create vault"))
-        address = str(require_field(vault, "address", context="create vault")).lower()
-
-        linked = await self._link_wallet_on_due(due_account_id, f"evm:{address}")
-        due_wallet_id = str(require_field(linked, "id", context="link vault wallet"))
-
-        all_wallets = await list_user_wallets(user.id)
-        is_primary = len(all_wallets) == 0
-
-        try:
-            saved = await save_wallet(
-                user_id=user.id,
-                kind=WalletKind.DUE_VAULT,
-                due_wallet_id=due_wallet_id,
-                due_vault_key_id=key_id,
-                address=address,
-                network_family=NetworkFamily.EVM,
-                make_primary=is_primary,
-            )
-            return WalletResponse.model_validate(saved)
-        except ConflictError:
-            race_winner = await get_user_vault_wallet(user.id)
-            if race_winner is not None:
-                return WalletResponse.model_validate(race_winner)
-            if is_primary:
-                retried = await save_wallet(
-                    user_id=user.id,
-                    kind=WalletKind.DUE_VAULT,
-                    due_wallet_id=due_wallet_id,
-                    due_vault_key_id=key_id,
-                    address=address,
-                    network_family=NetworkFamily.EVM,
-                    make_primary=False,
-                )
-                return WalletResponse.model_validate(retried)
-            raise
 
     async def link_external_wallet(
         self,
@@ -191,7 +134,6 @@ class WalletService:
             user_id=user.id,
             kind=WalletKind.EXTERNAL,
             due_wallet_id=due_wallet_id,
-            due_vault_key_id=None,
             address=payload.address,
             network_family=payload.network_family,
             make_primary=make_primary,

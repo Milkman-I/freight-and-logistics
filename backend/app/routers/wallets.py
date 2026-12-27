@@ -22,15 +22,6 @@ async def list_wallets(
     return WalletListResponse(wallets=await svc.list_wallets(user, sync=sync))
 
 
-@router.post("/vault", response_model=WalletResponse)
-async def create_vault_wallet(
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    svc: Annotated[WalletService, Depends(get_wallet_service)],
-) -> WalletResponse:
-    """Provision or return the user's Due MPC Vault wallet."""
-    return await svc.create_vault_wallet(user)
-
-
 @router.post("/external", response_model=WalletResponse)
 async def link_external_wallet(
     payload: LinkExternalWalletRequest,

@@ -8,7 +8,7 @@ from tests.conftest import DUE_SANDBOX_URL, TestEnv
 
 
 @respx.mock
-async def test_wallets_vault_external_promotion_sync_and_balance(
+async def test_wallets_external_promotion_sync_and_balance(
     env: TestEnv, client: TestClient
 ) -> None:
     user = await env.seed_profile(
@@ -19,11 +19,6 @@ async def test_wallets_vault_external_promotion_sync_and_balance(
     )
     env.set_user(user.id, user.email)
 
-    vault_route = respx.post(f"{DUE_SANDBOX_URL}/v1/vaults").mock(
-        return_value=httpx.Response(
-            200, json={"id": "key_v1", "address": "0x1111111111111111111111111111111111111111"}
-        )
-    )
     respx.post(f"{DUE_SANDBOX_URL}/v1/wallets").mock(
         side_effect=[
             httpx.Response(200, json={"id": "wlt_v1"}),
@@ -62,12 +57,16 @@ async def test_wallets_vault_external_promotion_sync_and_balance(
         return_value=httpx.Response(200, json={"balances": [{"currency": "USDC", "amount": "250"}]})
     )
 
-    # Vault created once, idempotent on second call
-    v1 = client.post("/api/wallets/vault")
+    # Removed /api/wallets/vault endpoint returns 404
+    assert client.post("/api/wallets/vault").status_code == 404
+
+    # Link first external EVM wallet -> automatically primary
+    v1 = client.post(
+        "/api/wallets/external",
+        json={"address": "0x1111111111111111111111111111111111111111", "network_family": "evm"},
+    )
     assert v1.status_code == 200
     assert v1.json()["is_primary"] is True
-    assert client.post("/api/wallets/vault").json()["id"] == v1.json()["id"]
-    assert vault_route.call_count == 1
 
     # Link external Starknet wallet with set_primary=True atomically swaps primary
     starknet_addr = "starknet:0x049D36570D4E46F48E99674BD3FCC84644DDD6B96F7C741B1562B82F9E004DC7"
@@ -90,11 +89,10 @@ async def test_wallets_vault_external_promotion_sync_and_balance(
     assert rec.status_code == 200
     assert rec.json()["due_wallet_id"] == "wlt_rec"
 
-    # Sync adds missing external wallet while preserving existing due_vault
+    # Sync adds missing external wallet
     synced = client.get("/api/wallets?sync=true").json()["wallets"]
     assert any(w["due_wallet_id"] == "wlt_synced" for w in synced)
-    vault_row = next(w for w in synced if w["kind"] == "due_vault")
-    assert vault_row["due_vault_key_id"] == "key_v1"
+    assert all(w["kind"] == "external" for w in synced)
 
     # Balance + invalid UUID -> 422
     assert client.get(f"/api/wallets/{v1.json()['id']}/balance").status_code == 200

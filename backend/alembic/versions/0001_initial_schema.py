@@ -47,7 +47,6 @@ def upgrade() -> None:
         sa.Column("tos_accepted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("status", sa.Text(), nullable=False, server_default="active"),
         sa.Column("app_fee_bps", sa.Integer(), nullable=False, server_default="250"),
-        sa.Column("app_fee_amount", sa.Numeric(18, 6), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -83,10 +82,6 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "app_fee_bps >= -1000 AND app_fee_bps <= 10000",
             name="profiles_app_fee_bps_check",
-        ),
-        sa.CheckConstraint(
-            "app_fee_amount >= 0",
-            name="profiles_app_fee_amount_check",
         ),
     )
     op.create_index("ix_profiles_canonical_email", "profiles", ["canonical_email"], unique=True)
@@ -146,7 +141,6 @@ def upgrade() -> None:
         ),
         sa.Column("kind", sa.Text(), nullable=False),
         sa.Column("due_wallet_id", sa.Text(), nullable=True, unique=True),
-        sa.Column("due_vault_key_id", sa.Text(), nullable=True, unique=True),
         sa.Column("address", sa.Text(), nullable=False),
         sa.Column("network_family", sa.Text(), nullable=False, server_default="evm"),
         sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -162,7 +156,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.now(),
         ),
-        sa.CheckConstraint("kind IN ('due_vault', 'external')", name="wallets_kind_check"),
+        sa.CheckConstraint("kind IN ('external')", name="wallets_kind_check"),
         sa.CheckConstraint(
             "network_family IN ('evm', 'starknet')",
             name="wallets_network_family_check",
@@ -170,14 +164,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("user_id", "address", name="wallets_user_address_uidx"),
     )
     op.create_index("wallets_user_created_idx", "wallets", ["user_id", "created_at"])
-    op.create_index(
-        "wallets_one_vault_per_user_uidx",
-        "wallets",
-        ["user_id"],
-        unique=True,
-        sqlite_where=sa.text("kind = 'due_vault'"),
-        postgresql_where=sa.text("kind = 'due_vault'"),
-    )
     op.create_index(
         "wallets_one_primary_per_user_uidx",
         "wallets",
@@ -508,7 +494,6 @@ def downgrade() -> None:
     op.drop_table("endorsements")
 
     op.drop_index("wallets_one_primary_per_user_uidx", table_name="wallets")
-    op.drop_index("wallets_one_vault_per_user_uidx", table_name="wallets")
     op.drop_index("wallets_user_created_idx", table_name="wallets")
     op.drop_table("wallets")
 

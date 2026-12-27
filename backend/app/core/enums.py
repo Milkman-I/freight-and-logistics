@@ -64,7 +64,6 @@ class VirtualAccountStatus(StrEnum):
 class WalletKind(StrEnum):
     """Wallet custody type matching wallets.kind."""
 
-    DUE_VAULT = "due_vault"
     EXTERNAL = "external"
 
 
@@ -85,7 +84,6 @@ class TransferDirection(StrEnum):
 class ExecutionMode(StrEnum):
     """Outbound transfer execution mode returned by POST /api/transfers."""
 
-    VAULT_SUBMITTED = "vault_submitted"
     FUNDING_ADDRESS = "funding_address"
     FIAT_INSTRUCTIONS = "fiat_instructions"
     IDEMPOTENT_REPLAY = "idempotent_replay"

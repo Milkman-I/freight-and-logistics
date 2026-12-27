@@ -27,12 +27,12 @@ def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
     return data
 
 
-async def get_user_fee(user_id: UUID, settings: Settings) -> tuple[int, Decimal]:
-    """Return effective (app_fee_bps, app_fee_amount) for a user, falling back to defaults."""
+async def get_user_fee(user_id: UUID, settings: Settings) -> int:
+    """Return effective app_fee_bps for a user, falling back to the global default."""
     profile = await get_profile(user_id)
     if profile is None:
-        return settings.default_app_fee_bps, settings.default_app_fee_amount
-    return profile.app_fee_bps, profile.app_fee_amount
+        return settings.default_app_fee_bps
+    return profile.app_fee_bps
 
 
 def apply_application_fees(
@@ -40,15 +40,11 @@ def apply_application_fees(
     settings: Settings,
     *,
     fee_bps: int | None = None,
-    fee_amount: Decimal | None = None,
 ) -> None:
-    """Inject non-zero platform application fees onto a Due request leg or payload."""
+    """Inject non-zero platform application fee bps onto a Due request leg or payload."""
     eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
-    eff_amt = settings.default_app_fee_amount if fee_amount is None else fee_amount
     if eff_bps != 0:
         target["applicationFeeBps"] = eff_bps
-    if eff_amt != 0:
-        target["applicationFeeAmount"] = format_decimal(eff_amt)
 
 
 def build_quote_body(
@@ -56,12 +52,11 @@ def build_quote_body(
     settings: Settings,
     *,
     fee_bps: int | None = None,
-    fee_amount: Decimal | None = None,
 ) -> dict[str, Any]:
     """Build a Due transfer estimate/quote request body with application fees."""
     src = _build_quote_side(payload.source)
     dst = _build_quote_side(payload.destination)
-    apply_application_fees(src, settings, fee_bps=fee_bps, fee_amount=fee_amount)
+    apply_application_fees(src, settings, fee_bps=fee_bps)
     return {"source": src, "destination": dst}
 
 

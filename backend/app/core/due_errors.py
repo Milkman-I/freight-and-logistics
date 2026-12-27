@@ -10,7 +10,6 @@ class DueErrorCode(StrEnum):
     VIRTUAL_ACCOUNT_ALREADY_EXISTS = "err_virtual_account_already_exists"
     WALLET_ALREADY_EXISTS = "err_wallet_already_exists"
     TRANSFER_EXTERNAL_ID_EXISTS = "err_transfer_external_id_exists"
-    ACTION_SIGNATURE_REQUIRED = "ACTION_SIGNATURE_REQUIRED"
 
 
 def is_due_conflict(exc: DueUpstreamError, *codes: DueErrorCode) -> bool:

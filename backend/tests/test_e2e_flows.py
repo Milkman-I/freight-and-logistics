@@ -39,7 +39,7 @@ def _recipient_details(schema: str, label: str) -> dict[str, Any]:
 
 
 def _register_due_mocks() -> dict[str, dict[str, Any]]:
-    seq = {"acct": 0, "vault": 0, "wlt": 0, "va": 0, "rcp": 0, "tf": 0}
+    seq = {"acct": 0, "wlt": 0, "va": 0, "rcp": 0, "tf": 0}
     transfers_by_id: dict[str, dict[str, Any]] = {}
 
     def on_account(req: httpx.Request) -> httpx.Response:
@@ -54,12 +54,6 @@ def _register_due_mocks() -> dict[str, dict[str, Any]]:
                 "kyc": {"status": "pending"},
                 "tos": {"status": "pending", "link": f"/tos/{acct_id}"},
             },
-        )
-
-    def on_vault(_req: httpx.Request) -> httpx.Response:
-        seq["vault"] += 1
-        return httpx.Response(
-            200, json={"id": f"key_v{seq['vault']}", "address": f"0x{'a' * 39}{seq['vault']}"}
         )
 
     def on_wallet(_req: httpx.Request) -> httpx.Response:
@@ -135,7 +129,6 @@ def _register_due_mocks() -> dict[str, dict[str, Any]]:
             ],
         )
     )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/vaults").mock(side_effect=on_vault)
     respx.post(f"{DUE_SANDBOX_URL}/v1/wallets").mock(side_effect=on_wallet)
     respx.get(f"{DUE_SANDBOX_URL}/v1/channels").mock(
         return_value=httpx.Response(
@@ -157,14 +150,8 @@ def _register_due_mocks() -> dict[str, dict[str, Any]]:
         return_value=httpx.Response(200, json={"token": make_quote_jwt("50.00")})
     )
     respx.post(f"{DUE_SANDBOX_URL}/v1/transfers").mock(side_effect=on_tf)
-    respx.post(url__regex=rf"{DUE_SANDBOX_URL}/v1/transfers/[^/]+/transfer_intent").mock(
-        return_value=httpx.Response(200, json={"id": "ti_1", "signables": [{"hash": "0xab"}]})
-    )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/vaults/sign").mock(
-        return_value=httpx.Response(200, json={"signature": "0xsig"})
-    )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/transfer_intents/submit").mock(
-        return_value=httpx.Response(200, json={"id": "ti_1", "status": "payment_submitted"})
+    respx.post(url__regex=rf"{DUE_SANDBOX_URL}/v1/transfers/[^/]+/funding_address").mock(
+        return_value=httpx.Response(200, json={"address": "0xfund_e2e"})
     )
     respx.get(f"{DUE_SANDBOX_URL}/v1/transfers").mock(
         side_effect=lambda req: httpx.Response(
@@ -197,10 +184,10 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
         assert signup.status_code == 201
         headers_by_user[label] = {"Authorization": f"Bearer {signup.json()['access_token']}"}
 
-    # 2. Onboard, sync KYC/ToS, provision vault, open multi-rail VAs
-    vault_ids: dict[str, str] = {}
+    # 2. Onboard, sync KYC/ToS, link external wallet, open multi-rail VAs
+    wallet_ids: dict[str, str] = {}
     va_ids: dict[str, list[str]] = {"alpha": [], "beta": []}
-    for label, acct_type in (("alpha", "business"), ("beta", "individual")):
+    for idx, (label, acct_type) in enumerate((("alpha", "business"), ("beta", "individual")), 1):
         h = headers_by_user[label]
         assert (
             client.post(
@@ -219,14 +206,18 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
             client.get("/api/onboarding/status?sync=true", headers=h).json()["kyc_status"]
             == "approved"
         )
-        vault_ids[label] = client.post("/api/wallets/vault", headers=h).json()["id"]
+        wallet_ids[label] = client.post(
+            "/api/wallets/external",
+            headers=h,
+            json={"address": f"0x{'a' * 39}{idx}", "network_family": "evm"},
+        ).json()["id"]
 
         for rail in RAILS:
             va = client.post(
                 "/api/virtual-accounts",
                 headers=h,
                 json={
-                    "wallet_id": vault_ids[label],
+                    "wallet_id": wallet_ids[label],
                     "schema_in": rail["schema"],
                     "currency_in": rail["currency"],
                 },
@@ -234,7 +225,7 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
             assert va.status_code == 200
             va_ids[label].append(va.json()["id"])
 
-    # 3. Create recipients & execute vault-signed transfers in both directions across all 4 rails
+    # 3. Create recipients & execute transfers in both directions across all 4 rails
     for sender, receiver in (("alpha", "beta"), ("beta", "alpha")):
         h = headers_by_user[sender]
         for rail in RAILS:
@@ -263,12 +254,12 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
                 json={
                     "quote_token": q.json()["token"],
                     "recipient_id": rcp.json()["id"],
-                    "source_wallet_id": vault_ids[sender],
+                    "source_wallet_id": wallet_ids[sender],
                     "external_id": f"e2e-{sender}-{schema}",
                 },
             )
             assert tf.status_code == 201
-            assert tf.json()["execution_mode"] == "vault_submitted"
+            assert tf.json()["execution_mode"] == "funding_address"
             transfers_by_id[tf.json()["transfer"]["due_transfer_id"]]["status"] = (
                 "payment_processed"
             )
@@ -280,4 +271,4 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
         assert len(tfs) == len(RAILS)
         assert all(t["status"] == "payment_processed" for t in tfs)
         assert client.get(f"/api/virtual-accounts/{va_ids[other][0]}", headers=h).status_code == 404
-        assert client.get(f"/api/wallets/{vault_ids[other]}/balance", headers=h).status_code == 404
+        assert client.get(f"/api/wallets/{wallet_ids[other]}/balance", headers=h).status_code == 404

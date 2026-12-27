@@ -56,7 +56,6 @@ _SOURCE_COLUMNS: dict[str, tuple[str, ...]] = {
         "tos_accepted_at",
         "status",
         "app_fee_bps",
-        "app_fee_amount",
         "created_at",
         "updated_at",
     ),
@@ -65,7 +64,6 @@ _SOURCE_COLUMNS: dict[str, tuple[str, ...]] = {
         "user_id",
         "kind",
         "due_wallet_id",
-        "due_vault_key_id",
         "address",
         "network_family",
         "is_primary",
@@ -175,7 +173,7 @@ _DATETIME_COLUMNS: frozenset[str] = frozenset(
     {"tos_accepted_at", "expires_at", "created_at", "updated_at"}
 )
 _DECIMAL_COLUMNS: frozenset[str] = frozenset(
-    {"app_fee_amount", "amount", "fx_rate", "fee", "app_fee", "usd_equivalent"}
+    {"amount", "fx_rate", "fee", "app_fee", "usd_equivalent"}
 )
 _BOOL_COLUMNS: frozenset[str] = frozenset(
     {"is_primary", "is_video_id", "is_named", "is_external", "is_active"}
@@ -312,9 +310,6 @@ def _transform_row(table_name: str, raw: dict[str, Any]) -> dict[str, Any]:
         row["tos_status"] = row["tos_status"] or "pending"
         row["status"] = row["status"] or "active"
         row["app_fee_bps"] = 250 if row["app_fee_bps"] is None else int(row["app_fee_bps"])
-        row["app_fee_amount"] = (
-            Decimal("0") if row["app_fee_amount"] is None else row["app_fee_amount"]
-        )
     elif table_name == "information_requests":
         row["attempt_count"] = 1 if row["attempt_count"] is None else int(row["attempt_count"])
     elif table_name == "transfers":
@@ -398,6 +393,19 @@ async def migrate_database(
             for table_name in _TABLE_ORDER:
                 raw_rows = await _fetch_source_rows(source_conn, table_name)
                 transformed[table_name] = [_transform_row(table_name, row) for row in raw_rows]
+
+        # Skip deprecated due_vault wallets and nullify dangling wallet_id references.
+        skipped_wallet_ids = {
+            row["id"] for row in transformed["wallets"] if row.get("kind") != "external"
+        }
+        if skipped_wallet_ids:
+            transformed["wallets"] = [
+                row for row in transformed["wallets"] if row["id"] not in skipped_wallet_ids
+            ]
+            for table_name in ("virtual_accounts", "transfers"):
+                for row in transformed[table_name]:
+                    if row.get("wallet_id") in skipped_wallet_ids:
+                        row["wallet_id"] = None
 
         _validate_unique_canonical_emails(transformed["profiles"])
         counts = {table_name: len(transformed[table_name]) for table_name in _TABLE_ORDER}

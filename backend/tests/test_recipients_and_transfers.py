@@ -69,15 +69,10 @@ async def test_recipients_crud_case_normalized_validation_and_double_delete(
 
 
 @respx.mock
-async def test_transfers_vault_external_fiat_and_invalid_uuid(
-    env: TestEnv, client: TestClient
-) -> None:
+async def test_transfers_external_fiat_and_invalid_uuid(env: TestEnv, client: TestClient) -> None:
     user = await env.seed_profile(email="tf@example.com", due_account_id="acct_tf")
-    vault_w = await env.seed_wallet(
-        user.id, kind="due_vault", due_wallet_id="wlt_v", due_vault_key_id="k_v", is_primary=True
-    )
     ext_w = await env.seed_wallet(
-        user.id, kind="external", due_wallet_id="wlt_e", address="0x" + "2" * 40, is_primary=False
+        user.id, kind="external", due_wallet_id="wlt_e", address="0x" + "2" * 40, is_primary=True
     )
     rcp = await env.seed_recipient(user.id, due_recipient_id="rcp_due_1")
     env.set_user(user.id, user.email)
@@ -87,24 +82,15 @@ async def test_transfers_vault_external_fiat_and_invalid_uuid(
             httpx.Response(
                 200,
                 json={
-                    "id": "tf_v1",
-                    "status": "awaiting_funds",
-                    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "200.00"},
-                    "destination": {
-                        "rail": "ach",
-                        "currency": "USD",
-                        "amount": "199.00",
-                        "applicationFee": "1.00",
-                    },
-                },
-            ),
-            httpx.Response(
-                200,
-                json={
                     "id": "tf_e1",
                     "status": "awaiting_funds",
                     "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "100.00"},
-                    "destination": {"rail": "sepa", "currency": "EUR", "amount": "90.00"},
+                    "destination": {
+                        "rail": "sepa",
+                        "currency": "EUR",
+                        "amount": "90.00",
+                        "applicationFee": "1.00",
+                    },
                 },
             ),
             httpx.Response(
@@ -119,44 +105,9 @@ async def test_transfers_vault_external_fiat_and_invalid_uuid(
             ),
         ]
     )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/transfers/tf_v1/transfer_intent").mock(
-        return_value=httpx.Response(200, json={"id": "ti_1", "signables": [{"hash": "0xh1"}]})
-    )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/vaults/sign").mock(
-        return_value=httpx.Response(200, json={"signature": "0xsig1"})
-    )
-    respx.post(f"{DUE_SANDBOX_URL}/v1/transfer_intents/submit").mock(
-        return_value=httpx.Response(200, json={"id": "ti_1", "status": "payment_submitted"})
-    )
     respx.post(f"{DUE_SANDBOX_URL}/v1/transfers/tf_e1/funding_address").mock(
         return_value=httpx.Response(200, json={"address": "0xfund1"})
     )
-
-    r_vault = client.post(
-        "/api/transfers",
-        json={
-            "quote_token": make_quote_jwt("200.00"),
-            "recipient_id": str(rcp.id),
-            "source_wallet_id": str(vault_w.id),
-            "external_id": "ext-v1",
-        },
-    )
-    assert r_vault.status_code == 201
-    assert r_vault.json()["execution_mode"] == "vault_submitted"
-    assert r_vault.json()["transfer"]["app_fee"] == "1"
-
-    # Idempotent replay on already submitted transfer
-    replay = client.post(
-        "/api/transfers",
-        json={
-            "quote_token": make_quote_jwt("200.00"),
-            "recipient_id": str(rcp.id),
-            "source_wallet_id": str(vault_w.id),
-            "external_id": "ext-v1",
-        },
-    )
-    assert replay.status_code == 201
-    assert replay.json()["execution_mode"] == "idempotent_replay"
 
     r_ext = client.post(
         "/api/transfers",
@@ -169,6 +120,7 @@ async def test_transfers_vault_external_fiat_and_invalid_uuid(
     )
     assert r_ext.status_code == 201
     assert r_ext.json()["execution_mode"] == "funding_address"
+    assert r_ext.json()["transfer"]["app_fee"] == "1"
 
     r_fiat = client.post(
         "/api/transfers",
@@ -180,6 +132,18 @@ async def test_transfers_vault_external_fiat_and_invalid_uuid(
     )
     assert r_fiat.status_code == 201
     assert r_fiat.json()["execution_mode"] == "fiat_instructions"
+
+    # Idempotent replay on fiat transfer returns idempotent_replay
+    replay = client.post(
+        "/api/transfers",
+        json={
+            "quote_token": make_quote_jwt("100.00", currency="USD", rail="ach"),
+            "recipient_id": str(rcp.id),
+            "external_id": "ext-f1",
+        },
+    )
+    assert replay.status_code == 201
+    assert replay.json()["execution_mode"] == "idempotent_replay"
     assert client.get("/api/transfers/not-a-uuid").status_code == 422
 
 

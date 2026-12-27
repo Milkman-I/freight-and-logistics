@@ -1,6 +1,5 @@
 import re
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -103,7 +102,6 @@ class BaseBankRail:
         currency_out: str,
         settings: Settings,
         fee_bps: int | None = None,
-        fee_amount: Decimal | None = None,
     ) -> dict[str, Any]:
         """Build the Due POST /v1/virtual_accounts request payload."""
         user_prefix = str(user_id)[:8]
@@ -119,7 +117,7 @@ class BaseBankRail:
             "currencyOut": currency_out,
             "reference": reference,
         }
-        apply_application_fees(body, settings, fee_bps=fee_bps, fee_amount=fee_amount)
+        apply_application_fees(body, settings, fee_bps=fee_bps)
         if payload.destination_purpose_code:
             body["destinationPurposeCode"] = payload.destination_purpose_code
         if payload.destination_memo:

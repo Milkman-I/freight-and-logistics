@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -83,21 +82,19 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
         full_name="Bob Logistics",
         due_account_id="acct_bob",
         app_fee_bps=75,
-        app_fee_amount=Decimal("1.25"),
     )
 
     # Admin auth guard
     assert client.get("/api/admin/users").status_code == 403
     assert client.get("/api/admin/users", headers={"X-Admin-Key": "wrong"}).status_code == 403
 
-    # List users preserves telegram_bot envelope + effective_app_fee_*
+    # List users preserves telegram_bot envelope + effective_app_fee_bps
     res = client.get("/api/admin/users", headers=env.admin_headers)
     assert res.status_code == 200
     body = res.json()
-    assert body["defaults"] == {"app_fee_bps": 250, "app_fee_amount": 0.0}
+    assert body["defaults"] == {"app_fee_bps": 250}
     bob = next(u for u in body["users"] if u["id"] == str(u2.id))
     assert bob["effective_app_fee_bps"] == 75
-    assert bob["effective_app_fee_amount"] == 1.25
 
     # SQL search & optional limit/offset
     filtered = client.get("/api/admin/users?search=bob&limit=1&offset=0", headers=env.admin_headers)
@@ -107,11 +104,10 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
     upd = client.patch(
         f"/api/admin/users/{u1.id}/fees",
         headers=env.admin_headers,
-        json={"app_fee_bps": 50, "app_fee_amount": "0.5"},
+        json={"app_fee_bps": 50},
     )
     assert upd.status_code == 200
     assert upd.json()["user"]["effective_app_fee_bps"] == 50
-    assert upd.json()["user"]["effective_app_fee_amount"] == 0.5
 
     reset = client.patch(
         f"/api/admin/users/{u1.id}/fees",
@@ -124,7 +120,7 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
         client.patch(
             f"/api/admin/users/{u1.id}/fees",
             headers=env.admin_headers,
-            json={"app_fee_amount": "-1"},
+            json={"app_fee_bps": 10001},
         ).status_code
         == 422
     )
@@ -164,7 +160,6 @@ async def test_per_user_fee_injected_in_estimate_quote_and_virtual_account(
         email="vip@example.com",
         due_account_id="acct_vip",
         app_fee_bps=50,
-        app_fee_amount=Decimal("1.5"),
     )
     wallet = await env.seed_wallet(user.id, due_wallet_id="wlt_vip")
     env.set_user(user.id, user.email)
@@ -216,7 +211,7 @@ async def test_per_user_fee_injected_in_estimate_quote_and_virtual_account(
     assert client.post("/api/transfers/quote", json=q_payload).status_code == 200
     for body in captured_quotes:
         assert body["source"]["applicationFeeBps"] == 50
-        assert body["source"]["applicationFeeAmount"] == "1.5"
+        assert "applicationFeeAmount" not in body["source"]
 
     va_res = client.post(
         "/api/virtual-accounts",
@@ -229,7 +224,7 @@ async def test_per_user_fee_injected_in_estimate_quote_and_virtual_account(
     )
     assert va_res.status_code == 200
     assert captured_vas[0]["applicationFeeBps"] == 50
-    assert captured_vas[0]["applicationFeeAmount"] == "1.5"
+    assert "applicationFeeAmount" not in captured_vas[0]
 
 
 @respx.mock

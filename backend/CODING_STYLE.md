@@ -16,7 +16,7 @@ backend/
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
     ├── core/        # Auth guards, StrEnum domain types, AppError hierarchy, Due error mapping, rate limiting, crypto
-    ├── clients/     # External I/O clients (DueClient, VaultClient, EmailClient)
+    ├── clients/     # External I/O clients (DueClient, EmailClient)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
     │                #  compliance.py, virtual_accounts.py, recipients.py, transfers.py)
@@ -35,7 +35,7 @@ Each domain module exposes a `*Service` class (`AuthService`, `TransferService`,
 - **Easy testing**: Instantiate `TransferService(due=fake_due, settings=test_settings)` or override `get_<domain>_service` in FastAPI.
 - **Pure helpers stay functions**: `app/utils/` (`datetime.py`, `money.py`, `validation.py`), `app/core/security.py`, `app/services/pricing.py`, and `app/routers/` stay clean functions.
 - **Other classes**:
-  - External I/O wrappers (`DueClient`, `VaultClient`, `EmailClient`) and `SlidingWindowRateLimiter`
+  - External I/O wrappers (`DueClient`, `EmailClient`) and `SlidingWindowRateLimiter`
   - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`)
   - Configuration & data contracts (`Settings`, Pydantic `BaseModel` schemas, `CurrentUser`)
   - Exceptions (`AppError`, `InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`)
@@ -53,7 +53,7 @@ Each domain module exposes a `*Service` class (`AuthService`, `TransferService`,
 | Variables & parameters | `snake_case` | `due_account_id`, `usd_equivalent`, `tx_row` |
 | Constants & lookup maps | `UPPER_SNAKE_CASE` | `DUE_KYC_STATUS_MAP`, `_SUBMISSION_STATUS_ORDER`, `BANK_REGISTRY` |
 | Schemas & ORM models | `PascalCase` (`*Request` / `*Response` for API schemas) | `CreateTransferRequest`, `OnboardingStatusResponse`, `Profile`, `Transfer` |
-| Clients & exceptions | `PascalCase` | `DueClient`, `VaultClient`, `AppError`, `DueUpstreamError` |
+| Clients & exceptions | `PascalCase` | `DueClient`, `EmailClient`, `AppError`, `DueUpstreamError` |
 | Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth.py`, `test_recipients_and_transfers.py`, `test_migration_script.py` |
 
 ---
@@ -78,7 +78,6 @@ async def create_transfer(
     payload: CreateTransferRequest,
     *,
     due: DueClient | None = None,
-    vault_client: VaultClient | None = None,
     settings: Settings | None = None,
 ) -> TransferResponse: ...
 ```

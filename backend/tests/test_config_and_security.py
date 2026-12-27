@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import logging
 from decimal import Decimal
@@ -8,25 +7,15 @@ from uuid import uuid4
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Request
 from pydantic import ValidationError
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 
-from app.clients.vault import (
-    generate_ec_p256_keypair,
-    load_ec_private_key,
-    sign_ecdsa_p256_base64url,
-    sign_ecdsa_p256_hex,
-)
 from app.config import Settings
 from app.core.errors import (
     AuthenticationError,
     ConflictError,
     DatabaseError,
-    DueUpstreamError,
     InvalidInputError,
     RateLimitError,
     ServiceUnavailableError,
@@ -61,7 +50,6 @@ def test_settings_mode_defaults_and_live_validation() -> None:
         app_env="dev",
         due_dev_api_key="dk_dev",
         due_live_api_key="dk_live",
-        due_vault_private_key_pem="line1\\nline2\\n",
         allowed_origins=" https://a.test , http://localhost:5173 , ",
         enable_sandbox_tools=True,
     )
@@ -69,9 +57,7 @@ def test_settings_mode_defaults_and_live_validation() -> None:
     assert dev.is_sandbox is True
     assert dev.due_api_key == "dk_dev"
     assert dev.default_settlement_rail == "base-sepolia"
-    assert dev.due_vault_private_key_pem == "line1\nline2"
     assert dev.cors_origins == ["https://a.test", "http://localhost:5173"]
-    assert isinstance(dev.default_app_fee_amount, Decimal)
     assert isinstance(dev.max_transfer_usd, Decimal)
     assert isinstance(dev.daily_transfer_limit_usd, Decimal)
     assert not hasattr(dev, "supabase_url")
@@ -115,10 +101,9 @@ def test_settings_mode_defaults_and_live_validation() -> None:
     [
         {"default_app_fee_bps": -1001},
         {"default_app_fee_bps": 10001},
-        {"default_app_fee_amount": Decimal("-0.01")},
         {"max_transfer_usd": Decimal("-1")},
         {"daily_transfer_limit_usd": Decimal("-1")},
-        {"default_app_fee_amount": Decimal("NaN")},
+        {"max_transfer_usd": Decimal("NaN")},
         {"max_transfer_usd": Decimal("Infinity")},
     ],
 )
@@ -159,53 +144,6 @@ def test_argon2id_password_hashing_and_jwt_roundtrip() -> None:
     raw, digest = generate_opaque_token()
     assert hash_opaque_token(raw) == digest
     assert len(digest) == 64
-
-
-def test_ec_p256_vault_signing_and_curve_enforcement() -> None:
-    priv, priv_pem, pub_pem = generate_ec_p256_keypair()
-    loaded = load_ec_private_key(priv_pem)
-    assert loaded.private_numbers().private_value == priv.private_numbers().private_value
-
-    pub = serialization.load_pem_public_key(pub_pem.encode("utf-8"))
-    assert isinstance(pub, ec.EllipticCurvePublicKey)
-
-    payload = b'{"clientDataHash":"abc","publicKey":"pem"}'
-    hex_sig = sign_ecdsa_p256_hex(loaded, payload)
-    pub.verify(bytes.fromhex(hex_sig), payload, ec.ECDSA(hashes.SHA256()))
-
-    raw_challenge = b'{"type":"key.get","challenge":"xyz"}'
-    b64u = base64.urlsafe_b64encode(raw_challenge).rstrip(b"=").decode("utf-8")
-    sig_b64u = sign_ecdsa_p256_base64url(loaded, b64u)
-    sig_bytes = base64.urlsafe_b64decode(sig_b64u + "=" * (-len(sig_b64u) % 4))
-    pub.verify(sig_bytes, raw_challenge, ec.ECDSA(hashes.SHA256()))
-
-    with pytest.raises(DueUpstreamError) as bad_b64:
-        sign_ecdsa_p256_base64url(loaded, "!!!not-base64!!!")
-    assert bad_b64.value.status_code == 502
-
-    p384_pem = (
-        ec.generate_private_key(ec.SECP384R1())
-        .private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        .decode("utf-8")
-    )
-    with pytest.raises(TypeError, match="P-256"):
-        load_ec_private_key(p384_pem)
-
-    ed_pem = (
-        Ed25519PrivateKey.generate()
-        .private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        .decode("utf-8")
-    )
-    with pytest.raises(TypeError, match="P-256"):
-        load_ec_private_key(ed_pem)
 
 
 def test_rate_limiter_eviction_and_multi_header_xff() -> None:

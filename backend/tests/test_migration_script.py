@@ -45,7 +45,6 @@ async def _create_legacy_supabase_source(engine: AsyncEngine) -> dict[str, objec
         Column("tos_accepted_at", DateTime(timezone=True)),
         Column("status", Text, nullable=False),
         Column("app_fee_bps", Integer),
-        Column("app_fee_amount", Numeric(18, 6)),
         Column("created_at", DateTime(timezone=True), nullable=False),
         Column("updated_at", DateTime(timezone=True), nullable=False),
     )
@@ -56,7 +55,6 @@ async def _create_legacy_supabase_source(engine: AsyncEngine) -> dict[str, objec
         Column("user_id", Uuid(as_uuid=True), nullable=False),
         Column("kind", Text, nullable=False),
         Column("due_wallet_id", Text),
-        Column("due_vault_key_id", Text),
         Column("address", Text, nullable=False),
         Column("network_family", Text, nullable=False),
         Column("is_primary", Boolean, nullable=False),
@@ -186,7 +184,6 @@ async def _create_legacy_supabase_source(engine: AsyncEngine) -> dict[str, objec
                 tos_status="accepted",
                 status="active",
                 app_fee_bps=None,
-                app_fee_amount=None,
                 created_at=now,
                 updated_at=now,
             )
@@ -195,9 +192,8 @@ async def _create_legacy_supabase_source(engine: AsyncEngine) -> dict[str, objec
             wallets.insert().values(
                 id=wid,
                 user_id=uid,
-                kind="due_vault",
+                kind="external",
                 due_wallet_id="wlt_legacy_1",
-                due_vault_key_id="key_legacy_1",
                 address="0x" + "1" * 40,
                 network_family="evm",
                 is_primary=True,
@@ -326,7 +322,6 @@ async def test_migrate_dry_run_live_copy_and_idempotency(tmp_path: Path) -> None
             assert prof.password_hash is None
             assert prof.must_reset_password is True
             assert prof.app_fee_bps == 250
-            assert prof.app_fee_amount == Decimal("0")
 
             tf = (
                 await conn.execute(select(Transfer).where(Transfer.id == ids["transfer_id"]))

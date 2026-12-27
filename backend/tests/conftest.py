@@ -22,7 +22,6 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.clients.due import DueClient
-from app.clients.vault import generate_ec_p256_keypair
 from app.config import Settings, get_settings
 from app.core.auth import get_current_user
 from app.core.rate_limit import reset_auth_rate_limiter
@@ -60,7 +59,6 @@ _PATCHED_MODULES: tuple[str, ...] = (
     "app.config",
     "app.clients.due",
     "app.clients.email",
-    "app.clients.vault",
     "app.core.auth",
     "app.core.rate_limit",
     "app.db.session",
@@ -81,7 +79,6 @@ _PATCHED_MODULES: tuple[str, ...] = (
 
 def make_test_settings(**overrides: Any) -> Settings:
     """Build an isolated Settings instance for tests (no .env file read)."""
-    _, priv_pem, _ = generate_ec_p256_keypair()
     defaults: dict[str, Any] = {
         "_env_file": None,
         "app_env": "test",
@@ -96,14 +93,11 @@ def make_test_settings(**overrides: Any) -> Settings:
         "due_app_url": "https://app.sandbox.due.network",
         "due_fx_url": DUE_FX_URL,
         "due_api_key": "dk_test_123",
-        "due_vault_credential_id": "passkey_test_1",
-        "due_vault_private_key_pem": priv_pem,
         "default_settlement_rail": "base-sepolia",
         "default_settlement_currency": "USDC",
         "default_payout_rail": "base-sepolia",
         "default_payout_currency": "USDC",
         "default_app_fee_bps": 250,
-        "default_app_fee_amount": Decimal("0"),
         "max_transfer_usd": Decimal("1000"),
         "daily_transfer_limit_usd": Decimal("1500"),
         "enable_sandbox_tools": True,
@@ -205,7 +199,6 @@ class TestEnv:
         country: str | None = "US",
         category: str | None = "employed",
         app_fee_bps: int = 250,
-        app_fee_amount: Decimal = Decimal("0"),
     ) -> Profile:
         """Insert or update a Profile row in the test database."""
         uid = user_id or uuid4()
@@ -229,7 +222,6 @@ class TestEnv:
                     tos_link=tos_link,
                     status=status,
                     app_fee_bps=app_fee_bps,
-                    app_fee_amount=app_fee_amount,
                 )
                 session.add(profile)
             else:
@@ -247,7 +239,6 @@ class TestEnv:
                 existing.tos_link = tos_link
                 existing.status = status
                 existing.app_fee_bps = app_fee_bps
-                existing.app_fee_amount = app_fee_amount
                 profile = existing
         return profile
 
@@ -256,9 +247,8 @@ class TestEnv:
         user_id: UUID,
         *,
         wallet_id: UUID | None = None,
-        kind: str = "due_vault",
+        kind: str = "external",
         due_wallet_id: str | None = "wlt_due_1",
-        due_vault_key_id: str | None = "key_vault_1",
         address: str = "0x1111111111111111111111111111111111111111",
         network_family: str = "evm",
         is_primary: bool = True,
@@ -269,7 +259,6 @@ class TestEnv:
             user_id=user_id,
             kind=kind,
             due_wallet_id=due_wallet_id,
-            due_vault_key_id=due_vault_key_id if kind == "due_vault" else None,
             address=address.lower(),
             network_family=network_family,
             is_primary=is_primary,

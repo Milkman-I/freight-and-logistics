@@ -117,10 +117,6 @@ class Profile(Base):
             "app_fee_bps >= -1000 AND app_fee_bps <= 10000",
             name="profiles_app_fee_bps_check",
         ),
-        CheckConstraint(
-            "app_fee_amount >= 0",
-            name="profiles_app_fee_amount_check",
-        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -158,9 +154,6 @@ class Profile(Base):
     )
     app_fee_bps: Mapped[int] = mapped_column(
         Integer, nullable=False, default=250, server_default="250"
-    )
-    app_fee_amount: Mapped[Decimal] = mapped_column(
-        _numeric(18, 6), nullable=False, default=Decimal("0"), server_default="0"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -228,13 +221,6 @@ class Wallet(Base):
         UniqueConstraint("user_id", "address", name="wallets_user_address_uidx"),
         Index("wallets_user_created_idx", "user_id", "created_at"),
         Index(
-            "wallets_one_vault_per_user_uidx",
-            "user_id",
-            unique=True,
-            sqlite_where=text("kind = 'due_vault'"),
-            postgresql_where=text("kind = 'due_vault'"),
-        ),
-        Index(
             "wallets_one_primary_per_user_uidx",
             "user_id",
             unique=True,
@@ -251,7 +237,6 @@ class Wallet(Base):
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     due_wallet_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
-    due_vault_key_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     address: Mapped[str] = mapped_column(Text, nullable=False)
     network_family: Mapped[str] = mapped_column(
         Text,

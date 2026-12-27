@@ -126,7 +126,6 @@ class AuthService:
                 full_name=payload.full_name.strip(),
                 must_reset_password=False,
                 app_fee_bps=self._settings.default_app_fee_bps,
-                app_fee_amount=self._settings.default_app_fee_amount,
             )
         except ConflictError as exc:
             raise ConflictError(

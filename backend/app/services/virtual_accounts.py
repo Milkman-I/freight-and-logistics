@@ -44,7 +44,7 @@ class VirtualAccountService:
         self._due = due or get_due_client()
         self._settings = settings or get_settings()
         self._compliance = compliance or ComplianceService(due=self._due, settings=self._settings)
-        self._wallets = wallets or WalletService(due=self._due, settings=self._settings)
+        self._wallets = wallets or WalletService(due=self._due)
 
     # --- Static Field Extraction Helpers ---
 
@@ -404,7 +404,7 @@ class VirtualAccountService:
             currency_in,
         )
 
-        fee_bps, fee_amount = await get_user_fee(user.id, self._settings)
+        fee_bps = await get_user_fee(user.id, self._settings)
         body = bank_rail.build_va_payload(
             user.id,
             due_wallet_id,
@@ -414,7 +414,6 @@ class VirtualAccountService:
             currency_out=currency_out,
             settings=self._settings,
             fee_bps=fee_bps,
-            fee_amount=fee_amount,
         )
         virtual_account = await self._due.post_or_recover(
             "/v1/virtual_accounts",

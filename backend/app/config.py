@@ -9,7 +9,6 @@ _DEV_ENVS = {"dev", "development", "sandbox", "test"}
 _LIVE_ENVS = {"live", "production", "prod"}
 _VALID_ENVS = _DEV_ENVS | _LIVE_ENVS
 _MONETARY_FIELDS = (
-    "default_app_fee_amount",
     "max_transfer_usd",
     "daily_transfer_limit_usd",
 )
@@ -59,23 +58,15 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1)
     trusted_proxy_ips: str = "127.0.0.1,::1"
 
-    # Due Network API & Vault credentials
+    # Due Network API credentials
     due_api_url: str = ""
     due_app_url: str = ""
     due_fx_url: str = "https://api.due.network/fx"
     due_api_key: str = ""
 
-    due_vault_credential_id: str = ""
-    due_vault_private_key_pem: str = ""
-
     # Optional separate dev (sandbox) and live (production) credentials
     due_dev_api_key: str = ""
-    due_dev_vault_credential_id: str = ""
-    due_dev_vault_private_key_pem: str = ""
-
     due_live_api_key: str = ""
-    due_live_vault_credential_id: str = ""
-    due_live_vault_private_key_pem: str = ""
 
     default_settlement_rail: str = ""
     default_settlement_currency: str = ""
@@ -84,9 +75,6 @@ class Settings(BaseSettings):
 
     # Monetary fees and transfer limits (Decimal only)
     default_app_fee_bps: int = Field(default=250, ge=-1000, le=10000)
-    default_app_fee_amount: Decimal = Field(
-        default=Decimal("0"), ge=Decimal("0"), allow_inf_nan=False
-    )
     max_transfer_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), allow_inf_nan=False)
     daily_transfer_limit_usd: Decimal = Field(
         default=Decimal("0"), ge=Decimal("0"), allow_inf_nan=False
@@ -113,18 +101,10 @@ class Settings(BaseSettings):
                 setattr(self, field, fallback)
 
     def _resolve_scoped_credentials(self, prefix: str) -> None:
-        for field in (
-            "due_api_key",
-            "due_vault_credential_id",
-            "due_vault_private_key_pem",
-        ):
-            if getattr(self, field).strip():
-                continue
-            scoped = getattr(self, field.replace("due_", prefix, 1))
+        if not self.due_api_key.strip():
+            scoped = getattr(self, f"{prefix}api_key")
             if scoped:
-                setattr(self, field, scoped)
-
-        self.due_vault_private_key_pem = self.due_vault_private_key_pem.replace("\\n", "\n").strip()
+                self.due_api_key = scoped
 
     @model_validator(mode="after")
     def _apply_mode_defaults(self) -> Self:

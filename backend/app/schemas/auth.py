@@ -1,6 +1,5 @@
 import re
 from datetime import datetime
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -119,7 +118,6 @@ class UserProfileResponse(BaseModel):
     status: UserStatus
     must_reset_password: bool
     app_fee_bps: int
-    app_fee_amount: Decimal
     created_at: datetime
     updated_at: datetime
 

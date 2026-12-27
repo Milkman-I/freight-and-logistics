@@ -44,7 +44,6 @@ class WalletResponse(BaseModel):
     user_id: UUID
     kind: WalletKind
     due_wallet_id: str | None
-    due_vault_key_id: str | None
     address: str
     network_family: NetworkFamily
     is_primary: bool

@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, String, cast, or_, select
@@ -75,7 +74,6 @@ async def create_profile(
     full_name: str = "",
     must_reset_password: bool = False,
     app_fee_bps: int = 250,
-    app_fee_amount: Decimal = Decimal("0"),
 ) -> Profile:
     """Create and persist a new user profile."""
     try:
@@ -87,7 +85,6 @@ async def create_profile(
                 full_name=full_name,
                 must_reset_password=must_reset_password,
                 app_fee_bps=app_fee_bps,
-                app_fee_amount=app_fee_amount,
             )
             session.add(profile)
             await session.commit()
