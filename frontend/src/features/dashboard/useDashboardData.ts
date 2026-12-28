@@ -142,15 +142,26 @@ export function useDashboardData(userId: string) {
   const inflowYearUsd = useMemo(() => sumSettledUsd(txns, 'in', yearAgo), [txns, yearAgo])
   const outflowYearUsd = useMemo(() => sumSettledUsd(txns, 'out', yearAgo), [txns, yearAgo])
 
+  const isBlocked = isBlockedProfile(profile)
+  const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
+  const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
+  const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
+  const settlementRail = runtimeConfig?.default_settlement_rail || 'bnb'
+  const settlementCurrency = runtimeConfig?.default_settlement_currency || 'USDT'
+  const payoutRail = runtimeConfig?.default_payout_rail || settlementRail
+  const payoutCurrency = runtimeConfig?.default_payout_currency || settlementCurrency
+
   const balanceEntries = Object.entries(balances)
   const primaryCurrency =
-    balances.USDC !== undefined
-      ? 'USDC'
-      : balances.EURC !== undefined
-        ? 'EURC'
-        : balances.USD !== undefined
-          ? 'USD'
-          : (balanceEntries[0]?.[0] ?? 'USDC')
+    balances[settlementCurrency.toUpperCase()] !== undefined
+      ? settlementCurrency.toUpperCase()
+      : balances.USDC !== undefined
+        ? 'USDC'
+        : balances.EURC !== undefined
+          ? 'EURC'
+          : balances.USD !== undefined
+            ? 'USD'
+            : (balanceEntries[0]?.[0] ?? settlementCurrency.toUpperCase())
   const totalBalance = money(balances[primaryCurrency] ?? 0, primaryCurrency)
 
   const chip = useMemo(() => {
@@ -170,15 +181,6 @@ export function useDashboardData(userId: string) {
     }
     return null
   }, [txns, anchorTs])
-
-  const isBlocked = isBlockedProfile(profile)
-  const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
-  const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
-  const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
-  const settlementRail = runtimeConfig?.default_settlement_rail || 'bnb'
-  const settlementCurrency = runtimeConfig?.default_settlement_currency || 'USDT'
-  const payoutRail = runtimeConfig?.default_payout_rail || settlementRail
-  const payoutCurrency = runtimeConfig?.default_payout_currency || settlementCurrency
 
   return {
     profile,
