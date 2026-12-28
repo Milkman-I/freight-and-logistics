@@ -1,5 +1,5 @@
 /* ============================================================
-   BalanceHeroCard — dark-forest wallet balance card on Dashboard.
+   BalanceHeroCard — clean flat wallet balance card on Dashboard.
    ============================================================ */
 
 import { useState } from 'react'
@@ -17,10 +17,10 @@ function formatRailBadge(rail: string): string {
     .join(' ')
 }
 
-function splitMoneyParts(formatted: string, fallbackCurrency: string): {
-  value: string
-  code: string
-} {
+function splitMoneyParts(
+  formatted: string,
+  fallbackCurrency: string,
+): { value: string; code: string } {
   const match = formatted.match(/^(.+?)\s+([A-Z]{2,6})$/)
   if (match) {
     return { value: match[1], code: match[2] }
@@ -57,38 +57,29 @@ export function BalanceHeroCard({
   const { value: displayValue, code: displayCode } = splitMoneyParts(rawFormatted, activeCurrency)
 
   return (
-    <div className="relative overflow-hidden rounded-[32px] border border-[#3C5623] bg-gradient-to-br from-[#1C4000] via-[#142F00] to-[#0E2200] p-7 text-[#F4FAEB] shadow-[0_18px_42px_rgba(12,26,4,0.28)]">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-[#9FE870]/15 blur-3xl"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#9FE870]/45 to-transparent"
-      />
-
-      <div className="relative flex h-full flex-col justify-between">
+    <div className="rounded-[28px] border border-line bg-[#163300] p-6 text-[#F4FAEB] dark:bg-fog dark:text-ink">
+      <div className="flex h-full flex-col justify-between">
         <div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#C9E3AE]">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C9E3AE] dark:text-muted">
               Total Wallet Balance
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#9FE870]/30 bg-[#1F3F0D]/90 px-3 py-1 text-[11px] font-bold tracking-[0.02em] text-[#9FE870]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#244711] px-3 py-1 text-[11px] font-bold text-[#9FE870] dark:border-line dark:bg-paper dark:text-lime">
               <span className="h-1.5 w-1.5 rounded-full bg-[#9FE870]" aria-hidden />
               {formatRailBadge(settlementRail)}
             </span>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
-            <p className="font-mono text-4xl font-black tracking-[-0.03em] text-[#F4FAEB] tabular-nums sm:text-[42px] sm:leading-none">
+          <div className="mt-4 flex flex-wrap items-baseline gap-2">
+            <p className="font-sans text-4xl font-black tracking-[-0.03em] tabular-nums sm:text-[42px] sm:leading-none">
               {displayValue}
             </p>
-            <span className="rounded-md bg-[#244711] px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-[#9FE870]">
+            <span className="text-lg font-bold tracking-tight text-[#9FE870] dark:text-lime">
               {displayCode}
             </span>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#C9E3AE]/90">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#C9E3AE] dark:text-muted">
             {balanceEntries.length === 0 ? (
               <span>
                 {isVerified
@@ -104,10 +95,10 @@ export function BalanceHeroCard({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedCurrency(c)}
-                    className={`rounded-full border px-3 py-1 font-mono font-semibold transition-colors ${
+                    className={`rounded-full border px-3 py-1 font-semibold tabular-nums transition-colors ${
                       isSelected
-                        ? 'border-[#9FE870]/70 bg-[#244711] text-[#F4FAEB]'
-                        : 'border-[#33461F] bg-[#12260A] text-[#C9E3AE] hover:border-[#9FE870]/50'
+                        ? 'border-[#9FE870] bg-[#244711] text-[#F4FAEB] dark:border-lime dark:bg-spring dark:text-ink'
+                        : 'border-white/15 bg-[#12260A] text-[#C9E3AE] hover:border-[#9FE870]/60 dark:border-line dark:bg-paper dark:text-muted'
                     }`}
                   >
                     {money(amt, c)}
@@ -118,7 +109,7 @@ export function BalanceHeroCard({
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-[#9FE870]/15 pt-5">
+        <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-5 dark:border-line">
           <PillButton
             variant="lime"
             size="sm"
@@ -131,7 +122,7 @@ export function BalanceHeroCard({
           <button
             type="button"
             onClick={onOpenKyc}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#3C5623] bg-[#12260A]/90 px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:border-[#9FE870]/60 hover:bg-[#1E3B0C] hover:text-[#9FE870]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-[#12260A] px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:border-[#9FE870] hover:text-[#9FE870] dark:border-line dark:bg-paper dark:text-ink dark:hover:border-lime dark:hover:text-lime"
           >
             <Icon d={ICONS.inArrow} className="h-3.5 w-3.5" />
             Receive / Setup
