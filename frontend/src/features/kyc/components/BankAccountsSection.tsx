@@ -202,7 +202,7 @@ export function BankAccountsSection({
                   key={acc.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 p-4"
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-[180px] flex-1 items-center gap-3">
                     <CurrencyIcon currency={acc.currency_in} fallback={meta.symbol} tone="dark" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">{meta.shortTitle}</p>
@@ -293,7 +293,7 @@ export function BankAccountsSection({
                   key={rowKey}
                   className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex min-w-[180px] flex-1 items-center gap-3">
                     <CurrencyIcon currency={rail.currency_in} fallback={meta.symbol} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">
