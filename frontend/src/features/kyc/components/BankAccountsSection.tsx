@@ -258,7 +258,7 @@ export function BankAccountsSection({
             No currencies match &ldquo;{search}&rdquo;.
           </p>
         ) : (
-          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="mt-3.5 grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             {filtered.map((rail) => {
               const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
               const isPendingReview = endorsements.some(
@@ -293,7 +293,7 @@ export function BankAccountsSection({
                   key={rowKey}
                   className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <CurrencyIcon currency={rail.currency_in} fallback={meta.symbol} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">
@@ -348,15 +348,15 @@ export function BankAccountsSection({
                         title={
                           wallets.length === 0 ? 'Link an external wallet above first' : undefined
                         }
-                        className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-60"
+                        className="whitespace-nowrap rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors enabled:group-hover:border-[#163300] enabled:group-hover:bg-[#163300] enabled:group-hover:text-[#9FE870] disabled:pointer-events-none disabled:border-line disabled:bg-fog disabled:text-muted disabled:opacity-75"
                       >
                         {busyAction === `rail-${rowKey}`
                           ? 'Opening…'
                           : wallets.length === 0
-                            ? 'Link wallet first'
+                            ? 'Need wallet'
                             : isApproved
                               ? '+ Open'
-                              : 'Verify to unlock'}
+                              : 'Verify'}
                       </button>
                     </div>
                   )}
