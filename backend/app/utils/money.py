@@ -1,6 +1,7 @@
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from app.config import Settings
 from app.core.errors import InvalidInputError
 
 
@@ -67,3 +68,15 @@ def get_transfer_fee(src: dict[str, Any], dst: dict[str, Any], field: str) -> De
     if src_amt > 0:
         return src_amt
     return _parse_optional_fee(dst.get(field))
+
+
+def apply_application_fees(
+    target: dict[str, Any],
+    settings: Settings,
+    *,
+    fee_bps: int | None = None,
+) -> None:
+    """Inject non-zero platform application fee bps onto a Due request leg or payload."""
+    eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
+    if eff_bps != 0:
+        target["applicationFeeBps"] = eff_bps

@@ -6,7 +6,7 @@ from uuid import UUID
 from app.config import Settings
 from app.core.errors import InvalidInputError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
-from app.services.pricing import apply_application_fees
+from app.utils.money import apply_application_fees
 
 
 @dataclass(frozen=True)

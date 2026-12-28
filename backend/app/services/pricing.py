@@ -9,7 +9,7 @@ from app.clients.due import DueClient, require_field
 from app.config import Settings
 from app.db.profiles import get_profile
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
-from app.utils.money import format_decimal, parse_amount, parse_decimal
+from app.utils.money import apply_application_fees, format_decimal, parse_amount, parse_decimal
 
 
 def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
@@ -33,18 +33,6 @@ async def get_user_fee(user_id: UUID, settings: Settings) -> int:
     if profile is None:
         return settings.default_app_fee_bps
     return profile.app_fee_bps
-
-
-def apply_application_fees(
-    target: dict[str, Any],
-    settings: Settings,
-    *,
-    fee_bps: int | None = None,
-) -> None:
-    """Inject non-zero platform application fee bps onto a Due request leg or payload."""
-    eff_bps = settings.default_app_fee_bps if fee_bps is None else fee_bps
-    if eff_bps != 0:
-        target["applicationFeeBps"] = eff_bps
 
 
 def build_quote_body(
