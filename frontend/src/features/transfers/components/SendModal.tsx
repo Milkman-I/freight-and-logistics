@@ -364,7 +364,7 @@ export function SendModal({
                   }}
                   options={recipients.map((r) => ({
                     value: r.id,
-                    label: `${r.label || 'Recipient'} (${r.schema || 'bank'})`,
+                    label: r.label || 'Recipient',
                   }))}
                 />
               )}

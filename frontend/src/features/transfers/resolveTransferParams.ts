@@ -10,7 +10,18 @@ import type {
   RecipientRow,
   WalletRow,
 } from '../../types/money'
+import { currencyFlagUrl } from '../../utils/accounts'
 import { formatWalletLabel } from '../../utils/format'
+
+type OptionItem = { value: string; label: string; icon?: string }
+
+function formatRailShort(rail: string): string {
+  return rail
+    .replace(/_local$/i, '')
+    .replace(/_/g, ' ')
+    .trim()
+    .toUpperCase()
+}
 
 export type ResolveTransferParamsInput = {
   wallets: WalletRow[]
@@ -33,9 +44,9 @@ export type ResolvedTransferParams = {
   isCryptoRecipient: boolean
   purposeCodeOptions: string[]
   effectivePurposeCode: string
-  cryptoTokenOptions: { value: string; label: string }[]
+  cryptoTokenOptions: OptionItem[]
   effectiveCryptoToken: string
-  payFromOptions: { value: string; label: string }[]
+  payFromOptions: OptionItem[]
   effectiveSourceValue: string
   isFiatSource: boolean
   dstRail: string
@@ -90,13 +101,13 @@ export function resolveTransferParams({
   }
 
   const targetRail = recSchemaValue === 'evm' ? settlementRail : recSchemaValue
-  const cryptoTokenOptions = Array.from(
+  const cryptoTokenOptions: OptionItem[] = Array.from(
     new Set(
       quoteRails
         .filter((r) => (isCryptoRecipient ? r.rail === targetRail : !bankRailSet.has(r.rail)))
         .map((r) => r.currency),
     ),
-  ).map((t) => ({ value: t, label: t }))
+  ).map((t) => ({ value: t, label: t, icon: currencyFlagUrl(t) ?? undefined }))
 
   const preferredCurrency = settlementCurrency.toUpperCase()
   const effectiveCryptoToken =
@@ -106,17 +117,26 @@ export function resolveTransferParams({
         cryptoTokenOptions[0]?.value ??
         preferredCurrency)
 
-  const walletOpts = wallets.map((w) => ({
+  const walletIcon = currencyFlagUrl(settlementCurrency) ?? undefined
+  const walletOpts: OptionItem[] = wallets.map((w) => ({
     value: w.id,
     label: formatWalletLabel(w, { includeAddress: true }),
+    icon: walletIcon,
   }))
-  const fiatOpts = sourceRails
-    .filter((r) => bankRailSet.has(r.rail))
-    .map((r) => ({
+  const bankSources = sourceRails.filter((r) => bankRailSet.has(r.rail))
+  const currencyCounts = new Map<string, number>()
+  for (const r of bankSources) {
+    currencyCounts.set(r.currency, (currencyCounts.get(r.currency) ?? 0) + 1)
+  }
+  const fiatOpts: OptionItem[] = bankSources.map((r) => {
+    const duplicate = (currencyCounts.get(r.currency) ?? 0) > 1
+    return {
       value: `__fiat__:${r.rail}:${r.currency}`,
-      label: `Bank transfer (${r.label})`,
-    }))
-  const payFromOptions = [...walletOpts, ...fiatOpts]
+      label: duplicate ? `${r.currency} · ${formatRailShort(r.rail)}` : r.currency,
+      icon: currencyFlagUrl(r.currency) ?? undefined,
+    }
+  })
+  const payFromOptions: OptionItem[] = [...walletOpts, ...fiatOpts]
 
   const effectiveSourceValue =
     sourceWalletId && payFromOptions.some((o) => o.value === sourceWalletId)

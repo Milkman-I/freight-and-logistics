@@ -138,8 +138,8 @@ describe('resolveTransferParams', () => {
     })
 
     expect(res.cryptoTokenOptions).toEqual([
-      { value: 'USDC', label: 'USDC' },
-      { value: 'USDT', label: 'USDT' },
+      { value: 'USDC', label: 'USDC', icon: '/tokens/usdc.svg' },
+      { value: 'USDT', label: 'USDT', icon: '/tokens/usdt.svg' },
     ])
     expect(res.effectiveCryptoToken).toBe('USDT')
     expect(res.dstCurrency).toBe('USDT')
