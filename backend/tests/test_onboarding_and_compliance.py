@@ -192,8 +192,8 @@ async def test_compliance_endorsements_tasks_links_and_path_traversal_guard(
 
     # Monotonic submission status: completed never downgrades back to open
     compliance_svc = ComplianceService(due=env.due_client, settings=env.settings)
-    await compliance_svc.upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
-    await compliance_svc.upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
+    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
+    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
 
     respx.get(f"{DUE_SANDBOX_URL}/v1/information_requests").mock(
         return_value=httpx.Response(200, json=[])

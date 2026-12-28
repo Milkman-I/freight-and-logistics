@@ -74,7 +74,6 @@ _PATCHED_MODULES: tuple[str, ...] = (
     "app.services.transfers",
     "app.services.virtual_accounts",
     "app.services.wallets",
-    "app.services.webhooks",
 )
 
 

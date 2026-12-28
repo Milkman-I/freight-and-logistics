@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -30,7 +29,6 @@ from app.schemas.virtual_accounts import CreateVirtualAccountRequest, VirtualAcc
 from app.services.compliance import ComplianceService
 from app.services.pricing import get_user_fee
 from app.services.wallets import WalletService
-from app.utils.datetime import parse_iso_datetime
 
 
 class VirtualAccountService:
@@ -295,13 +293,12 @@ class VirtualAccountService:
             None,
         )
 
-    async def upsert_virtual_account(
+    async def _upsert_virtual_account(
         self,
         user_id: UUID,
         virtual_account: dict[str, Any],
         *,
         wallet_id: UUID | None = None,
-        source_updated_at: datetime | None = None,
     ) -> VirtualAccount:
         """Normalize and upsert a Due virtual account row into PostgreSQL."""
         fields = self.extract_va_fields(virtual_account, wallet_id=wallet_id)
@@ -314,24 +311,7 @@ class VirtualAccountService:
         return await save_virtual_account(
             user_id=user_id,
             wallet_id=resolved_wallet_id,
-            source_updated_at=source_updated_at
-            or parse_iso_datetime(virtual_account.get("updatedAt")),
             **fields,
-        )
-
-    async def _upsert_virtual_account(
-        self,
-        user_id: UUID,
-        virtual_account: dict[str, Any],
-        *,
-        wallet_id: UUID | None = None,
-        source_updated_at: datetime | None = None,
-    ) -> VirtualAccount:
-        return await self.upsert_virtual_account(
-            user_id,
-            virtual_account,
-            wallet_id=wallet_id,
-            source_updated_at=source_updated_at,
         )
 
     async def _load_and_refresh_virtual_account(
@@ -350,15 +330,11 @@ class VirtualAccountService:
         if (
             refresh or row.status == VirtualAccountStatus.PENDING or not row.details
         ) and row.due_va_key:
-            sync_started_at = datetime.now(UTC)
             virtual_account = await self._due.get_object(
                 f"/v1/virtual_accounts/{row.due_va_key}",
                 account_id=due_account_id,
             )
-            va_ts = parse_iso_datetime(virtual_account.get("updatedAt")) or sync_started_at
-            row = await self.upsert_virtual_account(
-                user.id, virtual_account, source_updated_at=va_ts
-            )
+            row = await self._upsert_virtual_account(user.id, virtual_account)
         return row, due_account_id
 
     # --- Public Virtual Accounts API ---
@@ -373,15 +349,11 @@ class VirtualAccountService:
         _, due_account_id = await require_due_account(user)
 
         if sync:
-            sync_started_at = datetime.now(UTC)
             for virtual_account in await self._due.paginate_items(
                 "/v1/virtual_accounts/list", account_id=due_account_id
             ):
                 if virtual_account.get("key"):
-                    va_ts = parse_iso_datetime(virtual_account.get("updatedAt")) or sync_started_at
-                    await self.upsert_virtual_account(
-                        user.id, virtual_account, source_updated_at=va_ts
-                    )
+                    await self._upsert_virtual_account(user.id, virtual_account)
 
         rows = await list_user_virtual_accounts(user.id)
         return [VirtualAccountResponse.model_validate(r) for r in rows]

@@ -21,7 +21,6 @@ from app.routers import (
     transfers,
     virtual_accounts,
     wallets,
-    webhooks,
 )
 
 
@@ -60,7 +59,6 @@ def create_app() -> FastAPI:
     app.include_router(virtual_accounts.router)
     app.include_router(recipients.router)
     app.include_router(transfers.router)
-    app.include_router(webhooks.router)
     app.include_router(sandbox.router)
     app.include_router(admin.router)
     return app

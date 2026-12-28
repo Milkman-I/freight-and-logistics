@@ -31,16 +31,6 @@ async def get_profile_by_canonical_email(canonical_email: str) -> Profile | None
         raise translate_db_error(exc) from exc
 
 
-async def get_profile_by_due_account(due_account_id: str) -> Profile | None:
-    """Fetch a profile by its Due Network account ID."""
-    try:
-        async with session_scope() as session:
-            stmt = select(Profile).where(Profile.due_account_id == due_account_id)
-            return await session.scalar(stmt)
-    except SQLAlchemyError as exc:
-        raise translate_db_error(exc) from exc
-
-
 async def list_profiles(
     *,
     search: str | None = None,

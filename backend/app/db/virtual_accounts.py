@@ -8,7 +8,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.enums import VirtualAccountStatus
 from app.db.models import VirtualAccount
 from app.db.session import session_scope, translate_db_error
-from app.utils.datetime import ensure_utc, is_older_event
 
 
 async def list_user_virtual_accounts(user_id: UUID) -> list[VirtualAccount]:
@@ -90,23 +89,17 @@ async def save_virtual_account(
     bank_name: str | None = None,
     beneficiary_name: str | None = None,
     details: dict[str, Any] | None = None,
-    source_updated_at: datetime | None = None,
 ) -> VirtualAccount:
-    """Upsert a virtual account on due_va_key, ignoring stale updates."""
-    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
+    """Upsert a virtual account on due_va_key, preserving existing wallet_id if None."""
     try:
         async with session_scope() as session:
             existing = await session.scalar(
-                select(VirtualAccount)
-                .where(
+                select(VirtualAccount).where(
                     VirtualAccount.user_id == user_id,
                     VirtualAccount.due_va_key == due_va_key,
                 )
-                .with_for_update()
             )
             if existing is not None:
-                if is_older_event(norm_source_ts, existing.source_updated_at):
-                    return existing
                 existing.schema_in = schema_in
                 existing.currency_in = currency_in
                 existing.rail_out = rail_out
@@ -123,8 +116,6 @@ async def save_virtual_account(
                 existing.bank_name = bank_name
                 existing.beneficiary_name = beneficiary_name
                 existing.details = details
-                if norm_source_ts is not None:
-                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 va = existing
             else:
@@ -146,7 +137,6 @@ async def save_virtual_account(
                     bank_name=bank_name,
                     beneficiary_name=beneficiary_name,
                     details=details,
-                    source_updated_at=norm_source_ts,
                 )
                 session.add(va)
 

@@ -5,9 +5,6 @@ from functools import lru_cache
 from uuid import UUID, uuid4
 
 import jwt
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
@@ -118,22 +115,3 @@ def generate_opaque_token() -> tuple[str, str]:
     """Generate a high-entropy opaque token and its SHA-256 hex digest."""
     raw = secrets.token_urlsafe(48)
     return raw, hash_opaque_token(raw)
-
-
-def verify_due_webhook_signature(
-    raw_body: bytes,
-    signature_hex: str,
-    public_key_pem: str,
-) -> bool:
-    """Verify Due's Ed25519 X-Webhook-Signature header over exact raw request bytes."""
-    if not signature_hex.strip() or not public_key_pem.strip():
-        return False
-    try:
-        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
-        if not isinstance(key, Ed25519PublicKey):
-            return False
-        signature = bytes.fromhex(signature_hex.strip())
-        key.verify(signature, raw_body)
-        return True
-    except (ValueError, TypeError, InvalidSignature):
-        return False
