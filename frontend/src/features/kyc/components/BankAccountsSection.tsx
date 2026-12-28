@@ -45,6 +45,7 @@ function OptionalEndorsementControl({
   opt,
   rail,
   busyAction,
+  hasWallet,
   compact = false,
   onRequestEndorsement,
   onResumeTask,
@@ -52,6 +53,7 @@ function OptionalEndorsementControl({
   opt: OptionalEndorsementState | null
   rail: AvailableBankChannel | undefined
   busyAction: string | null
+  hasWallet: boolean
   compact?: boolean
   onRequestEndorsement: (code: string, rail: AvailableBankChannel) => void
   onResumeTask: (task: ComplianceTask) => void
@@ -84,8 +86,12 @@ function OptionalEndorsementControl({
       <button
         type="button"
         onClick={() => onRequestEndorsement(opt.code, rail)}
-        disabled={busyAction !== null}
-        title="Request a bank account in your own name"
+        disabled={busyAction !== null || !hasWallet}
+        title={
+          hasWallet
+            ? 'Request a bank account in your own name'
+            : 'Link an external wallet above first'
+        }
         className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-muted transition-colors hover:border-moss hover:text-moss disabled:pointer-events-none disabled:opacity-50 dark:hover:border-lime dark:hover:text-lime`}
       >
         {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : '+ Named IBAN'}
@@ -156,7 +162,7 @@ export function BankAccountsSection({
           <StatusPill tone="warn">Wallet required</StatusPill>
           <p className="text-xs font-medium leading-relaxed text-ink">
             Link an external wallet in the <strong>Settlement Wallets</strong> section above before
-            opening a bank account. You can still complete verification below in the meantime.
+            verifying or opening a bank account.
           </p>
         </div>
       ) : (
@@ -218,6 +224,7 @@ export function BankAccountsSection({
                       opt={opt}
                       rail={fallbackRail}
                       busyAction={busyAction}
+                      hasWallet={wallets.length > 0}
                       compact
                       onRequestEndorsement={onRequestEndorsement}
                       onResumeTask={onResumeTask}
@@ -338,27 +345,26 @@ export function BankAccountsSection({
                         opt={opt}
                         rail={rail}
                         busyAction={busyAction}
+                        hasWallet={wallets.length > 0}
                         onRequestEndorsement={onRequestEndorsement}
                         onResumeTask={onResumeTask}
                       />
                       <button
                         type="button"
                         onClick={() => setPendingRail(rail)}
-                        disabled={busyAction !== null || (isApproved && wallets.length === 0)}
+                        disabled={busyAction !== null || wallets.length === 0}
                         title={
-                          isApproved && wallets.length === 0
-                            ? 'Link an external wallet above first'
-                            : undefined
+                          wallets.length === 0 ? 'Link an external wallet above first' : undefined
                         }
                         className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-60"
                       >
                         {busyAction === `rail-${rowKey}`
                           ? 'Opening…'
-                          : isApproved
-                            ? wallets.length === 0
-                              ? 'Link wallet first'
-                              : '+ Open'
-                            : 'Verify to unlock'}
+                          : wallets.length === 0
+                            ? 'Link wallet first'
+                            : isApproved
+                              ? '+ Open'
+                              : 'Verify to unlock'}
                       </button>
                     </div>
                   )}
