@@ -63,10 +63,14 @@ export function LivePill({ syncing }: { syncing: boolean }) {
       className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
       aria-live="polite"
     >
-      <span
-        className={`h-2 w-2 rounded-full bg-[#5B8A1E] ${syncing ? 'animate-pulse' : ''}`}
-        aria-hidden
-      />
+      <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center" aria-hidden>
+        <span
+          className={`absolute inline-flex h-full w-full rounded-full bg-[#5B8A1E] opacity-75 dark:bg-lime ${
+            syncing ? 'animate-ping' : 'animate-ping [animation-duration:2s]'
+          } motion-reduce:animate-none`}
+        />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-[#5B8A1E] dark:bg-lime" />
+      </span>
       {syncing ? 'Auto-syncing' : 'Live'}
     </span>
   )
