@@ -15,7 +15,7 @@ type Options = {
 
 export function useAutoSync(
   loadFn: (sync: boolean) => Promise<void>,
-  { hasCache = false, intervalMs = 10_000, pollEnabled = true, cooldownMs = 5_000 }: Options = {},
+  { hasCache = false, intervalMs = 60_000, pollEnabled = true, cooldownMs = 60_000 }: Options = {},
 ) {
   const [syncing, setSyncing] = useState(false)
   const mountedRef = useRef(true)
@@ -70,7 +70,7 @@ export function useAutoSync(
   )
 
   useEffect(() => {
-    void run(true, !hasCacheRef.current)
+    void run(false, true)
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') void run(true, false)

@@ -176,7 +176,7 @@ export function useKycWorkspace(userId: string) {
 
   const { run: reload } = useAutoSync(fetchSnapshot, {
     hasCache: Boolean(initialCache),
-    intervalMs: 10_000,
+    intervalMs: 60_000,
     pollEnabled: hasDueAccount && (!verified || hasPendingRail),
   })
 
