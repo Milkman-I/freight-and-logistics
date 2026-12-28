@@ -1,11 +1,10 @@
 /* ============================================================
    BalanceHeroCard — clean flat wallet balance card on Dashboard.
+   Displays only the configured default settlement coin & chain.
    ============================================================ */
 
-import { useState } from 'react'
 import { Icon, ICONS } from '../../../components/icons'
 import { PillButton } from '../../../components/ui'
-import { money } from '../../../utils/format'
 
 function formatRailBadge(rail: string): string {
   const clean = rail.trim().toLowerCase()
@@ -32,7 +31,6 @@ export function BalanceHeroCard({
   settlementRail,
   settlementCurrency,
   totalBalance,
-  balanceEntries,
   isVerified,
   onSendMoney,
   onOpenKyc,
@@ -40,21 +38,14 @@ export function BalanceHeroCard({
   settlementRail: string
   settlementCurrency: string
   totalBalance: string
-  balanceEntries: [string, number][]
   isVerified: boolean
   onSendMoney: () => void
   onOpenKyc: () => void
 }) {
-  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null)
-
-  const defaultEntry =
-    balanceEntries.find(([c]) => c === settlementCurrency.toUpperCase()) ?? balanceEntries[0]
-  const activeEntry =
-    (selectedCurrency ? balanceEntries.find(([c]) => c === selectedCurrency) : undefined) ??
-    defaultEntry
-  const activeCurrency = activeEntry?.[0] ?? settlementCurrency.toUpperCase()
-  const rawFormatted = activeEntry ? money(activeEntry[1], activeEntry[0]) : totalBalance
-  const { value: displayValue, code: displayCode } = splitMoneyParts(rawFormatted, activeCurrency)
+  const { value: displayValue, code: displayCode } = splitMoneyParts(
+    totalBalance,
+    settlementCurrency,
+  )
 
   return (
     <div className="rounded-[28px] border border-line bg-[#163300] p-6 text-[#F4FAEB] dark:bg-fog dark:text-ink">
@@ -79,34 +70,11 @@ export function BalanceHeroCard({
             </span>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#C9E3AE] dark:text-muted">
-            {balanceEntries.length === 0 ? (
-              <span>
-                {isVerified
-                  ? 'Ready to receive · deposits settle automatically to your wallet.'
-                  : 'Complete verification to activate receiving bank accounts.'}
-              </span>
-            ) : (
-              balanceEntries.map(([c, amt]) => {
-                const isSelected = activeEntry?.[0] === c
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => setSelectedCurrency(c)}
-                    className={`rounded-full border px-3 py-1 font-semibold tabular-nums transition-colors ${
-                      isSelected
-                        ? 'border-[#9FE870] bg-[#244711] text-[#F4FAEB] dark:border-lime dark:bg-spring dark:text-ink'
-                        : 'border-white/15 bg-[#12260A] text-[#C9E3AE] hover:border-[#9FE870]/60 dark:border-line dark:bg-paper dark:text-muted'
-                    }`}
-                  >
-                    {money(amt, c)}
-                  </button>
-                )
-              })
-            )}
-          </div>
+          <p className="mt-3 text-xs text-[#C9E3AE] dark:text-muted">
+            {isVerified
+              ? 'Ready to receive · deposits settle automatically to your wallet.'
+              : 'Complete verification to activate receiving bank accounts.'}
+          </p>
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-5 dark:border-line">

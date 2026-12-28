@@ -152,16 +152,7 @@ export function useDashboardData(userId: string) {
   const payoutCurrency = runtimeConfig?.default_payout_currency || settlementCurrency
 
   const balanceEntries = Object.entries(balances)
-  const primaryCurrency =
-    balances[settlementCurrency.toUpperCase()] !== undefined
-      ? settlementCurrency.toUpperCase()
-      : balances.USDC !== undefined
-        ? 'USDC'
-        : balances.EURC !== undefined
-          ? 'EURC'
-          : balances.USD !== undefined
-            ? 'USD'
-            : (balanceEntries[0]?.[0] ?? settlementCurrency.toUpperCase())
+  const primaryCurrency = settlementCurrency.toUpperCase()
   const totalBalance = money(balances[primaryCurrency] ?? 0, primaryCurrency)
 
   const chip = useMemo(() => {

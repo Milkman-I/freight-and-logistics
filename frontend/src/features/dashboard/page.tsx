@@ -53,7 +53,6 @@ export function Dashboard({ session }: { session: AuthSession }) {
     handleCheckMicroDeposits,
     inflowYearUsd,
     outflowYearUsd,
-    balanceEntries,
     totalBalance,
     chip,
     isBlocked,
@@ -162,7 +161,6 @@ export function Dashboard({ session }: { session: AuthSession }) {
                 settlementRail={settlementRail}
                 settlementCurrency={settlementCurrency}
                 totalBalance={totalBalance}
-                balanceEntries={balanceEntries}
                 isVerified={isVerified}
                 onSendMoney={() => setShowSend(true)}
                 onOpenKyc={openKyc}
