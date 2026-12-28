@@ -423,11 +423,46 @@ export function useKycWorkspace(userId: string) {
 
   async function handleOpenBankAccount(rail: AvailableBankChannel) {
     setNotice(null)
-    if (!selectedWalletId) {
-      setNotice({ kind: 'error', message: 'Create or link a settlement wallet first.' })
+    const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+    const missingCode = rail.endorsements_required.find(
+      (code) => !endorsements.some((e) => e.code === code && e.status === 'approved'),
+    )
+    if (missingCode) {
+      setBusyAction(`rail-${rail.schema_in}-${rail.currency_in}`)
+      try {
+        await runEndorsementLinkFlow({
+          code: missingCode,
+          submissionMessage: `Complete the short ${rail.currency_in} verification step in the new tab — status updates automatically.`,
+          onApproved: async () => {
+            if (selectedWalletId) {
+              await createVirtualAccount({
+                wallet_id: selectedWalletId,
+                schema_in: rail.schema_in,
+                currency_in: rail.currency_in,
+                currency_out: rail.currency_out,
+              })
+            }
+          },
+          approvedMessage: selectedWalletId
+            ? `${meta.title} opened.`
+            : `${meta.title} verified — link a settlement wallet above to open your account.`,
+          requestedMessage: `${meta.title} access requested — your account will unlock automatically once approved.`,
+        })
+      } catch (reqErr) {
+        setNotice({
+          kind: 'error',
+          message:
+            reqErr instanceof Error ? reqErr.message : `Could not request ${meta.title} access.`,
+        })
+      } finally {
+        setBusyAction(null)
+      }
       return
     }
-    const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+    if (!selectedWalletId) {
+      setNotice({ kind: 'error', message: 'Link a settlement wallet above first.' })
+      return
+    }
     setBusyAction(`rail-${rail.schema_in}-${rail.currency_in}`)
     try {
       await createVirtualAccount({

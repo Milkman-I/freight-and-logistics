@@ -340,7 +340,12 @@ export function BankAccountsSection({
                       <button
                         type="button"
                         onClick={() => setPendingRail(rail)}
-                        disabled={busyAction !== null || wallets.length === 0}
+                        disabled={busyAction !== null || (isApproved && wallets.length === 0)}
+                        title={
+                          isApproved && wallets.length === 0
+                            ? 'Link a settlement wallet above first'
+                            : undefined
+                        }
                         className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
                       >
                         {busyAction === `rail-${rowKey}`
