@@ -148,6 +148,12 @@ class Profile(Base):
     tos_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_kyc_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_tos_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -289,6 +295,9 @@ class Endorsement(Base):
         default=EndorsementStatus.REQUESTED.value,
         server_default=EndorsementStatus.REQUESTED.value,
     )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -332,6 +341,9 @@ class InformationRequest(Base):
         nullable=False,
         default=RfiStatus.REQUESTED.value,
         server_default=RfiStatus.REQUESTED.value,
+    )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -377,6 +389,9 @@ class ComplianceSubmission(Base):
         nullable=False,
         default=SubmissionStatus.OPEN.value,
         server_default=SubmissionStatus.OPEN.value,
+    )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -435,6 +450,9 @@ class VirtualAccount(Base):
         nullable=False,
         default=VirtualAccountStatus.PENDING.value,
         server_default=VirtualAccountStatus.PENDING.value,
+    )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -564,6 +582,9 @@ class Transfer(Base):
     counterparty: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     category: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -573,4 +594,26 @@ class Transfer(Base):
         default=_utc_now,
         onupdate=_utc_now,
         server_default=func.now(),
+    )
+
+
+class WebhookEvent(Base):
+    """Audit and deduplication log for inbound Due Network webhooks."""
+
+    __tablename__ = "webhook_events"
+
+    id: Mapped[int] = mapped_column(
+        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
+    )
+    provider_event_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    processed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )

@@ -8,7 +8,17 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.enums import TransferDirection, TransferStatus
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
-from app.utils.datetime import ensure_utc
+from app.utils.datetime import ensure_utc, is_older_event
+
+_TERMINAL_TRANSFER_STATUSES: frozenset[str] = frozenset(
+    {
+        TransferStatus.SETTLED,
+        TransferStatus.COMPLETED,
+        TransferStatus.PAYMENT_PROCESSED,
+        TransferStatus.REFUND_PROCESSED,
+        TransferStatus.LIMIT_REJECTED,
+    }
+)
 
 
 async def list_user_transfers(user_id: UUID, *, limit: int = 200) -> list[Transfer]:
@@ -108,22 +118,32 @@ async def save_transfer(
     external_id: str | None = None,
     usd_equivalent: Decimal | None = None,
     category: str | None = None,
+    source_updated_at: datetime | None = None,
 ) -> Transfer:
-    """Upsert a transfer on due_transfer_id while preserving unset optional metadata."""
+    """Upsert a transfer on due_transfer_id, ignoring stale or regressing updates."""
+    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
     try:
         async with session_scope() as session:
             normalized_expires = ensure_utc(expires_at) if expires_at is not None else None
             existing = await session.scalar(
-                select(Transfer).where(
+                select(Transfer)
+                .where(
                     Transfer.user_id == user_id,
                     Transfer.due_transfer_id == due_transfer_id,
                 )
+                .with_for_update()
             )
             if existing is not None:
+                if is_older_event(norm_source_ts, existing.source_updated_at):
+                    return existing
                 existing.direction = direction
                 existing.amount = amount
                 existing.currency = currency
-                existing.status = status
+                if (
+                    existing.status not in _TERMINAL_TRANSFER_STATUSES
+                    or status in _TERMINAL_TRANSFER_STATUSES
+                ):
+                    existing.status = status
                 existing.fee = fee
                 existing.app_fee = app_fee
                 existing.description = description
@@ -143,6 +163,8 @@ async def save_transfer(
                     existing.usd_equivalent = usd_equivalent
                 if category is not None:
                     existing.category = category
+                if norm_source_ts is not None:
+                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 transfer = existing
             else:
@@ -167,6 +189,7 @@ async def save_transfer(
                     external_id=external_id,
                     usd_equivalent=usd_equivalent,
                     category=category if category is not None else "",
+                    source_updated_at=norm_source_ts,
                 )
                 session.add(transfer)
 

@@ -114,6 +114,9 @@ class TransferStatus(StrEnum):
     """Known transfer statuses checked by limit enforcement and sync logic."""
 
     AWAITING_FUNDS = "awaiting_funds"
+    SETTLED = "settled"
+    COMPLETED = "completed"
+    PAYMENT_PROCESSED = "payment_processed"
     LIMIT_REJECTED = "limit_rejected"
     FAILED = "failed"
     CANCELED = "canceled"

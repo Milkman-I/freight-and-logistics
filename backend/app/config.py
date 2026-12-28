@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     # Optional separate dev (sandbox) and live (production) credentials
     due_dev_api_key: str = ""
     due_live_api_key: str = ""
+    due_webhook_public_key_pem: str = ""
+    due_dev_webhook_public_key_pem: str = ""
+    due_live_webhook_public_key_pem: str = ""
 
     default_settlement_rail: str = ""
     default_settlement_currency: str = ""
@@ -105,6 +108,12 @@ class Settings(BaseSettings):
             scoped = getattr(self, f"{prefix}api_key")
             if scoped:
                 self.due_api_key = scoped
+        if not self.due_webhook_public_key_pem.strip():
+            scoped_pem = getattr(self, f"{prefix}webhook_public_key_pem")
+            if scoped_pem:
+                self.due_webhook_public_key_pem = scoped_pem
+        if "\\n" in self.due_webhook_public_key_pem:
+            self.due_webhook_public_key_pem = self.due_webhook_public_key_pem.replace("\\n", "\n")
 
     @model_validator(mode="after")
     def _apply_mode_defaults(self) -> Self:

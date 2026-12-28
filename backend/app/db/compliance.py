@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.enums import SubmissionStatus
 from app.db.models import ComplianceSubmission, Endorsement, InformationRequest
 from app.db.session import session_scope, translate_db_error
+from app.utils.datetime import ensure_utc, is_older_event
 
 
 async def get_user_submission(
@@ -47,23 +48,31 @@ async def save_submission(
     subject_kind: str | None = None,
     is_video_id: bool = False,
     due_rfi_id: str | None = None,
+    source_updated_at: datetime | None = None,
 ) -> ComplianceSubmission:
-    """Upsert a compliance submission on due_submission_id, preserving due_rfi_id if None."""
+    """Upsert a compliance submission on due_submission_id, ignoring stale updates."""
+    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
     try:
         async with session_scope() as session:
             existing = await session.scalar(
-                select(ComplianceSubmission).where(
+                select(ComplianceSubmission)
+                .where(
                     ComplianceSubmission.user_id == user_id,
                     ComplianceSubmission.due_submission_id == due_submission_id,
                 )
+                .with_for_update()
             )
             if existing is not None:
+                if is_older_event(norm_source_ts, existing.source_updated_at):
+                    return existing
                 existing.status = status
                 existing.preset_code = preset_code
                 existing.subject_kind = subject_kind
                 existing.is_video_id = is_video_id
                 if due_rfi_id is not None:
                     existing.due_rfi_id = due_rfi_id
+                if norm_source_ts is not None:
+                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 submission = existing
             else:
@@ -75,6 +84,7 @@ async def save_submission(
                     subject_kind=subject_kind,
                     is_video_id=is_video_id,
                     due_rfi_id=due_rfi_id,
+                    source_updated_at=norm_source_ts,
                 )
                 session.add(submission)
 
@@ -119,17 +129,23 @@ async def save_rfi(
     subject_id: str | None = None,
     active_submission_id: str | None = None,
     attempt_count: int = 1,
+    source_updated_at: datetime | None = None,
 ) -> InformationRequest:
-    """Upsert an information request (RFI) on due_rfi_id."""
+    """Upsert an information request (RFI) on due_rfi_id, ignoring stale updates."""
+    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
     try:
         async with session_scope() as session:
             existing = await session.scalar(
-                select(InformationRequest).where(
+                select(InformationRequest)
+                .where(
                     InformationRequest.user_id == user_id,
                     InformationRequest.due_rfi_id == due_rfi_id,
                 )
+                .with_for_update()
             )
             if existing is not None:
+                if is_older_event(norm_source_ts, existing.source_updated_at):
+                    return existing
                 existing.kind = kind
                 existing.status = status
                 existing.preset_code = preset_code
@@ -137,6 +153,8 @@ async def save_rfi(
                 existing.subject_id = subject_id
                 existing.active_submission_id = active_submission_id
                 existing.attempt_count = attempt_count
+                if norm_source_ts is not None:
+                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 rfi = existing
             else:
@@ -150,6 +168,7 @@ async def save_rfi(
                     subject_id=subject_id,
                     active_submission_id=active_submission_id,
                     attempt_count=attempt_count,
+                    source_updated_at=norm_source_ts,
                 )
                 session.add(rfi)
 
@@ -183,18 +202,26 @@ async def save_endorsement(
     user_id: UUID,
     code: str,
     status: str,
+    source_updated_at: datetime | None = None,
 ) -> Endorsement:
-    """Upsert an endorsement row on (user_id, code)."""
+    """Upsert an endorsement row on (user_id, code), ignoring stale updates."""
+    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
     try:
         async with session_scope() as session:
             existing = await session.scalar(
-                select(Endorsement).where(
+                select(Endorsement)
+                .where(
                     Endorsement.user_id == user_id,
                     Endorsement.code == code,
                 )
+                .with_for_update()
             )
             if existing is not None:
+                if is_older_event(norm_source_ts, existing.source_updated_at):
+                    return existing
                 existing.status = status
+                if norm_source_ts is not None:
+                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 endorsement = existing
             else:
@@ -202,6 +229,7 @@ async def save_endorsement(
                     user_id=user_id,
                     code=code,
                     status=status,
+                    source_updated_at=norm_source_ts,
                 )
                 session.add(endorsement)
 

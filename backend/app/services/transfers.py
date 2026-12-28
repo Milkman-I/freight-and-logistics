@@ -199,7 +199,7 @@ class TransferService:
             sweep_map[va.due_va_id] = (va.wallet_id, category)
         return sweep_map
 
-    async def _upsert_transfer(
+    async def upsert_transfer(
         self,
         user_id: UUID,
         transfer: dict[str, Any],
@@ -210,8 +210,9 @@ class TransferService:
         external_id: str | None = None,
         usd_equivalent: Decimal | str | None = None,
         category: str | None = None,
+        source_updated_at: datetime | None = None,
     ) -> Transfer:
-        """Upsert a Due transfer record into PostgreSQL without overwriting unset metadata."""
+        """Upsert a Due transfer record into PostgreSQL without overwriting newer/unset metadata."""
         due_transfer_id = str(require_field(transfer, "id", context="transfer"))
         raw_src = transfer.get("source")
         raw_dst = transfer.get("destination")
@@ -246,6 +247,32 @@ class TransferService:
             external_id=resolved_external_id,
             usd_equivalent=resolved_usd,
             category=category,
+            source_updated_at=source_updated_at or parse_iso_datetime(transfer.get("updatedAt")),
+        )
+
+    async def _upsert_transfer(
+        self,
+        user_id: UUID,
+        transfer: dict[str, Any],
+        *,
+        direction: str,
+        wallet_id: UUID | None = None,
+        recipient_id: UUID | None = None,
+        external_id: str | None = None,
+        usd_equivalent: Decimal | str | None = None,
+        category: str | None = None,
+        source_updated_at: datetime | None = None,
+    ) -> Transfer:
+        return await self.upsert_transfer(
+            user_id,
+            transfer,
+            direction=direction,
+            wallet_id=wallet_id,
+            recipient_id=recipient_id,
+            external_id=external_id,
+            usd_equivalent=usd_equivalent,
+            category=category,
+            source_updated_at=source_updated_at,
         )
 
     # --- Due API, Pricing & Funding Helpers ---
@@ -583,6 +610,7 @@ class TransferService:
         _, due_account_id = await require_due_account(user)
 
         if sync:
+            sync_started_at = datetime.now(UTC)
             rejected_due_ids = await list_user_limit_rejected_due_ids(user.id)
             sweep_map: dict[str, tuple[UUID, str]] | None = None
             for transfer in await self._due.paginate_items(
@@ -608,12 +636,14 @@ class TransferService:
                     if sweep_map is None:
                         sweep_map = await self._load_va_sweep_map(user.id)
                     wallet_id, category = sweep_map.get(str(va_id), (None, ""))
-                await self._upsert_transfer(
+                tx_ts = parse_iso_datetime(transfer.get("updatedAt")) or sync_started_at
+                await self.upsert_transfer(
                     user.id,
                     transfer,
                     direction=direction,
                     wallet_id=wallet_id,
                     category=category or None,
+                    source_updated_at=tx_ts,
                 )
 
         rows = await list_user_transfers(user.id)

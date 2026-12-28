@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -40,6 +41,7 @@ from app.schemas.onboarding import (
     EndorsementSummary,
     HostedLinkResponse,
 )
+from app.utils.datetime import parse_iso_datetime
 from app.utils.validation import validate_schema_name
 
 logger = logging.getLogger(__name__)
@@ -215,13 +217,15 @@ class ComplianceService:
         base = self._settings.due_app_url.rstrip("/")
         return f"{base}/kyc_submissions/{submission_id}?token={quote(token, safe='')}"
 
-    async def _upsert_submission(
+    async def upsert_submission(
         self,
         user_id: UUID,
         submission: dict[str, Any],
         *,
         due_rfi_id: str | None = None,
+        source_updated_at: datetime | None = None,
     ) -> None:
+        """Upsert a compliance submission row, ignoring stale updates."""
         raw_id = submission.get("id")
         if not raw_id:
             return
@@ -247,6 +251,7 @@ class ComplianceService:
             subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
             is_video_id=self._find_video_id_check_id(submission) is not None,
             due_rfi_id=due_rfi_id,
+            source_updated_at=source_updated_at or parse_iso_datetime(submission.get("updatedAt")),
         )
 
     async def _persist_endorsement_items(self, user_id: UUID, res: dict[str, Any]) -> str | None:
@@ -265,7 +270,7 @@ class ComplianceService:
 
         for submission in [res.get("submission"), *(res.get("submissions") or [])]:
             if isinstance(submission, dict):
-                await self._upsert_submission(user_id, submission)
+                await self.upsert_submission(user_id, submission)
                 if open_sub_id is None and submission.get("status") == SubmissionStatus.OPEN:
                     raw_sub_id = submission.get("id")
                     open_sub_id = str(raw_sub_id) if raw_sub_id else None
@@ -281,26 +286,36 @@ class ComplianceService:
         user: CurrentUser,
         due_account_id: str,
     ) -> list[EndorsementSummary]:
+        sync_started_at = datetime.now(UTC)
         for rfi in await self._due.paginate_items(
             "/v1/information_requests", account_id=due_account_id
         ):
-            await self.upsert_rfi(user.id, rfi)
+            rfi_ts = parse_iso_datetime(rfi.get("updatedAt")) or sync_started_at
+            await self.upsert_rfi(user.id, rfi, source_updated_at=rfi_ts)
 
         for submission in await self._due.paginate_items(
             "/v1/kyc/submissions", account_id=due_account_id
         ):
-            await self._upsert_submission(user.id, submission)
+            sub_ts = parse_iso_datetime(submission.get("updatedAt")) or sync_started_at
+            await self.upsert_submission(user.id, submission, source_updated_at=sub_ts)
 
         return await self.sync_endorsements(user, due_account_id=due_account_id)
 
     # --- Public Compliance API ---
 
-    async def upsert_rfi(self, user_id: UUID, rfi: dict[str, Any]) -> None:
+    async def upsert_rfi(
+        self,
+        user_id: UUID,
+        rfi: dict[str, Any],
+        *,
+        source_updated_at: datetime | None = None,
+    ) -> None:
         """Upsert an information request and any nested submission."""
         raw_id = rfi.get("id")
         if not raw_id:
             return
         rfi_id = str(raw_id)
+        resolved_ts = source_updated_at or parse_iso_datetime(rfi.get("updatedAt"))
 
         submissions = rfi.get("submissions") or []
         attempt_count = len(submissions) if isinstance(submissions, list) and submissions else 1
@@ -308,7 +323,12 @@ class ComplianceService:
         nested_submission = rfi.get("submission")
         if isinstance(nested_submission, dict):
             raw_active_sub = raw_active_sub or nested_submission.get("id")
-            await self._upsert_submission(user_id, nested_submission, due_rfi_id=rfi_id)
+            await self.upsert_submission(
+                user_id,
+                nested_submission,
+                due_rfi_id=rfi_id,
+                source_updated_at=resolved_ts,
+            )
 
         subject = rfi.get("subject")
         subject_dict = subject if isinstance(subject, dict) else {}
@@ -326,6 +346,7 @@ class ComplianceService:
             subject_id=str(raw_subject_id) if raw_subject_id is not None else None,
             active_submission_id=str(raw_active_sub) if raw_active_sub is not None else None,
             attempt_count=attempt_count,
+            source_updated_at=resolved_ts,
         )
 
     async def count_open_compliance_tasks(self, user_id: UUID, profile: Profile) -> int:
@@ -366,6 +387,7 @@ class ComplianceService:
         if due_account_id is None:
             _, due_account_id = await require_due_account(user)
 
+        sync_started_at = datetime.now(UTC)
         items = await self._due.paginate_items("/v1/kyc/endorsements", account_id=due_account_id)
         results: list[EndorsementSummary] = []
         for item in items:
@@ -373,12 +395,19 @@ class ComplianceService:
             if not code:
                 continue
             endorsement_status = self._normalize_endorsement_status(item.get("status"))
-            await save_endorsement(
+            item_ts = parse_iso_datetime(item.get("updatedAt")) or sync_started_at
+            saved = await save_endorsement(
                 user_id=user.id,
                 code=code,
                 status=endorsement_status,
+                source_updated_at=item_ts,
             )
-            results.append(EndorsementSummary(code=code, status=endorsement_status))
+            results.append(
+                EndorsementSummary(
+                    code=saved.code,
+                    status=self._normalize_endorsement_status(saved.status),
+                )
+            )
         return results
 
     async def request_endorsement(
@@ -433,7 +462,7 @@ class ComplianceService:
             f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id
         )
         if isinstance(live_sub, dict):
-            await self._upsert_submission(user.id, live_sub)
+            await self.upsert_submission(user.id, live_sub)
             check_id = self._find_video_id_check_id(live_sub)
         else:
             check_id = None

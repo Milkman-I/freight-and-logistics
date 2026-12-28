@@ -1,4 +1,5 @@
 import hmac
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -19,7 +20,7 @@ from app.core.security import decode_access_token
 from app.db.models import Profile
 from app.db.profiles import get_profile, update_profile
 from app.schemas.auth import CurrentUser
-from app.utils.datetime import parse_iso_datetime
+from app.utils.datetime import is_older_event, parse_iso_datetime
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -121,9 +122,27 @@ async def sync_profile_from_due(
     *,
     due: DueClient | None = None,
 ) -> Profile:
-    """Fetch latest account state from Due, persist profile updates, and enforce active status."""
+    """Fetch latest account state from Due, persist newer updates, and enforce active status."""
+    sync_started_at = datetime.now(UTC)
     account = await (due or get_due_client()).get_object(f"/v1/accounts/{due_account_id}")
     updates = extract_account_updates(account)
+    sync_ts = parse_iso_datetime(account.get("updatedAt")) or sync_started_at
+
+    existing = await get_profile(user_id)
+    if existing is not None and updates:
+        if "kyc_status" in updates:
+            if is_older_event(sync_ts, existing.last_kyc_event_at):
+                updates.pop("kyc_status", None)
+            else:
+                updates["last_kyc_event_at"] = sync_ts
+        if "tos_status" in updates:
+            if existing.tos_status == TosStatus.ACCEPTED or is_older_event(
+                sync_ts, existing.last_tos_event_at
+            ):
+                updates.pop("tos_status", None)
+                updates.pop("tos_accepted_at", None)
+            else:
+                updates["last_tos_event_at"] = sync_ts
 
     if updates:
         updated = await update_profile(user_id, **updates)
