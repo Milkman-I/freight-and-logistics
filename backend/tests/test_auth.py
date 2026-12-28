@@ -167,8 +167,20 @@ async def test_forgot_password_smtp_uses_verified_tls_and_hides_smtp_errors(
     assert res.status_code == 200
     send_mock.assert_awaited_once()
     assert send_mock.await_args is not None
+    assert send_mock.await_args.kwargs["use_tls"] is False
     assert send_mock.await_args.kwargs["start_tls"] is True
     assert isinstance(send_mock.await_args.kwargs["tls_context"], ssl.SSLContext)
+
+    # Port 465 (e.g. Hostinger SMTP) must use implicit TLS instead of STARTTLS
+    env.patch_settings(smtp_host="smtp.hostinger.com", smtp_port=465, smtp_use_tls=True)
+    send_465 = AsyncMock()
+    env.monkeypatch.setattr(aiosmtplib, "send", send_465)
+    res_465 = client.post("/api/auth/forgot-password", json={"email": "smtp-user@example.com"})
+    assert res_465.status_code == 200
+    assert send_465.await_args is not None
+    assert send_465.await_args.kwargs["use_tls"] is True
+    assert send_465.await_args.kwargs["start_tls"] is False
+    assert isinstance(send_465.await_args.kwargs["tls_context"], ssl.SSLContext)
 
     # SMTP failure must still return generic 200 (never leak user existence via 500)
     env.monkeypatch.setattr(

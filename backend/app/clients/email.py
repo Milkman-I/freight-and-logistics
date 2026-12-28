@@ -41,6 +41,7 @@ class EmailClient:
             msg = self._build_password_reset_message(to_email, reset_url, settings)
             username = settings.smtp_username.strip() or None
             password = settings.smtp_password if username else None
+            use_implicit_tls = settings.smtp_use_tls and settings.smtp_port == 465
             try:
                 await aiosmtplib.send(
                     msg,
@@ -48,7 +49,8 @@ class EmailClient:
                     port=settings.smtp_port,
                     username=username,
                     password=password,
-                    start_tls=settings.smtp_use_tls,
+                    use_tls=use_implicit_tls,
+                    start_tls=settings.smtp_use_tls and not use_implicit_tls,
                     tls_context=ssl.create_default_context(),
                     timeout=15.0,
                 )
