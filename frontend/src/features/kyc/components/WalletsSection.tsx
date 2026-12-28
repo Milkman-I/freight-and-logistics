@@ -1,10 +1,12 @@
 /* ============================================================
-   kyc/components/WalletsSection — external settlement wallet setup.
+   kyc/components/WalletsSection — external settlement wallet setup
+   with a single clean Link External Wallet modal dialog.
    ============================================================ */
 
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { Icon, ICONS } from '../../../components/icons'
 import {
-  ConfirmDialog,
+  FieldLabel,
   PillButton,
   SectionCard,
   Select,
@@ -14,6 +16,9 @@ import {
 import { useCopy } from '../../../hooks/useCopy'
 import type { WalletRow } from '../../../types/money'
 import { formatWalletLabel } from '../../../utils/format'
+
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
+const STARKNET_ADDRESS_RE = /^0x[a-fA-F0-9]{1,64}$/
 
 export function WalletsSection({
   wallets,
@@ -28,32 +33,72 @@ export function WalletsSection({
     set_primary: boolean
   }) => Promise<boolean>
 }) {
-  const [showExternal, setShowExternal] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
   const [extAddress, setExtAddress] = useState('')
   const [extFamily, setExtFamily] = useState<'evm' | 'starknet'>('evm')
   const [extPrimary, setExtPrimary] = useState(false)
-  const [confirmLinkOpen, setConfirmLinkOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const { isCopied, copy } = useCopy()
+  const titleId = useId()
+  const isLinking = busyAction === 'ext-wallet'
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!extAddress.trim()) {
-      void performLink()
-      return
+  useEffect(() => {
+    if (!dialogOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isLinking) {
+        setDialogOpen(false)
+      }
     }
-    setConfirmLinkOpen(true)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dialogOpen, isLinking])
+
+  function openDialog() {
+    setExtAddress('')
+    setExtFamily('evm')
+    setExtPrimary(wallets.length === 0)
+    setFormError(null)
+    setDialogOpen(true)
   }
 
-  async function performLink() {
-    setConfirmLinkOpen(false)
+  function closeDialog() {
+    if (isLinking) return
+    setDialogOpen(false)
+    setFormError(null)
+  }
+
+  function validateAddress(addr: string, family: 'evm' | 'starknet'): string | null {
+    if (!addr) return 'Enter a wallet address.'
+    if (family === 'evm' && !EVM_ADDRESS_RE.test(addr)) {
+      return 'Enter a valid EVM address (0x followed by 40 hex characters).'
+    }
+    if (family === 'starknet' && !STARKNET_ADDRESS_RE.test(addr)) {
+      return 'Enter a valid Starknet address starting with 0x.'
+    }
+    if (wallets.some((w) => w.address.toLowerCase() === addr.toLowerCase())) {
+      return 'This wallet address is already linked.'
+    }
+    return null
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const addr = extAddress.trim()
+    const err = validateAddress(addr, extFamily)
+    if (err) {
+      setFormError(err)
+      return
+    }
+    setFormError(null)
     const ok = await onLinkExternal({
-      address: extAddress,
+      address: addr,
       network_family: extFamily,
       set_primary: extPrimary,
     })
     if (ok) {
+      setDialogOpen(false)
       setExtAddress('')
-      setShowExternal(false)
+      setFormError(null)
     }
   }
 
@@ -62,58 +107,15 @@ export function WalletsSection({
       title="Settlement Wallets"
       subtitle="Link your external EVM / Starknet wallet address to receive settlements."
       action={
-        <div className="flex flex-wrap gap-2">
-          <PillButton variant="secondary" size="sm" onClick={() => setShowExternal((s) => !s)}>
-            {showExternal ? 'Cancel' : '+ Link external wallet'}
-          </PillButton>
-        </div>
+        <PillButton size="sm" onClick={openDialog} disabled={busyAction !== null}>
+          + Link external wallet
+        </PillButton>
       }
     >
-      {showExternal && (
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          className="mt-5 space-y-3 rounded-2xl border border-line bg-fog p-4"
-        >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[170px_1fr]">
-            <Select
-              value={extFamily}
-              onChange={(v) => setExtFamily(v as 'evm' | 'starknet')}
-              options={[
-                { value: 'evm', label: 'Base / EVM' },
-                { value: 'starknet', label: 'Starknet' },
-              ]}
-            />
-            <TextInput
-              value={extAddress}
-              onChange={(e) => setExtAddress(e.target.value)}
-              placeholder="0x..."
-              className="bg-paper font-mono text-xs"
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-muted">
-              <input
-                type="checkbox"
-                checked={extPrimary}
-                onChange={(e) => setExtPrimary(e.target.checked)}
-              />
-              Set as primary wallet
-            </label>
-            <PillButton type="submit" size="sm" disabled={busyAction !== null}>
-              {busyAction === 'ext-wallet' ? 'Linking…' : 'Save external wallet'}
-            </PillButton>
-          </div>
-          <p className="text-[11px] text-muted">
-            Wallets cannot be edited or unlinked after creation — double-check the address before
-            saving.
-          </p>
-        </form>
-      )}
-
       <div className="mt-5 space-y-2.5">
         {wallets.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-sm text-muted">
-            No wallets yet — link an external wallet above.
+            No wallets linked yet — click <strong>+ Link external wallet</strong> to get started.
           </p>
         ) : (
           wallets.map((w) => (
@@ -140,21 +142,105 @@ export function WalletsSection({
         )}
       </div>
 
-      <ConfirmDialog
-        open={confirmLinkOpen}
-        title="Link external wallet permanently?"
-        description={
-          <>
-            Link <strong className="uppercase text-ink">{extFamily}</strong> address{' '}
-            <span className="break-all font-mono text-xs text-ink">{extAddress.trim()}</span>?
-            Linked wallets cannot be changed or removed later.
-          </>
-        }
-        confirmLabel="Link wallet"
-        busy={busyAction === 'ext-wallet'}
-        onCancel={() => setConfirmLinkOpen(false)}
-        onConfirm={() => void performLink()}
-      />
+      {dialogOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0B1A04]/70 p-4 backdrop-blur-sm"
+          onClick={closeDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            onClick={(e) => e.stopPropagation()}
+            className="dialog-in w-full max-w-md rounded-[28px] border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
+              <div>
+                <h3 id={titleId} className="text-lg font-black tracking-tight text-ink">
+                  Link external wallet
+                </h3>
+                <p className="mt-0.5 text-xs text-muted">
+                  Connect an EVM or Starknet address to receive settlements.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeDialog}
+                disabled={isLinking}
+                aria-label="Close"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-fog text-muted transition-colors hover:bg-spring hover:text-ink disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Icon d={ICONS.close} className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4" noValidate>
+              <div>
+                <FieldLabel>Network</FieldLabel>
+                <Select
+                  value={extFamily}
+                  onChange={(v) => {
+                    setExtFamily(v as 'evm' | 'starknet')
+                    setFormError(null)
+                  }}
+                  options={[
+                    { value: 'evm', label: 'Base / EVM' },
+                    { value: 'starknet', label: 'Starknet' },
+                  ]}
+                />
+              </div>
+
+              <div>
+                <FieldLabel>Wallet address</FieldLabel>
+                <TextInput
+                  autoFocus
+                  value={extAddress}
+                  onChange={(e) => {
+                    setExtAddress(e.target.value)
+                    if (formError) setFormError(null)
+                  }}
+                  placeholder="0x..."
+                  className="font-mono text-xs"
+                />
+                {formError && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-danger">
+                    {formError}
+                  </p>
+                )}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={extPrimary}
+                  onChange={(e) => setExtPrimary(e.target.checked)}
+                />
+                Set as primary wallet
+              </label>
+
+              <p className="rounded-2xl border border-line bg-fog/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted">
+                Linked wallets cannot be edited or removed later — double-check your address before
+                saving.
+              </p>
+
+              <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+                <PillButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={closeDialog}
+                  disabled={isLinking}
+                >
+                  Cancel
+                </PillButton>
+                <PillButton type="submit" size="sm" disabled={isLinking}>
+                  {isLinking ? 'Linking…' : 'Link wallet'}
+                </PillButton>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </SectionCard>
   )
 }
