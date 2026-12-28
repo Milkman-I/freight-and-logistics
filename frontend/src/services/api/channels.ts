@@ -127,10 +127,11 @@ function parseQuoteCurrencyOptions(rawList: Record<string, unknown>[]): {
       : []
     const speedRank =
       typeof ch.speedRank === 'number' && Number.isFinite(ch.speedRank) ? ch.speedRank : 9
-    const railDisplayName =
+    const rawDisplayName =
       typeof ch.railDisplayName === 'string' && ch.railDisplayName.trim()
         ? ch.railDisplayName.trim()
         : rail
+    const railDisplayName = rawDisplayName.replace(/\bDue\b\s*/gi, '').trim() || rail
 
     const candidate: QuoteRailCandidate = {
       rail,

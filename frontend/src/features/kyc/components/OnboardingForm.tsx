@@ -158,7 +158,11 @@ export function OnboardingForm({
               onChange={setCountry}
               options={
                 countries.length > 0
-                  ? countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))
+                  ? countries.map((c) => ({
+                      value: c.code,
+                      label: c.name,
+                      icon: `/flags/${c.code.toLowerCase()}.svg`,
+                    }))
                   : [{ value: '', label: metaError ? 'Unavailable' : 'Loading countries…' }]
               }
             />

@@ -21,8 +21,8 @@ export const RAIL_PILLS: readonly { label: string; flag?: string; icon?: IconKey
   { label: 'Named EUR IBAN', flag: '/flags/eu.svg' },
   { label: 'Base USDC', icon: 'wallet' },
   { label: 'Base EURC', icon: 'wallet' },
-  { label: 'Due MPC Vault', icon: 'vault' },
-  { label: 'Sumsub KYC / KYB', icon: 'userCheck' },
+  { label: 'Self-Custody Wallets', icon: 'wallet' },
+  { label: 'Automated KYC / KYB', icon: 'userCheck' },
   { label: '0x & Starknet', icon: 'layers' },
   { label: 'Signed Webhooks', icon: 'shieldCheck' },
 ]
@@ -38,8 +38,8 @@ export const PRODUCT_STAGES = [
   {
     id: 'hold',
     word: 'HOLD',
-    title: 'Hold balances in an MPC Vault or self-custody wallet',
-    body: 'Auto-provision a server-secured Due MPC Vault for 1-click treasury operations or connect your own EVM / Starknet address — you remain in direct control.',
+    title: 'Hold balances in your self-custody wallet',
+    body: 'Connect your own EVM / Starknet address for transparent treasury settlement — you remain in direct control.',
     ctaLabel: 'Explore wallet custody',
   },
   {
@@ -71,8 +71,8 @@ export const COST_LESS_ITEMS = [
   },
   {
     num: '03',
-    title: 'Dual custody flexibility',
-    body: 'Run automated 1-click payouts via Due MPC Vaults or settle incoming deposits directly to your own 0x or Starknet wallet.',
+    title: 'Direct self-custody settlement',
+    body: 'Settle incoming deposits directly to your own 0x or Starknet wallet with full transparency and ownership.',
   },
   {
     num: '04',
@@ -82,7 +82,7 @@ export const COST_LESS_ITEMS = [
   {
     num: '05',
     title: 'Individual KYC & Business KYB',
-    body: 'Automated Sumsub identity or corporate verification opens both US checking and European IBAN capabilities inside one workflow.',
+    body: 'Automated identity or corporate verification opens both US checking and European IBAN capabilities inside one workflow.',
   },
   {
     num: '06',
@@ -151,9 +151,9 @@ export const ACCOUNT_TIERS = {
     title: 'Global accounts for individuals',
     subtitle: 'Freelancers, remote operators, and solo earners collecting USD & EUR.',
     bullets: [
-      'Sub-minute Sumsub individual KYC verification',
+      'Sub-minute individual KYC verification',
       'US checking (ACH & Wire) + Named EUR SEPA IBAN',
-      '1-click Due MPC Vault or bring your own 0x / Starknet wallet',
+      'Bring your own 0x / Starknet wallet for direct settlement',
       'Transparent live FX quotes with 0% F&L platform markup',
     ],
     cta: 'Open personal account',

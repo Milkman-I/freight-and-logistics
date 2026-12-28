@@ -5,7 +5,6 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CurrencyIcon,
   type Notice,
   NoticeBanner,
   PillButton,
@@ -14,6 +13,7 @@ import {
 } from '../../../components/ui'
 import { getQuoteCurrencyOptions } from '../../../services/api'
 import type { QuoteCurrencyOption } from '../../../types/money'
+import { currencyFlagUrl } from '../../../utils/accounts'
 import { fetchBestQuote, type QuoteSide, rankRoutePairs } from '../quoteRouting'
 
 const AMOUNT_PRESETS = ['100', '500', '1000', '5000'] as const
@@ -36,7 +36,7 @@ function QuoteAmountBox({
   placeholder: string
   ariaLabel: string
   currency: string
-  currencyOptions: { value: string; label: string }[]
+  currencyOptions: { value: string; label: string; icon?: string }[]
   onCurrencyChange: (v: string) => void
 }) {
   return (
@@ -48,7 +48,7 @@ function QuoteAmountBox({
         {headerRight}
       </div>
 
-      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_170px]">
+      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_148px]">
         <input
           value={value}
           onChange={(e) => onAmountChange(e.target.value)}
@@ -57,12 +57,7 @@ function QuoteAmountBox({
           aria-label={ariaLabel}
           className="w-full bg-transparent font-mono text-2xl font-black tracking-tight text-ink outline-none placeholder:text-muted/40 sm:text-3xl"
         />
-        <div className="flex items-center gap-2">
-          {currency && <CurrencyIcon currency={currency} fallback={currency.slice(0, 2)} />}
-          <div className="min-w-0 flex-1">
-            <Select value={currency} onChange={onCurrencyChange} options={currencyOptions} />
-          </div>
-        </div>
+        <Select value={currency} onChange={onCurrencyChange} options={currencyOptions} />
       </div>
     </div>
   )
@@ -141,11 +136,21 @@ export function FxQuotesSection({
   }, [canEstimate])
 
   const sourceOptions = useMemo(
-    () => sources.map((c) => ({ value: c.currency, label: c.currency })),
+    () =>
+      sources.map((c) => ({
+        value: c.currency,
+        label: c.currency,
+        icon: currencyFlagUrl(c.currency) ?? undefined,
+      })),
     [sources],
   )
   const destOptions = useMemo(
-    () => destinations.map((c) => ({ value: c.currency, label: c.currency })),
+    () =>
+      destinations.map((c) => ({
+        value: c.currency,
+        label: c.currency,
+        icon: currencyFlagUrl(c.currency) ?? undefined,
+      })),
     [destinations],
   )
 

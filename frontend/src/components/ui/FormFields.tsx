@@ -15,6 +15,26 @@ export function TextInput({ className = '', ...rest }: InputHTMLAttributes<HTMLI
   )
 }
 
+export type SelectOption = {
+  value: string
+  label: string
+  icon?: string
+}
+
+function OptionIcon({ src }: { src?: string }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  if (!src || failedSrc === src) return null
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden
+      onError={() => setFailedSrc(src)}
+      className="h-5 w-5 shrink-0 rounded-full object-cover ring-1 ring-line/60"
+    />
+  )
+}
+
 export function Select({
   value,
   onChange,
@@ -23,7 +43,7 @@ export function Select({
 }: {
   value: string
   onChange: (v: string) => void
-  options: { value: string; label: string }[]
+  options: SelectOption[]
   className?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -37,11 +57,12 @@ export function Select({
     0,
     options.findIndex((o) => o.value === value),
   )
+  const selectedOption = options[selectedIndex]
 
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+      if (e.target instanceof Node && !rootRef.current?.contains(e.target)) setOpen(false)
     }
     window.addEventListener('pointerdown', onDown)
     return () => window.removeEventListener('pointerdown', onDown)
@@ -115,9 +136,10 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}
-        className="flex h-11 w-full items-center gap-2 rounded-2xl border border-line bg-fog pl-4 pr-10 text-left text-sm font-semibold text-ink outline-none transition-colors hover:border-moss/50 focus:border-moss focus:ring-4 focus:ring-lime/25"
+        className="flex h-11 w-full items-center gap-2.5 rounded-2xl border border-line bg-fog pl-3.5 pr-10 text-left text-sm font-semibold text-ink outline-none transition-colors hover:border-moss/50 focus:border-moss focus:ring-4 focus:ring-lime/25"
       >
-        <span className="min-w-0 flex-1 truncate">{options[selectedIndex]?.label ?? value}</span>
+        <OptionIcon src={selectedOption?.icon} />
+        <span className="min-w-0 flex-1 truncate">{selectedOption?.label ?? value}</span>
       </button>
       <Icon
         d={ICONS.chevronDown}
@@ -143,11 +165,14 @@ export function Select({
                 aria-selected={sel}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => commit(i)}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
                   i === active ? 'bg-spring' : ''
                 } ${sel ? 'text-ink' : 'text-ink/80'}`}
               >
-                <span className="truncate">{o.label}</span>
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <OptionIcon src={o.icon} />
+                  <span className="truncate">{o.label}</span>
+                </span>
                 {sel && (
                   <Icon
                     d={ICONS.check}
