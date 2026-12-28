@@ -13,10 +13,10 @@ import {
   Kicker,
   LivePill,
   type Notice,
-  NoticeBanner,
   PillButton,
   SectionCard,
   Select,
+  useNoticeToast,
 } from '../../components/ui'
 import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
@@ -59,6 +59,7 @@ export function ActivityPage({ session }: { session: AuthSession }) {
   const [txns, setTxns] = useState<TransferRow[]>(initialCache ?? [])
   const [loading, setLoading] = useState(!initialCache)
   const [notice, setNotice] = useState<Notice | null>(null)
+  useNoticeToast(notice, () => setNotice(null))
   const [query, setQuery] = useState('')
   const [direction, setDirection] = useState<'all' | 'in' | 'out'>('all')
   const [statusGroup, setStatusGroup] = useState<StatusGroup>('all')
@@ -254,8 +255,6 @@ export function ActivityPage({ session }: { session: AuthSession }) {
             <PillButton onClick={() => navigate('/app')}>Overview</PillButton>
           </div>
         </div>
-
-        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
 
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-[28px] border border-line bg-fog p-6">

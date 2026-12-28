@@ -157,15 +157,7 @@ export function BankAccountsSection({
       title="Bank Accounts"
       subtitle="Open local and global receiving accounts settled automatically to your wallet."
     >
-      {wallets.length === 0 ? (
-        <div className="mt-5 flex flex-col gap-2 rounded-2xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:gap-3">
-          <StatusPill tone="warn">Wallet required</StatusPill>
-          <p className="text-xs font-medium leading-relaxed text-ink">
-            Link an external wallet in the <strong>Settlement Wallets</strong> section above before
-            verifying or opening a bank account.
-          </p>
-        </div>
-      ) : (
+      {wallets.length > 0 && (
         <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-line bg-fog/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs font-bold text-ink">Settle incoming deposits to</span>
           <Select

@@ -12,8 +12,8 @@ import {
   InlinePageLoader,
   Kicker,
   LivePill,
-  NoticeBanner,
   PillButton,
+  useNoticeToast,
 } from '../../components/ui'
 import type { AuthSession } from '../../services/auth'
 import { SendModal } from '../transfers/components/SendModal'
@@ -65,6 +65,8 @@ export function Dashboard({ session }: { session: AuthSession }) {
     payoutRail,
     payoutCurrency,
   } = useDashboardData(user.id)
+
+  useNoticeToast(notice, () => setNotice(null))
 
   useEffect(() => {
     const h = location.hash
@@ -152,8 +154,6 @@ export function Dashboard({ session }: { session: AuthSession }) {
             />
           )
         )}
-
-        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_390px]">
           <main className="min-w-0">

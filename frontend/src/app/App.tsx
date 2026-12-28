@@ -19,7 +19,7 @@
 
 import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { BrandOverlayLoader } from '../components/ui'
+import { BrandOverlayLoader, ToastViewport } from '../components/ui'
 import { PublicOnly, RequireSession, useAuthSession } from './RouteGuards'
 
 const Landing = lazy(() => import('../features/landing/page').then((m) => ({ default: m.Landing })))
@@ -115,6 +115,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AppRoutes />
+      <ToastViewport />
     </BrowserRouter>
   )
 }

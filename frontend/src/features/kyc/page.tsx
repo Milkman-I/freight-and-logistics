@@ -5,7 +5,7 @@
 
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/layout/AppRail'
-import { BlockedAccountCard, Kicker, NoticeBanner, StatusPill } from '../../components/ui'
+import { BlockedAccountCard, Kicker, StatusPill, useNoticeToast } from '../../components/ui'
 import type { AuthSession } from '../../services/auth'
 import type { UserProfile } from '../../types/user'
 import { statusTone } from '../../utils/status'
@@ -61,6 +61,8 @@ export function KycPage({ session }: { session: AuthSession }) {
     handleRequestOptionalEndorsement,
     handleOpenBankAccount,
   } = useKycWorkspace(session.user.id)
+
+  useNoticeToast(notice, () => setNotice(null))
 
   return (
     <main className="min-h-screen bg-paper pb-24 text-ink md:pb-16">
@@ -125,8 +127,6 @@ export function KycPage({ session }: { session: AuthSession }) {
             </button>
           </div>
         )}
-
-        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-6" />
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <div className="min-w-0 space-y-6">
