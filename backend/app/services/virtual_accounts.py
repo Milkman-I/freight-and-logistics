@@ -1,4 +1,4 @@
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from app.banks import BaseBankRail, get_bank_rail
@@ -330,16 +330,10 @@ class VirtualAccountService:
         if (
             refresh or row.status == VirtualAccountStatus.PENDING or not row.details
         ) and row.due_va_key:
-            virtual_account = await self._due.get(
+            virtual_account = await self._due.get_object(
                 f"/v1/virtual_accounts/{row.due_va_key}",
                 account_id=due_account_id,
             )
-            if not isinstance(virtual_account, dict):
-                raise DueUpstreamError(
-                    502,
-                    "due_malformed_response",
-                    "Due API returned an unexpected virtual account payload.",
-                )
             row = await self._upsert_virtual_account(user.id, virtual_account)
         return row, due_account_id
 
@@ -456,13 +450,10 @@ class VirtualAccountService:
         )
         if not row.due_va_id:
             return {"items": []}
-        return cast(
-            JsonValue,
-            await self._due.get(
-                "/v1/transactions",
-                params={"virtualAccountId": row.due_va_id},
-                account_id=due_account_id,
-            ),
+        return await self._due.get(
+            "/v1/transactions",
+            params={"virtualAccountId": row.due_va_id},
+            account_id=due_account_id,
         )
 
 

@@ -1,4 +1,4 @@
-from typing import Any, cast
+from typing import Any
 
 from app.banks import get_bank_rail, list_bank_rails
 from app.clients.due import DueClient, get_due_client
@@ -40,24 +40,18 @@ class MetaService:
         next_cursor: str | None = None,
     ) -> JsonValue:
         """List Due account categories for individual or business onboarding."""
-        return cast(
-            JsonValue,
-            await self._due.get(
-                "/v1/account_categories",
-                params={"accountType": account_type, "next": next_cursor},
-            ),
+        return await self._due.get(
+            "/v1/account_categories",
+            params={"accountType": account_type, "next": next_cursor},
         )
 
     async def list_countries(self) -> JsonValue:
         """List supported countries from Due."""
-        return cast(JsonValue, await self._due.get("/v1/countries"))
+        return await self._due.get("/v1/countries")
 
     async def list_country_subdivisions(self, country: str) -> JsonValue:
         """List subdivisions (states/provinces) for a 2-letter ISO country code."""
-        return cast(
-            JsonValue,
-            await self._due.get(f"/v1/countries/subdivisions/{validate_country_code(country)}"),
-        )
+        return await self._due.get(f"/v1/countries/subdivisions/{validate_country_code(country)}")
 
     async def list_channels(
         self,
@@ -67,14 +61,11 @@ class MetaService:
     ) -> JsonValue:
         """List all payment channels directly from Due."""
         params = {"onlyAvailable": "true"} if (only_available and due_account_id) else None
-        return cast(
-            JsonValue,
-            await self._due.get("/v1/channels", params=params, account_id=due_account_id),
-        )
+        return await self._due.get("/v1/channels", params=params, account_id=due_account_id)
 
     async def list_schemas(self) -> JsonValue:
         """List recipient and account schemas from Due."""
-        return cast(JsonValue, await self._due.get("/v1/schemas"))
+        return await self._due.get("/v1/schemas")
 
     @staticmethod
     def list_banks() -> list[dict[str, Any]]:
@@ -91,17 +82,14 @@ class MetaService:
         country_code = validate_country_code(country)
         schema_name = validate_schema_name(schema)
         _, due_account_id = await require_due_account(user)
-        return cast(
-            JsonValue,
-            await self._due.get(
-                f"/v1/financial_institutions/{country_code}/{schema_name}",
-                account_id=due_account_id,
-            ),
+        return await self._due.get(
+            f"/v1/financial_institutions/{country_code}/{schema_name}",
+            account_id=due_account_id,
         )
 
     async def list_fx_markets(self) -> JsonValue:
         """List public FX markets and ask rates."""
-        return cast(JsonValue, await self._due.fx_get("/markets"))
+        return await self._due.fx_get("/markets")
 
     async def create_fx_quote(self, payload: FxQuoteRequest) -> JsonValue:
         """Create a 30-second executable FX quote."""
@@ -113,7 +101,7 @@ class MetaService:
             body["amountIn"] = payload.amount_in
         if payload.amount_out is not None:
             body["amountOut"] = payload.amount_out
-        return cast(JsonValue, await self._due.fx_post("/quote", json_body=body))
+        return await self._due.fx_post("/quote", json_body=body)
 
 
 def get_meta_service() -> MetaService:

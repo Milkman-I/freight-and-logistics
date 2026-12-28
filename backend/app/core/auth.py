@@ -122,7 +122,7 @@ async def sync_profile_from_due(
     due: DueClient | None = None,
 ) -> Profile:
     """Fetch latest account state from Due, persist profile updates, and enforce active status."""
-    account = await (due or get_due_client()).get(f"/v1/accounts/{due_account_id}")
+    account = await (due or get_due_client()).get_object(f"/v1/accounts/{due_account_id}")
     updates = extract_account_updates(account)
 
     if updates:

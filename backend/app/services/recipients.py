@@ -4,7 +4,7 @@ from uuid import UUID
 from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client, require_field
 from app.core.auth import require_due_account, require_verified_user
-from app.core.errors import DueUpstreamError, NotFoundError
+from app.core.errors import NotFoundError
 from app.db.models import Recipient
 from app.db.recipients import (
     deactivate_user_recipient,
@@ -74,7 +74,7 @@ class RecipientService:
         if schema.startswith("bank_"):
             details = get_bank_rail(schema).validate_and_normalize_recipient(details)
 
-        recipient = await self._due.post(
+        recipient = await self._due.post_object(
             "/v1/recipients",
             account_id=due_account_id,
             json_body={
@@ -83,12 +83,6 @@ class RecipientService:
                 "details": details,
             },
         )
-        if not isinstance(recipient, dict):
-            raise DueUpstreamError(
-                502,
-                "due_malformed_response",
-                "Due API returned an unexpected recipient payload.",
-            )
         saved = await self._upsert_recipient(user.id, recipient)
         return RecipientResponse.model_validate(saved)
 
@@ -105,16 +99,10 @@ class RecipientService:
         if row is None:
             raise NotFoundError("recipient_not_found", "Recipient not found.")
         if sync:
-            due_recipient = await self._due.get(
+            due_recipient = await self._due.get_object(
                 f"/v1/recipients/{row.due_recipient_id}",
                 account_id=due_account_id,
             )
-            if not isinstance(due_recipient, dict):
-                raise DueUpstreamError(
-                    502,
-                    "due_malformed_response",
-                    "Due API returned an unexpected recipient payload.",
-                )
             row = await self._upsert_recipient(user.id, due_recipient)
         return RecipientResponse.model_validate(row)
 

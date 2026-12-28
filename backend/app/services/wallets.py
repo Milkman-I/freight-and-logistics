@@ -1,5 +1,5 @@
 import logging
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from app.clients.due import DueClient, get_due_client, require_field
@@ -146,12 +146,9 @@ class WalletService:
         wallet = await self.get_owned_wallet(user.id, wallet_id)
         if not wallet.due_wallet_id:
             raise ConflictError("wallet_not_linked", "Wallet is not linked to Due.")
-        return cast(
-            JsonValue,
-            await self._due.get(
-                f"/v1/wallets/{wallet.due_wallet_id}/balance",
-                account_id=due_account_id,
-            ),
+        return await self._due.get(
+            f"/v1/wallets/{wallet.due_wallet_id}/balance",
+            account_id=due_account_id,
         )
 
 

@@ -15,7 +15,7 @@ from app.core.enums import (
     TransferStatus,
     WalletKind,
 )
-from app.core.errors import ConflictError, DueUpstreamError, NotFoundError, TransferLimitError
+from app.core.errors import ConflictError, NotFoundError, TransferLimitError
 from app.db.models import Recipient, Transfer, Wallet
 from app.db.recipients import get_user_recipient
 from app.db.transfers import (
@@ -264,10 +264,7 @@ class TransferService:
             _, due_account_id = await require_due_account(user)
         fee_bps = await get_user_fee(user.id, self._settings)
         body = build_quote_body(payload, self._settings, fee_bps=fee_bps)
-        return cast(
-            JsonValue,
-            await self._due.post(endpoint, account_id=due_account_id, json_body=body),
-        )
+        return await self._due.post(endpoint, account_id=due_account_id, json_body=body)
 
     async def _create_due_transfer(
         self,
@@ -395,15 +392,9 @@ class TransferService:
                 )
             return self._transfer_response(existing_tx, ExecutionMode.IDEMPOTENT_REPLAY)
 
-        due_transfer = await self._due.get(
+        due_transfer = await self._due.get_object(
             f"/v1/transfers/{existing_tx.due_transfer_id}", account_id=due_account_id
         )
-        if not isinstance(due_transfer, dict):
-            raise DueUpstreamError(
-                502,
-                "due_malformed_response",
-                "Due API returned a malformed transfer payload.",
-            )
         if due_transfer.get("status") != TransferStatus.AWAITING_FUNDS:
             tx_row = await self._upsert_transfer(
                 user_id,
@@ -641,15 +632,9 @@ class TransferService:
         if row is None:
             raise NotFoundError("transfer_not_found", "Transfer not found.")
         if sync and row.due_transfer_id and not row.due_transfer_id.startswith("txn_"):
-            transfer = await self._due.get(
+            transfer = await self._due.get_object(
                 f"/v1/transfers/{row.due_transfer_id}", account_id=due_account_id
             )
-            if not isinstance(transfer, dict):
-                raise DueUpstreamError(
-                    502,
-                    "due_malformed_response",
-                    "Due API returned a malformed transfer payload.",
-                )
             if (
                 row.status == TransferStatus.LIMIT_REJECTED
                 and transfer.get("status") == TransferStatus.AWAITING_FUNDS
@@ -701,7 +686,7 @@ class TransferService:
                 "source_amount": src.get("amount"),
                 "destination_amount": dst.get("amount"),
             }
-        return cast(JsonValue, funding)
+        return funding
 
     async def list_transfer_information_requests(
         self,

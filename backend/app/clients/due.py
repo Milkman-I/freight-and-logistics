@@ -4,13 +4,14 @@ import math
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any, Self
+from typing import Any, Self, cast
 
 import httpx
 
 from app.config import Settings, get_settings
 from app.core.due_errors import DueErrorCode, is_due_conflict
 from app.core.errors import DueUpstreamError, ServiceUnavailableError
+from app.schemas.meta import JsonValue
 
 logger = logging.getLogger(__name__)
 
@@ -26,26 +27,32 @@ def _clamp_delay(seconds: float) -> float:
     return max(0.0, min(seconds, _MAX_RETRY_DELAY_SECONDS))
 
 
+def _parse_retry_after_seconds(raw: str) -> float | None:
+    """Parse Retry-After as float seconds or an HTTP-date relative to now."""
+    try:
+        seconds = float(raw)
+        return seconds if math.isfinite(seconds) else None
+    except ValueError:
+        pass
+
+    try:
+        dt = parsedate_to_datetime(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return (dt - datetime.now(UTC)).total_seconds()
+
+
 def _parse_retry_after(header_value: str | None, attempt: int) -> float:
-    """Parse an HTTP Retry-After header (seconds or HTTP-date), clamped to [0.0, 5.0]."""
+    """Return bounded retry delay using Retry-After when valid, else exponential backoff."""
     raw = (header_value or "").strip()
     if raw:
-        try:
-            seconds = float(raw)
-        except ValueError:
-            seconds = math.nan
-        if math.isfinite(seconds):
-            return _clamp_delay(seconds)
-
-        try:
-            dt = parsedate_to_datetime(raw)
-        except (TypeError, ValueError, OverflowError):
-            dt = None
-        if dt is not None:
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-            return _clamp_delay((dt - datetime.now(UTC)).total_seconds())
-
+        parsed = _parse_retry_after_seconds(raw)
+        if parsed is not None:
+            return _clamp_delay(parsed)
     return min(_BASE_RETRY_DELAY_SECONDS * (2**attempt), _MAX_RETRY_DELAY_SECONDS)
 
 
@@ -144,15 +151,25 @@ class DueClient:
         )
 
     @staticmethod
-    def _decode_json(res: httpx.Response) -> Any:
+    def _decode_json(res: httpx.Response) -> JsonValue:
         if not res.content:
             return {}
         try:
-            return res.json()
+            return cast(JsonValue, res.json())
         except ValueError as exc:
             raise DueUpstreamError(
                 502, "due_invalid_json", "Due API returned non-JSON response."
             ) from exc
+
+    @staticmethod
+    def _require_object(resp: JsonValue, *, method: str, path: str) -> dict[str, Any]:
+        if not isinstance(resp, dict):
+            raise DueUpstreamError(
+                502,
+                "due_malformed_response",
+                f"Due API response from {method} {path} must be a JSON object.",
+            )
+        return resp
 
     async def _send_with_retry(
         self,
@@ -202,7 +219,7 @@ class DueClient:
         account_id: str | None = None,
         base_url: str | None = None,
         with_auth: bool = True,
-    ) -> Any:
+    ) -> JsonValue:
         """Send an HTTP request to Due and return parsed JSON."""
         root = (base_url or self._settings.due_api_url).rstrip("/")
         headers = self._headers(account_id=account_id, with_auth=with_auth)
@@ -219,10 +236,25 @@ class DueClient:
         return self._decode_json(res)
 
     async def get(
-        self, path: str, *, params: dict[str, Any] | None = None, account_id: str | None = None
-    ) -> Any:
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+    ) -> JsonValue:
         """Send an authenticated GET request to Due /v1."""
         return await self.request("GET", path, params=params, account_id=account_id)
+
+    async def get_object(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Send an authenticated GET request to Due /v1 and require a JSON object."""
+        resp = await self.get(path, params=params, account_id=account_id)
+        return self._require_object(resp, method="GET", path=path)
 
     async def post(
         self,
@@ -231,11 +263,23 @@ class DueClient:
         json_body: Any = None,
         params: dict[str, Any] | None = None,
         account_id: str | None = None,
-    ) -> Any:
+    ) -> JsonValue:
         """Send an authenticated POST request to Due /v1."""
         return await self.request(
             "POST", path, params=params, json_body=json_body, account_id=account_id
         )
+
+    async def post_object(
+        self,
+        path: str,
+        *,
+        json_body: Any = None,
+        params: dict[str, Any] | None = None,
+        account_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Send an authenticated POST request to Due /v1 and require a JSON object."""
+        resp = await self.post(path, json_body=json_body, params=params, account_id=account_id)
+        return self._require_object(resp, method="POST", path=path)
 
     async def post_or_recover(
         self,
@@ -248,7 +292,7 @@ class DueClient:
     ) -> dict[str, Any]:
         """POST to Due, recovering an existing resource on matching conflict errors."""
         try:
-            resp = await self.post(path, json_body=json_body, account_id=account_id)
+            return await self.post_object(path, json_body=json_body, account_id=account_id)
         except DueUpstreamError as exc:
             if not is_due_conflict(exc, *conflict_codes):
                 raise
@@ -256,15 +300,8 @@ class DueClient:
             if recovered is not None:
                 return recovered
             raise
-        if not isinstance(resp, dict):
-            raise DueUpstreamError(
-                502,
-                "due_malformed_response",
-                f"Due API response from POST {path} must be a JSON object.",
-            )
-        return resp
 
-    async def delete(self, path: str, *, account_id: str | None = None) -> Any:
+    async def delete(self, path: str, *, account_id: str | None = None) -> JsonValue:
         """Send an authenticated DELETE request to Due /v1."""
         return await self.request("DELETE", path, account_id=account_id)
 
@@ -298,15 +335,16 @@ class DueClient:
                     cursor_str,
                     path,
                 )
+                cursor = None
                 break
             seen_cursors.add(cursor_str)
             cursor = cursor_str
-        else:
-            if cursor:
-                logger.warning("Due pagination truncated after %s pages on %s", max_pages, path)
+
+        if cursor:
+            logger.warning("Due pagination truncated after %s pages on %s", max_pages, path)
         return results
 
-    async def fx_get(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
+    async def fx_get(self, path: str, *, params: dict[str, Any] | None = None) -> JsonValue:
         """Send a public GET request to Due /fx."""
         return await self.request(
             "GET",
@@ -316,7 +354,7 @@ class DueClient:
             with_auth=False,
         )
 
-    async def fx_post(self, path: str, *, json_body: Any = None) -> Any:
+    async def fx_post(self, path: str, *, json_body: Any = None) -> JsonValue:
         """Send a public POST request to Due /fx."""
         return await self.request(
             "POST",

@@ -477,7 +477,7 @@ class ComplianceService:
             raise NotFoundError("rfi_not_found", "Information request not found.")
 
         try:
-            res = await self._due.post(
+            res = await self._due.post_object(
                 f"/v1/information_requests/{rfi_id}/session",
                 account_id=due_account_id,
                 json_body={},
@@ -490,11 +490,6 @@ class ComplianceService:
                     "and is currently under review.",
                 ) from exc
             raise
-
-        if not isinstance(res, dict):
-            raise DueUpstreamError(
-                502, "due_malformed_response", "Due did not return a hosted RFI link."
-            )
 
         url = res.get("url") or res.get("link")
         token = res.get("token")

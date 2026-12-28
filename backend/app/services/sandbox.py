@@ -1,4 +1,4 @@
-from typing import Any, cast
+from typing import Any
 
 from app.banks import get_bank_rail
 from app.clients.due import DueClient, get_due_client
@@ -19,12 +19,9 @@ class SandboxService:
     async def approve_kyc(self, user: CurrentUser) -> SandboxKycResponse:
         """Simulate Sumsub KYC approval in sandbox."""
         _, due_account_id = await require_due_account(user)
-        result = cast(
-            JsonValue,
-            await self._due.post(
-                f"/dev/sumsub/applicants/{due_account_id}/approve",
-                json_body={},
-            ),
+        result = await self._due.post(
+            f"/dev/sumsub/applicants/{due_account_id}/approve",
+            json_body={},
         )
         return SandboxKycResponse(due_account_id=due_account_id, result=result)
 
@@ -35,20 +32,17 @@ class SandboxService:
     ) -> SandboxKycResponse:
         """Simulate Sumsub KYC rejection or resubmission request in sandbox."""
         _, due_account_id = await require_due_account(user)
-        result = cast(
-            JsonValue,
-            await self._due.post(
-                f"/dev/sumsub/applicants/{due_account_id}/applicantReviewed/RED",
-                json_body={
-                    "review": {
-                        "reviewStatus": "completed",
-                        "reviewResult": {
-                            "reviewAnswer": "RED",
-                            "reviewRejectType": payload.reject_type,
-                        },
-                    }
-                },
-            ),
+        result = await self._due.post(
+            f"/dev/sumsub/applicants/{due_account_id}/applicantReviewed/RED",
+            json_body={
+                "review": {
+                    "reviewStatus": "completed",
+                    "reviewResult": {
+                        "reviewAnswer": "RED",
+                        "reviewRejectType": payload.reject_type,
+                    },
+                }
+            },
         )
         return SandboxKycResponse(due_account_id=due_account_id, result=result)
 
@@ -93,7 +87,7 @@ class SandboxService:
             body["recipient"] = recipient
         if payload.external_link:
             body["externalLink"] = payload.external_link
-        return cast(JsonValue, await self._due.post("/dev/payin", json_body=body))
+        return await self._due.post("/dev/payin", json_body=body)
 
 
 def get_sandbox_service() -> SandboxService:
