@@ -1,5 +1,5 @@
 /* ============================================================
-   kyc/components/WalletsSection — Due MPC Vault & external wallet setup.
+   kyc/components/WalletsSection — external settlement wallet setup.
    ============================================================ */
 
 import { useState } from 'react'
@@ -18,12 +18,10 @@ import { formatWalletLabel } from '../../../utils/format'
 export function WalletsSection({
   wallets,
   busyAction,
-  onProvisionVault,
   onLinkExternal,
 }: {
   wallets: WalletRow[]
   busyAction: string | null
-  onProvisionVault: () => void
   onLinkExternal: (payload: {
     address: string
     network_family: 'evm' | 'starknet'
@@ -36,8 +34,6 @@ export function WalletsSection({
   const [extPrimary, setExtPrimary] = useState(false)
   const [confirmLinkOpen, setConfirmLinkOpen] = useState(false)
   const { isCopied, copy } = useCopy()
-
-  const hasVault = wallets.some((w) => w.kind === 'due_vault')
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -64,14 +60,9 @@ export function WalletsSection({
   return (
     <SectionCard
       title="Settlement Wallets"
-      subtitle="Auto-sign 1-click payouts via Due MPC Vault or settle to your external EVM / Starknet address."
+      subtitle="Link your external EVM / Starknet wallet address to receive settlements."
       action={
         <div className="flex flex-wrap gap-2">
-          {!hasVault && (
-            <PillButton size="sm" onClick={onProvisionVault} disabled={busyAction !== null}>
-              {busyAction === 'vault' ? 'Provisioning…' : '+ Create MPC Vault'}
-            </PillButton>
-          )}
           <PillButton variant="secondary" size="sm" onClick={() => setShowExternal((s) => !s)}>
             {showExternal ? 'Cancel' : '+ Link external wallet'}
           </PillButton>
@@ -122,7 +113,7 @@ export function WalletsSection({
       <div className="mt-5 space-y-2.5">
         {wallets.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-sm text-muted">
-            No wallets yet — create an MPC Vault or link an external wallet above.
+            No wallets yet — link an external wallet above.
           </p>
         ) : (
           wallets.map((w) => (

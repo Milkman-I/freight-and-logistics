@@ -1,10 +1,9 @@
 /*
-  features/dashboard — treasury workspace wired to FastAPI & Supabase Auth
+  features/dashboard — treasury workspace wired to FastAPI Auth & API
   with instant cache hydration and background auto-sync.
 */
 
 import { useEffect, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Icon, ICONS } from '../../components/icons'
 import { AppRail } from '../../components/layout/AppRail'
@@ -16,6 +15,7 @@ import {
   NoticeBanner,
   PillButton,
 } from '../../components/ui'
+import type { AuthSession } from '../../services/auth'
 import { SendModal } from '../transfers/components/SendModal'
 import { AccountDetails } from './components/AccountDetails'
 import { BalanceHeroCard } from './components/BalanceHeroCard'
@@ -26,11 +26,11 @@ import { StatCard } from './components/StatCard'
 import { WalletsSummaryCard } from './components/WalletsSummaryCard'
 import { useDashboardData } from './useDashboardData'
 
-export function Dashboard({ session }: { session: Session }) {
+export function Dashboard({ session }: { session: AuthSession }) {
   const navigate = useNavigate()
   const location = useLocation()
   const user = session.user
-  const fullName = (user.user_metadata?.full_name as string) ?? user.email ?? 'F&L User'
+  const fullName = user.full_name.trim() || user.email || 'F&L User'
 
   const [showDetails, setShowDetails] = useState(false)
   const [showSend, setShowSend] = useState(false)

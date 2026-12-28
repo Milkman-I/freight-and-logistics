@@ -1,14 +1,20 @@
 /*
   app/App — F&L routing (src/app is the route layer; pages live in features).
   ───────────
-  /          landing (public)
-  /login     auth page — gradient left, form right (public)
-  /signup    auth page — gradient left, form right (public)
-  /app       dashboard (requires session)
+  /                 landing (public)
+  /login            auth page — gradient left, form right (public)
+  /signup           auth page — gradient left, form right (public)
+  /forgot-password  request password reset email (public)
+  /reset-password   complete password reset using ?token=...
+  /app              dashboard (requires session)
+  /activity         transfers & RFIs ledger (requires session)
+  /kyc              onboarding, compliance, wallets & bank setup (requires session)
+  /kyc/done         redirects to /kyc
+  /terms, /privacy  legal pages (public)
 
   Auth flows:
-  · signed-in + public route → /app
-  · signed-out + /app        → /login
+  · signed-in + public route → /app (or /kyc right after signup)
+  · signed-out + protected   → /login
 */
 
 import { Suspense, lazy } from 'react'
@@ -71,15 +77,12 @@ function AppRoutes() {
             </PublicOnly>
           }
         />
-        <Route
-          path="/reset-password"
-          element={<AuthPage key="reset" mode="reset" session={session} />}
-        />
+        <Route path="/reset-password" element={<AuthPage key="reset" mode="reset" />} />
         <Route
           path="/app"
           element={
             <RequireSession session={session}>
-              <Dashboard key={session?.user.id} session={session!} />
+              {session ? <Dashboard key={session.user.id} session={session} /> : null}
             </RequireSession>
           }
         />
@@ -87,7 +90,7 @@ function AppRoutes() {
           path="/activity"
           element={
             <RequireSession session={session}>
-              <ActivityPage key={session?.user.id} session={session!} />
+              {session ? <ActivityPage key={session.user.id} session={session} /> : null}
             </RequireSession>
           }
         />
@@ -95,7 +98,7 @@ function AppRoutes() {
           path="/kyc"
           element={
             <RequireSession session={session}>
-              <KycPage key={session?.user.id} session={session!} />
+              {session ? <KycPage key={session.user.id} session={session} /> : null}
             </RequireSession>
           }
         />

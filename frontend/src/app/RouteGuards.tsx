@@ -1,54 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
+import { getAuthSession, subscribeAuth } from '../services/auth'
+import type { AuthSession } from '../services/auth'
 import { clearUserCache } from '../services/cache'
 import { setCachedRailProfile } from '../services/profiles'
-import { supabase } from '../services/supabase'
 
 // oxlint-disable-next-line react/only-export-components
 export function useAuthSession() {
-  const navigate = useNavigate()
-  const [session, setSession] = useState<Session | null>(null)
-  const [ready, setReady] = useState(false)
+  const [session, setSession] = useState<AuthSession | null>(() => getAuthSession())
+  const prevUserIdRef = useRef<string | null>(session?.user.id ?? null)
 
   useEffect(() => {
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        setSession(data.session)
-        setReady(true)
-      })
-      .catch(() => {
-        setSession(null)
-        setReady(true)
-      })
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, s) => {
-      if (!s) {
+    return subscribeAuth((next) => {
+      const nextUserId = next?.user.id ?? null
+      if (!nextUserId || (prevUserIdRef.current && prevUserIdRef.current !== nextUserId)) {
         setCachedRailProfile(null)
         clearUserCache()
       }
-      setSession(s)
-      setReady(true)
-      if (event === 'PASSWORD_RECOVERY') {
-        navigate('/reset-password', { replace: true })
-      }
+      prevUserIdRef.current = nextUserId
+      setSession(next)
     })
+  }, [])
 
-    return () => subscription.unsubscribe()
-  }, [navigate])
-
-  return { session, ready }
+  return { session, ready: true }
 }
 
 export function RequireSession({
   session,
   children,
 }: {
-  session: Session | null
+  session: AuthSession | null
   children: ReactNode
 }) {
   const location = useLocation()
@@ -60,45 +42,32 @@ export function RequireSession({
   return <>{children}</>
 }
 
+function consumePostSignupFlag(): boolean {
+  try {
+    const flag = Boolean(sessionStorage.getItem('fl-post-signup'))
+    if (flag) sessionStorage.removeItem('fl-post-signup')
+    return flag
+  } catch {
+    return false
+  }
+}
+
 function PublicRedirect() {
   const location = useLocation()
-  const postSignupResultRef = useRef<boolean | null>(null)
-  const [postSignupRedirect, setPostSignupRedirect] = useState<boolean | null>(null)
+  const [target] = useState<string>(() => {
+    if (consumePostSignupFlag()) return '/kyc'
+    const from = (location.state as { from?: string } | null)?.from
+    const isSafeInternal =
+      typeof from === 'string' &&
+      from.startsWith('/') &&
+      !from.startsWith('//') &&
+      from !== '/login' &&
+      from !== '/signup' &&
+      from !== '/forgot-password' &&
+      from !== '/reset-password'
+    return isSafeInternal ? from : '/app'
+  })
 
-  useEffect(() => {
-    let active = true
-    if (postSignupResultRef.current === null) {
-      let postSignup = false
-      try {
-        postSignup = Boolean(sessionStorage.getItem('fl-post-signup'))
-        if (postSignup) sessionStorage.removeItem('fl-post-signup')
-      } catch {
-        // Ignore storage access restrictions
-      }
-      postSignupResultRef.current = postSignup
-    }
-    const targetIsKyc = postSignupResultRef.current
-    void Promise.resolve().then(() => {
-      if (active) setPostSignupRedirect(targetIsKyc)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
-
-  if (postSignupRedirect === null) return null
-  if (postSignupRedirect) return <Navigate to="/kyc" replace />
-
-  const from = (location.state as { from?: string } | null)?.from
-  const isSafeInternal =
-    typeof from === 'string' &&
-    from.startsWith('/') &&
-    !from.startsWith('//') &&
-    from !== '/login' &&
-    from !== '/signup' &&
-    from !== '/forgot-password' &&
-    from !== '/reset-password'
-  const target = isSafeInternal ? from : '/app'
   return <Navigate to={target} replace />
 }
 
@@ -106,7 +75,7 @@ export function PublicOnly({
   session,
   children,
 }: {
-  session: Session | null
+  session: AuthSession | null
   children: ReactNode
 }) {
   if (session) {

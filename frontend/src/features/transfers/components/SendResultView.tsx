@@ -40,22 +40,18 @@ export function SendResultView({
           </span>
           <div className="min-w-0">
             <p className="text-base font-black tracking-tight text-ink">
-              {result.execution_mode === 'vault_submitted'
-                ? 'Payment sent successfully'
-                : result.execution_mode === 'funding_address'
-                  ? 'Send crypto to complete transfer'
-                  : result.execution_mode === 'fiat_instructions'
-                    ? 'Bank transfer instructions ready'
-                    : 'Transfer recorded'}
+              {result.execution_mode === 'funding_address'
+                ? 'Send crypto to complete transfer'
+                : result.execution_mode === 'fiat_instructions'
+                  ? 'Bank transfer instructions ready'
+                  : 'Transfer recorded'}
             </p>
             <p className="text-xs text-muted">
-              {result.execution_mode === 'vault_submitted'
-                ? 'Signed by your MPC Vault and submitted for settlement.'
-                : result.execution_mode === 'funding_address'
-                  ? 'Transfer the exact amount to the deposit address below.'
-                  : result.execution_mode === 'fiat_instructions'
-                    ? 'Send the transfer from your bank using the details below.'
-                    : `Status: ${result.transfer.status.replace(/_/g, ' ')}`}
+              {result.execution_mode === 'funding_address'
+                ? 'Transfer the exact amount to the deposit address below.'
+                : result.execution_mode === 'fiat_instructions'
+                  ? 'Send the transfer from your bank using the details below.'
+                  : `Status: ${result.transfer.status.replace(/_/g, ' ')}`}
             </p>
           </div>
         </div>
@@ -81,12 +77,7 @@ export function SendResultView({
           )}
           <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
             <span className="text-muted">Status</span>
-            <StatusPill tone="ok">
-              {result.execution_mode === 'vault_submitted' &&
-              result.transfer.status === 'awaiting_funds'
-                ? 'Submitted'
-                : result.transfer.status.replace(/_/g, ' ')}
-            </StatusPill>
+            <StatusPill tone="ok">{result.transfer.status.replace(/_/g, ' ')}</StatusPill>
           </div>
         </div>
 

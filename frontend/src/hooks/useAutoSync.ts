@@ -22,6 +22,11 @@ export function useAutoSync(
   const inFlightRef = useRef(false)
   const queuedForceRef = useRef(false)
   const lastSyncRef = useRef(0)
+  const hasCacheRef = useRef(hasCache)
+
+  useEffect(() => {
+    hasCacheRef.current = hasCache
+  }, [hasCache])
 
   useEffect(() => {
     mountedRef.current = true
@@ -45,7 +50,9 @@ export function useAutoSync(
         while (true) {
           try {
             await loadFn(nextSync)
-            lastSyncRef.current = Date.now()
+            if (nextSync) {
+              lastSyncRef.current = Date.now()
+            }
           } catch {
             // Callers surface errors inside loadFn; avoid unhandled rejections on timers/listeners.
           }
@@ -63,7 +70,7 @@ export function useAutoSync(
   )
 
   useEffect(() => {
-    void run(true, !hasCache)
+    void run(true, !hasCacheRef.current)
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') void run(true, false)
@@ -75,7 +82,7 @@ export function useAutoSync(
       window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [run, hasCache])
+  }, [run])
 
   useEffect(() => {
     if (!pollEnabled || intervalMs <= 0) return

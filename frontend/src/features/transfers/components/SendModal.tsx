@@ -72,11 +72,11 @@ export function SendModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !confirmAction) onClose()
+      if (e.key === 'Escape' && !confirmAction && !busy) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, confirmAction])
+  }, [onClose, confirmAction, busy])
 
   useEffect(() => {
     let cancelled = false
@@ -244,7 +244,9 @@ export function SendModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0B1A04]/70 p-4 py-8 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
+      onClick={() => {
+        if (!busy) onClose()
+      }}
     >
       <div
         role="dialog"
@@ -264,8 +266,9 @@ export function SendModal({
           </div>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-fog text-xs font-bold text-muted transition-colors hover:bg-spring hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-fog text-xs font-bold text-muted transition-colors hover:bg-spring hover:text-ink disabled:pointer-events-none disabled:opacity-40"
             aria-label="Close"
           >
             ✕

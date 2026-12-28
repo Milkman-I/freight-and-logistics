@@ -5,7 +5,7 @@ export const ADDRESS_REQUIRED_MSG =
   'Enter full beneficiary address (street, city, state, postal code, country).'
 
 export function readDetailString(
-  details: Record<string, unknown> | null,
+  details: Record<string, unknown> | null | undefined,
   key: string,
 ): string | null {
   if (!details) return null
@@ -21,7 +21,7 @@ export function extractIbanSwiftDepositFields(
   acc: VirtualAccountRow,
   fallbackLabels?: { iban?: string; swift?: string },
 ): DepositField[] {
-  const details = (acc.details ?? null) as Record<string, unknown> | null
+  const details = acc.details
   const fields: DepositField[] = []
   const iban = acc.iban || readDetailString(details, 'IBAN') || readDetailString(details, 'iban')
   const swift = readDetailString(details, 'swiftCode')
@@ -33,7 +33,7 @@ export function extractIbanSwiftDepositFields(
 }
 
 export function defaultExtractDepositFields(acc: VirtualAccountRow): DepositField[] {
-  const details = acc.details as Record<string, unknown> | null
+  const details = acc.details
   const fields: DepositField[] = []
   const routing = acc.routing_number || readDetailString(details, 'routingNumber')
   const account = acc.account_number || readDetailString(details, 'accountNumber')

@@ -41,14 +41,14 @@ export const bankSwiftRail: BankRailDefinition = {
     beneficiaryAddress: input.addressPayload,
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const fields: DepositField[] = []
     const swift = readDetailString(details, 'swiftCode')
     const account =
       acc.account_number ||
       readDetailString(details, 'swiftAccountNumber') ||
       readDetailString(details, 'accountNumber')
-    const iban = acc.iban || readDetailString(details, 'IBAN')
+    const iban = acc.iban || readDetailString(details, 'IBAN') || readDetailString(details, 'iban')
     if (swift) fields.push({ key: 'swiftCode', label: 'SWIFT / BIC', value: swift })
     if (account) fields.push({ key: 'account', label: 'Account', value: account, mask: true })
     if (iban) fields.push({ key: 'iban', label: 'IBAN', value: iban, mask: true })

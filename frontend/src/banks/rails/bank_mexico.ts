@@ -28,7 +28,7 @@ export const bankMexicoRail: BankRailDefinition = {
     beneficiaryName: input.displayName,
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const clabe = acc.account_number || readDetailString(details, 'clabe')
     return clabe ? [{ key: 'clabe', label: 'SPEI CLABE', value: clabe, mask: true }] : []
   },

@@ -28,7 +28,7 @@ export const bankBrPixRail: BankRailDefinition = {
     pixKey: input.account.trim(),
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const pixKey = acc.account_number || readDetailString(details, 'pixKey')
     return pixKey ? [{ key: 'pixKey', label: 'PIX Key', value: pixKey, mask: true }] : []
   },

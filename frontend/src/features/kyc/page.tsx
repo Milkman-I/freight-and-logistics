@@ -3,10 +3,10 @@
   Terms of Service, Compliance Tasks/RFIs, Wallets, and Bank Accounts.
 */
 
-import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/layout/AppRail'
 import { BlockedAccountCard, Kicker, NoticeBanner, StatusPill } from '../../components/ui'
+import type { AuthSession } from '../../services/auth'
 import type { UserProfile } from '../../types/user'
 import { statusTone } from '../../utils/status'
 import { FxQuotesSection } from '../transfers/components/FxQuotesSection'
@@ -25,7 +25,7 @@ const KYC_LABEL: Record<UserProfile['kyc_status'], string> = {
   rejected: 'Verification failed',
 }
 
-export function KycPage({ session }: { session: Session }) {
+export function KycPage({ session }: { session: AuthSession }) {
   const navigate = useNavigate()
   const {
     profile,
@@ -57,7 +57,6 @@ export function KycPage({ session }: { session: Session }) {
     handleOpenKyc,
     handleOpenTask,
     handleSandboxApprove,
-    handleProvisionVault,
     handleLinkExternal,
     handleRequestOptionalEndorsement,
     handleOpenBankAccount,
@@ -171,7 +170,6 @@ export function KycPage({ session }: { session: Session }) {
                   <WalletsSection
                     wallets={wallets}
                     busyAction={busyAction}
-                    onProvisionVault={() => void handleProvisionVault()}
                     onLinkExternal={handleLinkExternal}
                   />
                 )}

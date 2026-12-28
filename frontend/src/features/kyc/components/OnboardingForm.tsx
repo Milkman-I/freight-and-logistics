@@ -49,8 +49,10 @@ export function OnboardingForm({
 
   useEffect(() => {
     if (countries.length > 0) return
+    let cancelled = false
     void getCountries()
       .then((list) => {
+        if (cancelled) return
         setCountries(list)
         writeCache('meta', 'countries', list)
         if (list.length > 0) {
@@ -63,7 +65,12 @@ export function OnboardingForm({
           )
         }
       })
-      .catch(() => setMetaError(true))
+      .catch(() => {
+        if (!cancelled) setMetaError(true)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [countries.length])
 
   useEffect(() => {

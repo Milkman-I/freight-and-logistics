@@ -20,8 +20,8 @@ export async function getCategories(accountType: AccountType): Promise<MetaCateg
     { auth: false },
   )
   return extractList(raw, 'items')
-    .map((entry) => {
-      const o = entry as Record<string, unknown>
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((o) => {
       const code = String(o.code || '')
       return {
         code,
@@ -36,8 +36,8 @@ export async function getCategories(accountType: AccountType): Promise<MetaCateg
 export async function getCountries(): Promise<MetaCountry[]> {
   const raw = await apiRequest<unknown>('/api/meta/countries', { auth: false })
   return extractList(raw, 'items')
-    .map((entry) => {
-      const o = entry as Record<string, unknown>
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((o) => {
       const code = String(o.code2 || o.code || '').toUpperCase()
       return {
         code,

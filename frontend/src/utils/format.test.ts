@@ -43,10 +43,11 @@ describe('usdMajor and money', () => {
     expect(usdMajor(makeTransfer({ amount: 'invalid', usd_equivalent: null }))).toBe(0)
   })
 
-  it('formats fiat currencies, zero-decimal currencies, sub-dollar values, and crypto tokens', () => {
+  it('formats fiat currencies, zero-decimal currencies, sub-dollar values, negatives, and crypto tokens', () => {
     expect(money(1234.5, 'USD')).toBe('$1,234.50'.replace('.50', '.5'))
     expect(money(0, 'USD')).toBe('$0.00')
     expect(money(0.0025, 'USD')).toBe('$0.0025')
+    expect(money(-50.1234, 'USD')).toBe('-$50.12')
     expect(money(1500.7, 'JPY')).toBe('¥1,501')
     expect(money(1200, 'clp')).toBe('1,200 CLP')
     expect(money(250.5, 'usdc')).toBe('250.5 USDC')
@@ -166,8 +167,8 @@ describe('isSettled, sumSettledUsd, and buildMonthlyCashflow', () => {
 
 describe('formatWalletLabel', () => {
   it('formats standard and compact labels with optional truncated address', () => {
-    const vault = {
-      kind: 'due_vault' as const,
+    const evm = {
+      kind: 'external' as const,
       network_family: 'evm' as const,
       address: '0x1234567890abcdef',
     }
@@ -177,12 +178,10 @@ describe('formatWalletLabel', () => {
       address: '0xabcdef1234567890',
     }
 
-    expect(formatWalletLabel(vault)).toBe('Due MPC Vault')
-    expect(formatWalletLabel(vault, { includeAddress: true })).toBe('Due MPC Vault · 0x123456…')
-    expect(formatWalletLabel(vault, { compact: true })).toBe('MPC Vault')
-    expect(formatWalletLabel(vault, { compact: true, includeAddress: true })).toBe(
-      'MPC Vault (0x123456…)',
-    )
+    expect(formatWalletLabel(evm)).toBe('External (evm)')
+    expect(formatWalletLabel(evm, { includeAddress: true })).toBe('External (evm) · 0x123456…')
+    expect(formatWalletLabel(evm, { compact: true })).toBe('EVM')
+    expect(formatWalletLabel(evm, { compact: true, includeAddress: true })).toBe('EVM (0x123456…)')
 
     expect(formatWalletLabel(ext)).toBe('External (starknet)')
     expect(formatWalletLabel(ext, { compact: true })).toBe('STARKNET')

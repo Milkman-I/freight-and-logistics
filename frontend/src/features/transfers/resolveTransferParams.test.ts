@@ -10,9 +10,8 @@ import type {
 const makeWallet = (overrides: Partial<WalletRow> = {}): WalletRow => ({
   id: 'w-evm',
   user_id: 'u-1',
-  kind: 'due_vault',
+  kind: 'external',
   due_wallet_id: 'dw-1',
-  due_vault_key_id: 'vk-1',
   address: '0x1234567890abcdef',
   network_family: 'evm',
   is_primary: true,
@@ -233,7 +232,7 @@ describe('resolveTransferParams', () => {
   })
 
   it('builds payFromOptions with wallets plus bank sourceRails only, and resolves fiat vs starknet sources', () => {
-    const evmWallet = makeWallet({ id: 'w-evm', kind: 'due_vault', network_family: 'evm' })
+    const evmWallet = makeWallet({ id: 'w-evm', kind: 'external', network_family: 'evm' })
     const starknetWallet = makeWallet({
       id: 'w-strk',
       kind: 'external',

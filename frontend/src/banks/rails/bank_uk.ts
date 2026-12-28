@@ -35,7 +35,7 @@ export const bankUkRail: BankRailDefinition = {
     accountNumber: input.account.trim(),
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const sortCode = acc.routing_number || readDetailString(details, 'sortCode')
     const account = acc.account_number || readDetailString(details, 'accountNumber')
     if (!sortCode && !account) return defaultExtractDepositFields(acc)

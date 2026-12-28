@@ -39,7 +39,7 @@ export const bankAuRail: BankRailDefinition = {
     beneficiaryAddress: input.addressPayload,
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const bsb =
       acc.routing_number || readDetailString(details, 'bsbCode') || readDetailString(details, 'bsb')
     const account = acc.account_number || readDetailString(details, 'accountNumber')

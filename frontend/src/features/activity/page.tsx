@@ -5,7 +5,6 @@
 */
 
 import { Fragment, useCallback, useMemo, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/layout/AppRail'
 import {
@@ -28,11 +27,13 @@ import {
   listTransferInformationRequests,
   listTransfers,
 } from '../../services/api'
+import type { AuthSession } from '../../services/auth'
 import { readCache, writeCache } from '../../services/cache'
 import type { TransferInformationRequest, TransferRow } from '../../types/money'
 import { downloadCsv } from '../../utils/csv'
 import { isSettled, money, sumSettledUsd } from '../../utils/format'
 import { statusTone } from '../../utils/status'
+import { openExternalUrl } from '../../utils/url'
 import { TransferInstructionsModal } from '../transfers/components/TransferInstructionsModal'
 import { TransferRowItem } from '../transfers/components/TransferRowItem'
 
@@ -45,7 +46,7 @@ function matchesStatusGroup(t: TransferRow, group: StatusGroup): boolean {
   return group === 'failed' ? tone === 'bad' : tone === 'warn'
 }
 
-export function ActivityPage({ session }: { session: Session }) {
+export function ActivityPage({ session }: { session: AuthSession }) {
   const navigate = useNavigate()
   const user = session.user
   const [initialCache] = useState<TransferRow[] | null>(
@@ -85,7 +86,10 @@ export function ActivityPage({ session }: { session: Session }) {
         const items = await listTransferInformationRequests(t.id)
         setRfisByTransferId((prev) => ({ ...prev, [t.id]: items }))
       } catch {
-        setRfisByTransferId((prev) => ({ ...prev, [t.id]: [] }))
+        setNotice({
+          kind: 'error',
+          message: 'Could not load information requests. Collapse and reopen to retry.',
+        })
       } finally {
         setLoadingRfiTransferId((curr) => (curr === t.id ? null : curr))
       }
@@ -94,13 +98,21 @@ export function ActivityPage({ session }: { session: Session }) {
   )
 
   const handleCompleteRfi = useCallback(async (rfi: TransferInformationRequest) => {
-    setOpeningRfiId(rfi.id)
+    const key = rfi.id ?? rfi.submission_id ?? ''
+    setOpeningRfiId(key)
     try {
       const res = rfi.submission_id
         ? await getSubmissionLink(rfi.submission_id)
-        : await getRfiLink(rfi.id)
-      if (res.url) {
-        window.open(res.url, '_blank', 'noopener,noreferrer')
+        : rfi.id
+          ? await getRfiLink(rfi.id)
+          : null
+      if (res?.url) {
+        if (!openExternalUrl(res.url)) {
+          setNotice({
+            kind: 'error',
+            message: 'Browser blocked the verification popup. Please allow popups and try again.',
+          })
+        }
       }
     } catch (err) {
       setNotice({
@@ -108,7 +120,7 @@ export function ActivityPage({ session }: { session: Session }) {
         message: err instanceof Error ? err.message : 'Could not open verification form.',
       })
     } finally {
-      setOpeningRfiId((curr) => (curr === rfi.id ? null : curr))
+      setOpeningRfiId((curr) => (curr === key ? null : curr))
     }
   }, [])
 

@@ -61,7 +61,7 @@ export function AccountDetails({
   onRefresh?: (accountId: string) => void
   onCheckMicroDeposits?: (accountId: string) => void
 }) {
-  const visibleAccounts = accounts.filter((a) => a.status !== 'deactivated')
+  const visibleAccounts = accounts.filter((a) => a.status !== 'deactivated' && a.status !== 'failed')
   const hasAccounts = visibleAccounts.length > 0
 
   return (

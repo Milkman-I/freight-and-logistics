@@ -138,7 +138,7 @@ export function FxQuotesSection({
     return () => {
       cancelled = true
     }
-  }, [verified, canEstimate])
+  }, [canEstimate])
 
   const sourceOptions = useMemo(
     () => sources.map((c) => ({ value: c.currency, label: c.currency })),
@@ -278,7 +278,7 @@ export function FxQuotesSection({
           </span>
         ) : fxRate !== null && Number.isFinite(fxRate) ? (
           <span className="rounded-full bg-spring px-3 py-1 font-mono text-[11px] font-bold text-ink">
-            1 {dstCur} = {fxRate.toFixed(4)} {srcCur}
+            1 {srcCur} = {fxRate.toFixed(4)} {dstCur}
           </span>
         ) : null
       }
@@ -339,6 +339,7 @@ export function FxQuotesSection({
             currencyOptions={sourceOptions}
             onCurrencyChange={(v) => {
               setSrcCurrency(v)
+              setReceiveAmount('')
               setQuote(null)
             }}
           />
@@ -377,6 +378,7 @@ export function FxQuotesSection({
             currencyOptions={destOptions}
             onCurrencyChange={(v) => {
               setDstCurrency(v)
+              setSendAmount('')
               setQuote(null)
             }}
           />

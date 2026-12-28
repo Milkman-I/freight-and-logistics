@@ -9,7 +9,6 @@ import { useAutoSync } from '../../hooks/useAutoSync'
 import {
   ApiError,
   createOnboardingAccount,
-  createVaultWallet,
   createVirtualAccount,
   getAvailableBankChannels,
   getComplianceTasks,
@@ -311,14 +310,21 @@ export function useKycWorkspace(userId: string) {
   }
 
   async function handleOpenTask(t: ComplianceTask) {
+    const taskKey = t.submission_id ?? t.information_request_id ?? ''
     await runAction(
-      `task-${t.submission_id}`,
+      `task-${taskKey}`,
       async () => {
         try {
           const res =
-            t.is_video_id || !t.information_request_id
+            (t.is_video_id || !t.information_request_id) && t.submission_id
               ? await getSubmissionLink(t.submission_id)
-              : await getRfiLink(t.information_request_id)
+              : t.information_request_id
+                ? await getRfiLink(t.information_request_id)
+                : null
+          if (!res) {
+            setNotice({ kind: 'error', message: 'Compliance task link is not available.' })
+            return
+          }
           if (openExternalUrl(res.url)) {
             awaitingReturnRef.current = true
           } else {
@@ -346,25 +352,6 @@ export function useKycWorkspace(userId: string) {
         await reload(true, true)
       },
       'Sandbox approval failed.',
-    )
-  }
-
-  async function handleProvisionVault() {
-    if (wallets.some((w) => w.kind === 'due_vault')) {
-      setNotice({
-        kind: 'error',
-        message: 'A Due MPC Vault is already created for this account and cannot be replaced.',
-      })
-      return
-    }
-    await runAction(
-      'vault',
-      async () => {
-        await createVaultWallet()
-        setNotice({ kind: 'success', message: 'Due MPC Vault provisioned.' })
-        await reload(true, true)
-      },
-      'Failed to provision vault wallet.',
     )
   }
 
@@ -538,7 +525,6 @@ export function useKycWorkspace(userId: string) {
     handleOpenKyc,
     handleOpenTask,
     handleSandboxApprove,
-    handleProvisionVault,
     handleLinkExternal,
     handleRequestOptionalEndorsement,
     handleOpenBankAccount,

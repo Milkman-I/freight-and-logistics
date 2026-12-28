@@ -10,10 +10,6 @@ export async function listWallets(sync = false): Promise<WalletRow[]> {
   return res.wallets ?? []
 }
 
-export async function createVaultWallet(): Promise<WalletRow> {
-  return apiRequest<WalletRow>('/api/wallets/vault', { method: 'POST', body: {} })
-}
-
 export async function linkExternalWallet(payload: {
   address: string
   network_family: 'evm' | 'starknet'

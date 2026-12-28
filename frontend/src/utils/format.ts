@@ -35,7 +35,7 @@ export function money(amount: number | string, currency: string): string {
   const v = Number(amount) || 0
   const isZeroDec = ZERO_DECIMAL_CURRENCIES.has(cur)
   const digits = {
-    maximumFractionDigits: isZeroDec ? 0 : v < 1 && v !== 0 ? 4 : 2,
+    maximumFractionDigits: isZeroDec ? 0 : Math.abs(v) < 1 && v !== 0 ? 4 : 2,
     minimumFractionDigits: isZeroDec ? 0 : v === 0 ? 2 : 0,
   }
   if (FIAT_ISO.has(cur)) {
@@ -73,11 +73,15 @@ export function sumSettledUsd(
   direction?: 'in' | 'out',
   sinceIso?: string,
 ): number {
+  const sinceMs = sinceIso ? Date.parse(sinceIso) : Number.NaN
   let total = 0
   for (const t of transactions) {
     if (!isSettled(t)) continue
     if (direction && t.direction !== direction) continue
-    if (sinceIso && t.created_at < sinceIso) continue
+    if (!Number.isNaN(sinceMs)) {
+      const createdMs = Date.parse(t.created_at)
+      if (Number.isNaN(createdMs) || createdMs < sinceMs) continue
+    }
     total += usdMajor(t)
   }
   return total
@@ -126,9 +130,9 @@ export function formatWalletLabel(
   options?: { includeAddress?: boolean; compact?: boolean },
 ): string {
   if (options?.compact) {
-    const label = wallet.kind === 'due_vault' ? 'MPC Vault' : wallet.network_family.toUpperCase()
+    const label = wallet.network_family.toUpperCase()
     return options.includeAddress ? `${label} (${wallet.address.slice(0, 8)}…)` : label
   }
-  const base = wallet.kind === 'due_vault' ? 'Due MPC Vault' : `External (${wallet.network_family})`
+  const base = `External (${wallet.network_family})`
   return options?.includeAddress ? `${base} · ${wallet.address.slice(0, 8)}…` : base
 }

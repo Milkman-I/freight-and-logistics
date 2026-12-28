@@ -1,9 +1,11 @@
 /* ============================================================
    F&L types — money & onboarding (src/types/money.ts)
-   Mirrors FastAPI responses & clean Supabase tables.
+   Mirrors FastAPI responses.
    ============================================================ */
 
 import type { AccountType, KycStatus, TosStatus } from './user'
+
+export type ChannelType = 'deposit' | 'static_deposit' | 'withdrawal'
 
 export type MetaCategory = {
   code: string
@@ -40,7 +42,7 @@ export type OnboardingAccountResponse = {
 }
 
 export type ComplianceTask = {
-  submission_id: string
+  submission_id: string | null
   information_request_id: string | null
   kind: string
   preset_code: string | null
@@ -74,13 +76,13 @@ export type HostedLinkResponse = {
 export type WalletRow = {
   id: string
   user_id: string
-  kind: 'due_vault' | 'external'
+  kind: 'external'
   due_wallet_id: string | null
-  due_vault_key_id: string | null
   address: string
   network_family: 'evm' | 'starknet'
   is_primary: boolean
   created_at: string
+  updated_at?: string
 }
 
 export type AvailableBankChannel = {
@@ -151,7 +153,7 @@ export type TransferRow = {
 }
 
 export type TransferInformationRequest = {
-  id: string
+  id: string | null
   kind: string
   status: string
   reason: string | null
@@ -166,19 +168,19 @@ export type TransferQuoteRequest = {
     rail: string
     currency: string
     amount?: string | null
-    channel_type?: string | null
+    channel_type?: ChannelType | null
   }
   destination: {
     rail: string
     currency: string
     amount?: string | null
-    channel_type?: string | null
+    channel_type?: ChannelType | null
   }
 }
 
 export type CreateTransferResponse = {
   transfer: TransferRow
-  execution_mode: 'vault_submitted' | 'funding_address' | 'fiat_instructions' | 'idempotent_replay'
+  execution_mode: 'funding_address' | 'fiat_instructions' | 'idempotent_replay'
   funding_address?: { address?: string; details?: Record<string, unknown> } | null
   transfer_instructions?: Record<string, unknown> | null
 }

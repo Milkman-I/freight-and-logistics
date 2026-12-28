@@ -74,6 +74,8 @@ export function TransferInstructionsModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-line bg-paper p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

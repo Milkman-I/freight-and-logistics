@@ -2,7 +2,7 @@
    F&L UI primitives — ConfirmDialog (src/components/ui/ConfirmDialog.tsx)
    ============================================================ */
 
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useId } from 'react'
 import { PillButton } from './Button'
 
 export function ConfirmDialog({
@@ -26,6 +26,7 @@ export function ConfirmDialog({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const titleId = useId()
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -49,11 +50,11 @@ export function ConfirmDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
+        aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
         className="dialog-in w-full max-w-md rounded-[28px] border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
       >
-        <h3 id="confirm-dialog-title" className="text-lg font-black tracking-tight text-ink">
+        <h3 id={titleId} className="text-lg font-black tracking-tight text-ink">
           {title}
         </h3>
         <div className="mt-2.5 text-sm leading-relaxed text-muted">{description}</div>

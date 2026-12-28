@@ -218,14 +218,6 @@ export async function getQuoteCurrencyOptions(onlyAvailable = false): Promise<{
   return parseQuoteCurrencyOptions(rawList)
 }
 
-export async function getQuoteRailOptions(onlyAvailable = true): Promise<{
-  sources: QuoteRailOption[]
-  destinations: QuoteRailOption[]
-}> {
-  const grouped = await getQuoteCurrencyOptions(onlyAvailable)
-  return flattenQuoteRailOptions(grouped)
-}
-
 export async function getChannelsBundle(
   onlyAvailable = true,
   accountType?: string | null,

@@ -1,38 +1,60 @@
 /*
   AppRail — sticky OpenDue-style pill header navigation + mobile bottom bar
-  shared by signed-in pages (/app, /kyc).
+  shared by signed-in pages (/app, /activity, /kyc).
 */
 
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTheme } from '../../hooks/useTheme'
-import { clearUserCache } from '../../services/cache'
+import { getAuthSession, signOut, subscribeAuth } from '../../services/auth'
 import { fetchProfile, getCachedRailProfile, setCachedRailProfile } from '../../services/profiles'
-import { supabase } from '../../services/supabase'
 import type { UserProfile } from '../../types/user'
 import { Icon, ICONS } from '../icons'
 import { Logo } from '../Logo'
 
-export function AppRail({ active }: { active: 'home' | 'history' | 'kyc' }) {
+export function AppRail({ active }: { active: 'home' | 'history' | 'accounts' | 'kyc' }) {
   const navigate = useNavigate()
-  const [profile, setProfile] = useState<UserProfile | null>(getCachedRailProfile)
+  const [profile, setProfile] = useState<UserProfile | null>(
+    () => getCachedRailProfile() ?? getAuthSession()?.user ?? null,
+  )
   const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
-    void supabase.auth
-      .getUser()
-      .then(({ data: { user } }) => {
-        if (!user) {
-          setCachedRailProfile(null)
-          setProfile(null)
-          return null
-        }
-        return fetchProfile(user.id).then((p) => {
-          setCachedRailProfile(p)
-          setProfile(p)
+    let cancelled = false
+
+    const loadProfile = () => {
+      const session = getAuthSession()
+      if (!session) {
+        setCachedRailProfile(null)
+        setProfile(null)
+        return
+      }
+      fetchProfile()
+        .then((p) => {
+          if (!cancelled) {
+            setCachedRailProfile(p)
+            setProfile(p)
+          }
         })
-      })
-      .catch(() => null)
+        .catch(() => null)
+    }
+
+    loadProfile()
+
+    const unsubscribe = subscribeAuth((session) => {
+      if (cancelled) return
+      if (!session) {
+        setCachedRailProfile(null)
+        setProfile(null)
+      } else {
+        setProfile(session.user)
+      }
+    })
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
   }, [])
 
   const kyc = profile?.kyc_status ?? null
@@ -83,6 +105,7 @@ export function AppRail({ active }: { active: 'home' | 'history' | 'kyc' }) {
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
                     isActive ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
                   }`}
@@ -116,10 +139,10 @@ export function AppRail({ active }: { active: 'home' | 'history' | 'kyc' }) {
             </button>
             <button
               type="button"
+              aria-label="Sign out"
               onClick={() => {
                 setCachedRailProfile(null)
-                clearUserCache()
-                void supabase.auth.signOut()
+                void signOut()
               }}
               className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:bg-spring"
             >
@@ -143,6 +166,7 @@ export function AppRail({ active }: { active: 'home' | 'history' | 'kyc' }) {
               type="button"
               onClick={item.onClick}
               aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               className={`flex flex-col items-center gap-1 rounded-2xl px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
                 isActive ? 'bg-[#163300] text-[#9FE870]' : 'text-muted hover:text-ink'
               }`}

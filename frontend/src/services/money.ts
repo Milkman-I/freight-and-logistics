@@ -14,7 +14,7 @@ import {
 } from './api'
 import type { RecipientRow, TransferRow, VirtualAccountRow, WalletRow } from '../types/money'
 
-type DashboardMoney = {
+export type DashboardMoney = {
   wallets: WalletRow[]
   accounts: VirtualAccountRow[]
   transfers: TransferRow[]
@@ -40,7 +40,7 @@ type BalanceEntry = {
 
 export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney> {
   const [wallets, accounts, transfers, recipients] = await Promise.all([
-    listWallets(sync),
+    listWallets(sync).catch(swallowOnboardingPending<WalletRow[]>([])),
     listVirtualAccounts(sync).catch(swallowOnboardingPending<VirtualAccountRow[]>([])),
     listTransfers(sync).catch(swallowOnboardingPending<TransferRow[]>([])),
     listRecipients(sync).catch(swallowOnboardingPending<RecipientRow[]>([])),

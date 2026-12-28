@@ -11,6 +11,16 @@ export {
   parseApiError,
 } from './client'
 export {
+  forgotPassword,
+  getMe,
+  login,
+  logout,
+  refreshTokens,
+  resetPassword,
+  signup,
+  updateMe,
+} from './auth'
+export {
   getCategories,
   getCountries,
   getMetaInstitutions,
@@ -22,7 +32,6 @@ export {
   getAvailableBankChannels,
   getChannelsBundle,
   getQuoteCurrencyOptions,
-  getQuoteRailOptions,
 } from './channels'
 export {
   createOnboardingAccount,
@@ -32,7 +41,7 @@ export {
   sandboxApproveKyc,
 } from './onboarding'
 export { getComplianceTasks, getRfiLink, getSubmissionLink, requestEndorsement } from './compliance'
-export { createVaultWallet, getWalletBalance, linkExternalWallet, listWallets } from './wallets'
+export { getWalletBalance, linkExternalWallet, listWallets } from './wallets'
 export {
   createVirtualAccount,
   getVirtualAccount,

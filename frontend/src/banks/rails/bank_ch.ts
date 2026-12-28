@@ -16,7 +16,7 @@ export const bankChRail: BankRailDefinition = {
     symbol: 'CHF',
     shortTitle: 'Switzerland',
     title: 'Swiss Account (CHF)',
-    railLabel: 'SIC · ACH',
+    railLabel: 'SIC',
     subtitle: 'Swiss SIC · settles to Base USDC',
     rails: ['SIC'],
   },

@@ -40,7 +40,7 @@ export const bankUsRail: BankRailDefinition = {
     beneficiaryAddress: input.addressPayload,
   }),
   extractDepositFields: (acc) => {
-    const details = acc.details as Record<string, unknown> | null
+    const details = acc.details
     const fields: DepositField[] = []
     const routingAch = readDetailString(details, 'routingNumberACH')
     const routingWire = readDetailString(details, 'routingNumberWire')
@@ -64,8 +64,9 @@ export const bankUsRail: BankRailDefinition = {
     if (routingRtp) {
       fields.push({ key: 'routingRtp', label: 'RTP Routing', value: routingRtp, mask: true })
     }
-    if (acc.account_number) {
-      fields.push({ key: 'account', label: 'Account', value: acc.account_number, mask: true })
+    const accountNumber = acc.account_number || readDetailString(details, 'accountNumber')
+    if (accountNumber) {
+      fields.push({ key: 'account', label: 'Account', value: accountNumber, mask: true })
     }
     return fields
   },

@@ -1,17 +1,17 @@
 /**
- * /login and /signup — full-bleed 50/50 split OpenDue-inspired auth experience
- * in F&L Lime Voltage palette. Preserves Supabase email auth, password strength
- * meter, ToS consent, and error mapping.
+ * /login, /signup, /forgot-password, /reset-password — full-bleed 50/50 split
+ * auth experience wired to FastAPI JWT authentication, password reset tokens,
+ * forced password reset handling (403 password_reset_required), and strength meter.
  */
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon, ICONS } from '../../components/icons'
 import { Logo } from '../../components/Logo'
 import { type Notice, NoticeBanner } from '../../components/ui'
-import { supabase } from '../../services/supabase'
+import { ApiError, forgotPassword, login, resetPassword, signup } from '../../services/api'
+import { setAuthSession } from '../../services/auth'
 import { type AuthMode, isValidEmail, mapAuthError, mapSignupError } from './authErrors'
 import { AuthBrandPanel } from './components/AuthBrandPanel'
 import { AuthInput } from './components/AuthInput'
@@ -25,12 +25,14 @@ function clearPostSignupFlag(): void {
   }
 }
 
-export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session | null }) {
+export function AuthPage({ mode }: { mode: AuthMode }) {
   const isSignup = mode === 'signup'
   const isForgot = mode === 'forgot'
   const isReset = mode === 'reset'
   const isSignin = mode === 'signin'
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const resetToken = searchParams.get('token')?.trim() ?? ''
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -41,6 +43,7 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [resetDone, setResetDone] = useState(false)
+  const [resetRequiredEmail, setResetRequiredEmail] = useState<string | null>(null)
   const [formLoading, setFormLoading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const resetTimerRef = useRef<number | null>(null)
@@ -68,22 +71,16 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
       }
       setFormLoading(true)
       try {
-        const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-          redirectTo: `${window.location.origin}/reset-password`,
-        })
-        if (error) {
-          setNotice({ kind: 'error', message: mapAuthError(error.message) })
-        } else {
-          setNotice({
-            kind: 'success',
-            message: 'Reset link sent! Check your inbox and open the link to set a new password.',
-          })
-        }
-      } catch (err) {
+        const res = await forgotPassword(trimmedEmail)
         setNotice({
-          kind: 'error',
-          message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+          kind: 'success',
+          message:
+            res.message ||
+            'If an account exists for that email, a password reset link has been sent.',
         })
+      } catch (err) {
+        const msg = err instanceof ApiError ? mapAuthError(err.message) : 'Something went wrong.'
+        setNotice({ kind: 'error', message: msg })
       } finally {
         setFormLoading(false)
       }
@@ -91,11 +88,11 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
     }
 
     if (isReset) {
-      if (!session) {
+      if (!resetToken) {
         setNotice({
           kind: 'error',
           message:
-            'Your reset link is invalid or has expired. Please request a new password reset link.',
+            'Your reset link is missing or invalid. Please request a new password reset link.',
         })
         return
       }
@@ -109,24 +106,23 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
       }
       setFormLoading(true)
       try {
-        const { error } = await supabase.auth.updateUser({ password })
-        if (error) {
-          setNotice({ kind: 'error', message: mapAuthError(error.message) })
-        } else {
-          setResetDone(true)
-          setNotice({
-            kind: 'success',
-            message: 'Password updated! Taking you to your dashboard…',
-          })
-          if (resetTimerRef.current !== null) {
-            window.clearTimeout(resetTimerRef.current)
-          }
-          resetTimerRef.current = window.setTimeout(() => navigate('/app', { replace: true }), 1400)
+        await resetPassword(resetToken, password)
+        setResetDone(true)
+        setNotice({
+          kind: 'success',
+          message: 'Password updated! Taking you to sign in…',
+        })
+        if (resetTimerRef.current !== null) {
+          window.clearTimeout(resetTimerRef.current)
         }
+        resetTimerRef.current = window.setTimeout(() => navigate('/login', { replace: true }), 1400)
       } catch (err) {
         setNotice({
           kind: 'error',
-          message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+          message:
+            err instanceof Error
+              ? mapAuthError(err.message)
+              : 'Something went wrong. Please try again.',
         })
       } finally {
         setFormLoading(false)
@@ -160,48 +156,71 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
         } catch {
           // Ignore storage access restrictions
         }
-        const { data, error } = await supabase.auth.signUp({
+        const res = await signup({
           email: trimmedEmail,
           password,
-          options: {
-            data: {
-              full_name: [firstName, lastName].filter(Boolean).join(' '),
-            },
-          },
+          full_name: [firstName.trim(), lastName.trim()].filter(Boolean).join(' '),
         })
-        if (error) {
-          clearPostSignupFlag()
-          setNotice({ kind: 'error', message: mapSignupError(error.message) })
-        } else if (
-          data.user &&
-          Array.isArray(data.user.identities) &&
-          data.user.identities.length === 0
-        ) {
-          clearPostSignupFlag()
-          setNotice({
-            kind: 'error',
-            message: 'An account with this email already exists. Please sign in instead.',
-          })
-        } else if (data.session) {
-          navigate('/kyc', { replace: true })
-        } else {
-          clearPostSignupFlag()
-          setNotice({
-            kind: 'success',
-            message: 'Account created! Check your inbox for the confirmation email, then log in.',
-          })
-        }
+        setAuthSession({
+          accessToken: res.access_token,
+          refreshToken: res.refresh_token,
+          user: res.user,
+        })
+        navigate('/kyc', { replace: true })
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: trimmedEmail,
-          password,
+        const res = await login({ email: trimmedEmail, password })
+        setAuthSession({
+          accessToken: res.access_token,
+          refreshToken: res.refresh_token,
+          user: res.user,
         })
-        if (error) setNotice({ kind: 'error', message: mapAuthError(error.message) })
       }
+    } catch (err) {
+      if (isSignup) clearPostSignupFlag()
+      if (err instanceof ApiError && err.status === 403 && err.code === 'password_reset_required') {
+        setResetRequiredEmail(trimmedEmail)
+        setNotice({
+          kind: 'error',
+          message:
+            err.message ||
+            'For security, please reset your password before signing in to your account.',
+        })
+      } else if (err instanceof ApiError) {
+        setNotice({
+          kind: 'error',
+          message: isSignup ? mapSignupError(err.message) : mapAuthError(err.message),
+        })
+      } else {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        })
+      }
+    } finally {
+      setFormLoading(false)
+    }
+  }
+
+  async function handleSendRequiredReset() {
+    if (!resetRequiredEmail) return
+    setFormLoading(true)
+    setNotice(null)
+    try {
+      const res = await forgotPassword(resetRequiredEmail)
+      setResetRequiredEmail(null)
+      setNotice({
+        kind: 'success',
+        message:
+          res.message ||
+          'Reset link sent! Check your inbox and open the link to set a new password.',
+      })
     } catch (err) {
       setNotice({
         kind: 'error',
-        message: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        message:
+          err instanceof Error
+            ? mapAuthError(err.message)
+            : 'Could not send reset email. Please try again.',
       })
     } finally {
       setFormLoading(false)
@@ -234,7 +253,7 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
               type="button"
               onClick={() => navigate('/login')}
               className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.04em] transition-colors sm:px-4 sm:py-1.5 sm:text-[11px] sm:tracking-[0.08em] ${
-                !isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
+                isSignin ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
               }`}
             >
               Sign in
@@ -293,9 +312,28 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
 
           <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-5" />
 
-          {isReset && !session && !resetDone && (
+          {resetRequiredEmail && isSignin && (
+            <div className="mt-4 rounded-2xl border border-[#C4CCB4] bg-[#F3F5F0] p-4 text-xs text-[#45553B]">
+              <p className="font-semibold text-[#163300]">Password reset required</p>
+              <p className="mt-1">
+                We upgraded our authentication system. Send a secure reset link to{' '}
+                <strong className="text-[#163300]">{resetRequiredEmail}</strong> to choose a new
+                password.
+              </p>
+              <button
+                type="button"
+                disabled={formLoading}
+                onClick={() => void handleSendRequiredReset()}
+                className="mt-3 rounded-full bg-[#163300] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] disabled:opacity-50"
+              >
+                {formLoading ? 'Sending…' : 'Send reset link'}
+              </button>
+            </div>
+          )}
+
+          {isReset && !resetToken && !resetDone && (
             <div className="mt-5 rounded-2xl border border-[#E6EAE4] bg-[#F3F5F0] p-4 text-xs text-[#45553B]">
-              <p className="font-semibold text-[#163300]">No active recovery session detected.</p>
+              <p className="font-semibold text-[#163300]">No reset token detected.</p>
               <p className="mt-1">
                 Open this page from the link in your reset email, or{' '}
                 <Link
@@ -428,7 +466,7 @@ export function AuthPage({ mode, session }: { mode: AuthMode; session?: Session 
 
             <button
               type="submit"
-              disabled={formLoading || (isReset && (resetDone || !session))}
+              disabled={formLoading || (isReset && (resetDone || !resetToken))}
               className="!mt-6 h-12 w-full rounded-full bg-[#163300] text-xs font-bold uppercase tracking-[0.12em] text-[#9FE870] transition-transform hover:-translate-y-0.5 disabled:opacity-50"
             >
               {formLoading ? 'Working…' : ctaLabel}

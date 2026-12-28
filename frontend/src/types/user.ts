@@ -1,6 +1,6 @@
 /* ============================================================
    F&L types — users (src/types/user.ts)
-   Mirrors public.profiles on Supabase.
+   Mirrors FastAPI UserProfileResponse.
    ============================================================ */
 
 export type KycStatus = 'not_started' | 'under_review' | 'incomplete' | 'approved' | 'rejected'
@@ -8,6 +8,8 @@ export type KycStatus = 'not_started' | 'under_review' | 'incomplete' | 'approve
 export type TosStatus = 'pending' | 'accepted'
 
 export type AccountType = 'individual' | 'business'
+
+export type UserStatus = 'active' | 'deactivated'
 
 export type UserProfile = {
   id: string
@@ -19,9 +21,9 @@ export type UserProfile = {
   due_account_id: string | null
   kyc_status: KycStatus
   tos_status: TosStatus
-  tos_link: string | null
-  tos_accepted_at: string | null
-  status: 'active' | 'blocked' | 'deactivated'
+  status: UserStatus
+  must_reset_password: boolean
+  app_fee_bps: number
   created_at: string
-  updated_at?: string
+  updated_at: string
 }

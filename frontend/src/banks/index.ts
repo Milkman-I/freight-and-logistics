@@ -33,5 +33,5 @@ for (const bank of CANONICAL_BANKS) {
 
 export function getBankRail(schema: string): BankRailDefinition {
   const key = schema.trim().toLowerCase()
-  return REGISTRY.get(key) ?? createGenericBankRail(schema)
+  return REGISTRY.get(key) ?? createGenericBankRail(key)
 }

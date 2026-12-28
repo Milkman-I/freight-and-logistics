@@ -17,8 +17,31 @@ const PENDING_ENDORSEMENT_STATUSES = new Set([
 
 const FAILED_ENDORSEMENT_STATUSES = new Set(['processing_error', 'rejected', 'failed', 'revoked'])
 
+const OK_STATUSES = new Set([
+  'settled',
+  'completed',
+  'payment_processed',
+  'funds_received',
+  'active',
+  'approved',
+  'accepted',
+])
+
+const BAD_STATUSES = new Set([
+  'failed',
+  'canceled',
+  'cancelled',
+  'expired',
+  'rejected',
+  'closed',
+  'deactivated',
+  'revoked',
+  'processing_error',
+  'refund_processed',
+])
+
 export function isBlockedProfile(profile: UserProfile | null | undefined): boolean {
-  return profile?.status === 'blocked' || profile?.status === 'deactivated'
+  return profile?.status === 'deactivated'
 }
 
 export function isEndorsementPending(status: string): boolean {
@@ -31,35 +54,8 @@ export function isEndorsementFailed(status: string): boolean {
 
 export function statusTone(status: string): Tone {
   const s = status.toLowerCase()
-  if (
-    [
-      'settled',
-      'completed',
-      'payment_processed',
-      'funds_received',
-      'active',
-      'approved',
-      'accepted',
-    ].includes(s)
-  ) {
-    return 'ok'
-  }
-  if (
-    [
-      'failed',
-      'canceled',
-      'cancelled',
-      'expired',
-      'rejected',
-      'closed',
-      'deactivated',
-      'revoked',
-      'processing_error',
-      'refund_processed',
-    ].includes(s)
-  ) {
-    return 'bad'
-  }
+  if (OK_STATUSES.has(s)) return 'ok'
+  if (BAD_STATUSES.has(s)) return 'bad'
   if (s === 'not_started' || s === 'not_requested') return 'neutral'
   return 'warn'
 }

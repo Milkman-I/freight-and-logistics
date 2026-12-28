@@ -3,7 +3,7 @@ import { Icon, ICONS } from '../../../components/icons'
 
 const SECURITY_BADGES = [
   { label: 'Sumsub KYC & KYB', icon: ICONS.userCheck },
-  { label: 'Due MPC Vault · RLS Isolation', icon: ICONS.lock },
+  { label: 'Self-Custody Wallets · Account Isolation', icon: ICONS.lock },
   { label: 'Signed Webhook Audits', icon: ICONS.shieldCheck },
 ] as const
 
@@ -21,8 +21,9 @@ export function SecuritySection() {
       </h2>
 
       <p className="mx-auto mt-5 max-w-lg text-sm leading-relaxed text-[#45553B] sm:text-base">
-        Security and compliance are built in from day one — automated KYC/KYB screening, MPC Vault
-        key isolation, row-level Supabase policies, and signed webhooks in one platform.
+        Security and compliance are built in from day one — automated KYC/KYB screening, strict
+        per-account data isolation, self-custody wallet support, and signed authentication in one
+        platform.
       </p>
 
       <div className="relative mx-auto mt-10 flex min-h-[20rem] flex-col justify-end overflow-hidden rounded-[28px] border border-[#33461F] bg-[#12260A] p-5 sm:mt-12 sm:h-80 sm:rounded-[36px] sm:p-6">

@@ -10,15 +10,15 @@ export function CurrencyIcon({
   fallback: string
   tone?: 'spring' | 'dark'
 }) {
-  const [imgFailed, setImgFailed] = useState(false)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const src = currencyFlagUrl(currency)
-  if (src && !imgFailed) {
+  if (src && failedSrc !== src) {
     return (
       <img
         src={src}
         alt=""
         aria-hidden
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedSrc(src)}
         className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-line/70"
       />
     )

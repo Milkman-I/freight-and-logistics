@@ -130,7 +130,9 @@ export async function fetchBestQuote({
           rail: route.src.rail,
           currency: src.currency,
           amount: quoteMode === 'send' ? trimmedAmount : '0',
-          ...(route.src.channelType === 'static_deposit' ? { channel_type: 'static_deposit' } : {}),
+          ...(route.src.channelType === 'static_deposit'
+            ? { channel_type: 'static_deposit' as const }
+            : {}),
         },
         destination: {
           rail: route.dst.rail,

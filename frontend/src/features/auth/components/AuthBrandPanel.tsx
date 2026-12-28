@@ -5,7 +5,7 @@ import type { AuthMode } from '../authErrors'
 
 const PANEL_BULLETS = [
   'US ACH, Fedwire & Named EUR SEPA IBAN',
-  'Due MPC Vault or self-custody 0x / Starknet',
+  'Self-custody 0x / Starknet settlement wallets',
   'Transparent FX quotes · 0% F&L markup',
 ] as const
 
@@ -73,7 +73,7 @@ export function AuthBrandPanel({ mode }: { mode: AuthMode }) {
             ? 'Open named USD checking and European IBAN accounts built for global earners and freight teams.'
             : isRecovery
               ? 'Recover your credentials securely and get back to managing your global USD, EUR, and Base accounts.'
-              : 'Manage virtual accounts, live FX quotes, custodial vaults, and worldwide payouts from one ledger.'}
+              : 'Manage virtual accounts, live FX quotes, external wallets, and worldwide payouts from one ledger.'}
         </p>
 
         <ul className="mt-8 space-y-4 text-sm text-[#E9F5DF]">

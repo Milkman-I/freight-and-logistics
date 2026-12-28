@@ -27,8 +27,7 @@ export function WalletsSummaryCard({
     >
       {wallets.length === 0 ? (
         <p className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs leading-relaxed text-muted">
-          No settlement wallet yet — create a 1-click Due MPC Vault or connect your 0x address on
-          Setup.
+          No settlement wallet yet — connect your EVM or Starknet address on Setup.
         </p>
       ) : (
         <div className="mt-5 space-y-2.5">

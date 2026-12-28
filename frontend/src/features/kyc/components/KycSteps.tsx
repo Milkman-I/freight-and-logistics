@@ -13,7 +13,7 @@ const KYC_STEPS = [
   {
     n: '02',
     title: 'Activate your settlement wallet',
-    body: 'Create a 1-click Due MPC Vault or connect your own EVM / Starknet address.',
+    body: 'Connect your own EVM / Starknet wallet address to receive settlements.',
   },
   {
     n: '03',

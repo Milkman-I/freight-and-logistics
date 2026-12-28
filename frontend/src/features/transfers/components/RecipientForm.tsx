@@ -380,7 +380,15 @@ export function RecipientForm({
         />
         <Select
           value={effectiveSchema}
-          onChange={setSelectedSchema}
+          onChange={(nextSchema) => {
+            setSelectedSchema(nextSchema)
+            setRouting('')
+            setAccount('')
+            setIban('')
+            setSwiftCode('')
+            setCurrency('USD')
+            setAddress('')
+          }}
           options={
             schemaOptions.length > 0 ? schemaOptions : [{ value: '', label: 'Loading schemas…' }]
           }
