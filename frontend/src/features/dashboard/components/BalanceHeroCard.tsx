@@ -1,5 +1,5 @@
 /* ============================================================
-   BalanceHeroCard — clean flat wallet balance card on Dashboard.
+   BalanceHeroCard — wallet balance card matching SectionCard/StatCard tokens.
    Displays only the configured default settlement coin & chain.
    ============================================================ */
 
@@ -48,38 +48,34 @@ export function BalanceHeroCard({
   )
 
   return (
-    <div className="rounded-[28px] border border-line bg-[#163300] p-6 text-[#F4FAEB] dark:bg-fog dark:text-ink">
+    <div className="rounded-[28px] border border-line bg-paper p-6 text-ink">
       <div className="flex h-full flex-col justify-between">
         <div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C9E3AE] dark:text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Total Wallet Balance
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#244711] px-3 py-1 text-[11px] font-bold text-[#9FE870] dark:border-line dark:bg-paper dark:text-lime">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#9FE870]" aria-hidden />
+            <span className="rounded-full border border-line bg-fog px-3 py-1 text-[11px] font-bold text-muted">
               {formatRailBadge(settlementRail)}
             </span>
           </div>
 
           <div className="mt-4 flex flex-wrap items-baseline gap-2">
-            <p className="font-sans text-4xl font-black tracking-[-0.03em] tabular-nums sm:text-[42px] sm:leading-none">
+            <p className="font-sans text-3xl font-extrabold tracking-tight text-ink tabular-nums sm:text-4xl">
               {displayValue}
             </p>
-            <span className="text-lg font-bold tracking-tight text-[#9FE870] dark:text-lime">
-              {displayCode}
-            </span>
+            <span className="text-base font-bold text-muted">{displayCode}</span>
           </div>
 
-          <p className="mt-3 text-xs text-[#C9E3AE] dark:text-muted">
+          <p className="mt-2 text-xs text-muted">
             {isVerified
               ? 'Ready to receive · deposits settle automatically to your wallet.'
               : 'Complete verification to activate receiving bank accounts.'}
           </p>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-5 dark:border-line">
+        <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-line pt-5">
           <PillButton
-            variant="lime"
             size="sm"
             onClick={() => (isVerified ? onSendMoney() : onOpenKyc())}
             className="gap-1.5"
@@ -87,14 +83,10 @@ export function BalanceHeroCard({
             <Icon d={isVerified ? ICONS.outArrow : ICONS.userCheck} className="h-3.5 w-3.5" />
             {isVerified ? 'Send money' : 'Complete verification'}
           </PillButton>
-          <button
-            type="button"
-            onClick={onOpenKyc}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-[#12260A] px-4 text-[11px] font-bold uppercase tracking-[0.08em] text-[#E9F5DF] transition-colors hover:border-[#9FE870] hover:text-[#9FE870] dark:border-line dark:bg-paper dark:text-ink dark:hover:border-lime dark:hover:text-lime"
-          >
+          <PillButton variant="secondary" size="sm" onClick={onOpenKyc} className="gap-1.5">
             <Icon d={ICONS.inArrow} className="h-3.5 w-3.5" />
             Receive / Setup
-          </button>
+          </PillButton>
         </div>
       </div>
     </div>
