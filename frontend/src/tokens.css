@@ -5,6 +5,8 @@
    ============================================================ */
 
 :root {
+  color-scheme: light;
+
   /* Brand core */
   --brand-ink: #163300;
   --brand-lime: #9fe870;
@@ -31,6 +33,8 @@
 }
 
 [data-theme='dark'] {
+  color-scheme: dark;
+
   --brand-ink: #e9f5df;
   --brand-spring: #2a4012; /* hover/selected tints must stay dark-backed here */
   --bg-paper: #12260a;

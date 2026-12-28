@@ -37,9 +37,17 @@ body {
   overflow-x: clip;
 }
 
-@media (min-width: 1024px) {
-  html {
-    scrollbar-gutter: stable;
+html,
+body,
+* {
+  scrollbar-width: none;
+}
+
+@supports not (scrollbar-width: none) {
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none;
   }
 }
 
