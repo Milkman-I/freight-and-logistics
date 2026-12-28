@@ -76,9 +76,9 @@ export function KycPage({ session }: { session: AuthSession }) {
             <p className="mt-2 text-sm leading-relaxed text-muted">
               {verified
                 ? accounts.length === 0
-                  ? 'Provision your MPC Vault or link an external wallet, then open local or global bank rails.'
+                  ? 'Link your external wallet, then open local or global receiving bank accounts.'
                   : 'All verification checks passed — manage your wallets and virtual bank accounts below.'
-                : 'Complete profile setup, Terms of Service, and Sumsub verification to unlock global bank accounts.'}
+                : 'Complete your profile, accept Terms of Service, and verify your identity to unlock receiving bank accounts.'}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <StatusPill tone={statusTone(kyc)}>{KYC_LABEL[kyc]}</StatusPill>
@@ -174,11 +174,6 @@ export function KycPage({ session }: { session: AuthSession }) {
                   />
                 )}
 
-                <FxQuotesSection
-                  verified={verified}
-                  canEstimate={Boolean(status?.due_account_id)}
-                />
-
                 {verified && (
                   <BankAccountsSection
                     wallets={wallets}
@@ -194,6 +189,13 @@ export function KycPage({ session }: { session: AuthSession }) {
                       void handleRequestOptionalEndorsement(code, rail)
                     }
                     onResumeTask={(task) => void handleOpenTask(task)}
+                  />
+                )}
+
+                {verified && (
+                  <FxQuotesSection
+                    verified={verified}
+                    canEstimate={Boolean(status?.due_account_id)}
                   />
                 )}
               </>

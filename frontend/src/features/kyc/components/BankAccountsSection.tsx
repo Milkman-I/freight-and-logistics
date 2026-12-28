@@ -25,6 +25,22 @@ import {
 import { formatWalletLabel } from '../../../utils/format'
 import { isEndorsementFailed, isEndorsementPending, statusTone } from '../../../utils/status'
 
+function isRailApproved(
+  rail: AvailableBankChannel,
+  endorsements: EndorsementSummary[],
+): boolean {
+  return (
+    rail.endorsements_required.length === 0 ||
+    rail.endorsements_required.every((code) =>
+      endorsements.some((e) => e.code === code && e.status === 'approved'),
+    )
+  )
+}
+
+function taskBusyKey(task: ComplianceTask): string {
+  return `task-${task.submission_id ?? task.information_request_id ?? task.kind}`
+}
+
 function OptionalEndorsementControl({
   opt,
   rail,
@@ -50,12 +66,12 @@ function OptionalEndorsementControl({
         disabled={busyAction !== null}
         className={`rounded-full border border-[#163300] bg-[#163300] px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50`}
       >
-        {busyAction === `task-${opt.task.submission_id}` ? 'Opening…' : 'Finish Named →'}
+        {busyAction === taskBusyKey(opt.task) ? 'Opening…' : 'Finish Named Check →'}
       </button>
     )
   }
   if (opt.pending) {
-    return <StatusPill tone="warn">Named under review</StatusPill>
+    return <StatusPill tone="warn">Named in review</StatusPill>
   }
   if (opt.failed) {
     return <StatusPill tone="bad">Named unavailable</StatusPill>
@@ -69,14 +85,14 @@ function OptionalEndorsementControl({
         type="button"
         onClick={() => onRequestEndorsement(opt.code, rail)}
         disabled={busyAction !== null}
-        title="Click to request a named account"
+        title="Request a bank account in your own name"
         className={`rounded-full border border-line bg-paper px-3 ${py} text-[11px] font-bold uppercase tracking-[0.08em] text-muted transition-colors hover:border-moss hover:text-moss disabled:pointer-events-none disabled:opacity-50 dark:hover:border-lime dark:hover:text-lime`}
       >
-        {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : 'Unnamed'}
+        {busyAction === `endorsement-${opt.code}` ? 'Requesting…' : '+ Named IBAN'}
       </button>
     )
   }
-  return <StatusPill tone="neutral">Unnamed</StatusPill>
+  return <StatusPill tone="neutral">Standard account</StatusPill>
 }
 
 export function BankAccountsSection({
@@ -128,6 +144,8 @@ export function BankAccountsSection({
       })
     : openable
 
+  const pendingRailApproved = pendingRail ? isRailApproved(pendingRail, endorsements) : true
+
   return (
     <SectionCard
       title="Bank Accounts"
@@ -135,8 +153,7 @@ export function BankAccountsSection({
     >
       {wallets.length === 0 ? (
         <p className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs leading-relaxed text-muted">
-          Create an MPC Vault or link an external wallet above first so your bank accounts have a
-          settlement destination.
+          Link an external wallet above first so your bank accounts have a settlement destination.
         </p>
       ) : (
         <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-line bg-fog/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -172,11 +189,16 @@ export function BankAccountsSection({
                 rail: acc.rail_out,
                 endorsements_required: [],
               }
-              const opt = resolveOptionalEndorsement(acc.schema_in, [], endorsements, tasks)
+              const opt = resolveOptionalEndorsement(
+                acc.schema_in,
+                matchingRail?.endorsements_required ?? [],
+                endorsements,
+                tasks,
+              )
               return (
                 <div
                   key={acc.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-fog/50 p-4"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <CurrencyIcon currency={acc.currency_in} fallback={meta.symbol} tone="dark" />
@@ -187,7 +209,7 @@ export function BankAccountsSection({
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <OptionalEndorsementControl
                       opt={opt}
                       rail={fallbackRail}
@@ -233,117 +255,119 @@ export function BankAccountsSection({
             No currencies match &ldquo;{search}&rdquo;.
           </p>
         ) : (
-          <>
-            <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {filtered.map((rail) => {
-                const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
-                const isPendingReview = endorsements.some(
-                  (e) =>
-                    rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
-                )
-                const failedEndorsement = endorsements.find(
-                  (e) =>
-                    rail.endorsements_required.includes(e.code) && isEndorsementFailed(e.status),
-                )
-                const openTask = tasks.find(
-                  (t) =>
-                    t.preset_code &&
-                    rail.endorsements_required.includes(t.preset_code) &&
-                    t.status !== 'approved' &&
-                    t.status !== 'completed',
-                )
-                const isApproved =
-                  rail.endorsements_required.length === 0 ||
-                  rail.endorsements_required.every((code) =>
-                    endorsements.some((e) => e.code === code && e.status === 'approved'),
-                  )
-                const opt = resolveOptionalEndorsement(
-                  rail.schema_in,
-                  rail.endorsements_required,
-                  endorsements,
-                  tasks,
-                )
-                const rowKey = `${rail.schema_in}-${rail.currency_in}`
-                const isBusy =
-                  busyAction === `rail-${rowKey}` ||
-                  (opt ? busyAction === `endorsement-${opt.code}` : false) ||
-                  (openTask ? busyAction === `task-${openTask.submission_id}` : false) ||
-                  (opt?.task ? busyAction === `task-${opt.task.submission_id}` : false)
-                return (
-                  <div
-                    key={rowKey}
-                    className="group flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <CurrencyIcon currency={rail.currency_in} fallback={meta.symbol} />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-ink">
-                          <span className="font-mono">{rail.currency_in}</span> · {meta.shortTitle}
-                        </p>
-                        <p className="truncate text-xs text-muted">
-                          {meta.railLabel} → {rail.currency_out}
-                          {openTask
-                            ? ' · Complete verification form'
-                            : isPendingReview
-                              ? ' · Endorsement under review'
-                              : failedEndorsement
-                                ? failedEndorsement.status === 'rejected'
-                                  ? ' · Verification rejected'
-                                  : ' · Verification unavailable'
-                                : !isApproved
-                                  ? ' · Extra verification required'
-                                  : ''}
-                        </p>
-                      </div>
+          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {filtered.map((rail) => {
+              const meta = bankRailInfo(rail.schema_in, rail.currency_in, rail.currency_out)
+              const isPendingReview = endorsements.some(
+                (e) =>
+                  rail.endorsements_required.includes(e.code) && isEndorsementPending(e.status),
+              )
+              const failedEndorsement = endorsements.find(
+                (e) => rail.endorsements_required.includes(e.code) && isEndorsementFailed(e.status),
+              )
+              const openTask = tasks.find(
+                (t) =>
+                  t.preset_code &&
+                  rail.endorsements_required.includes(t.preset_code) &&
+                  t.status !== 'approved' &&
+                  t.status !== 'completed',
+              )
+              const isApproved = isRailApproved(rail, endorsements)
+              const opt = resolveOptionalEndorsement(
+                rail.schema_in,
+                rail.endorsements_required,
+                endorsements,
+                tasks,
+              )
+              const rowKey = `${rail.schema_in}-${rail.currency_in}`
+              const isBusy =
+                busyAction === `rail-${rowKey}` ||
+                (opt ? busyAction === `endorsement-${opt.code}` : false) ||
+                (openTask ? busyAction === taskBusyKey(openTask) : false) ||
+                (opt?.task ? busyAction === taskBusyKey(opt.task) : false)
+              return (
+                <div
+                  key={rowKey}
+                  className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 transition-all duration-150 hover:border-moss/60 hover:bg-fog/50"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <CurrencyIcon currency={rail.currency_in} fallback={meta.symbol} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">
+                        <span className="font-mono">{rail.currency_in}</span> · {meta.shortTitle}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {meta.railLabel} → {rail.currency_out}
+                        {openTask
+                          ? ' · Action needed to unlock'
+                          : isPendingReview
+                            ? ' · Verification under review'
+                            : failedEndorsement
+                              ? failedEndorsement.status === 'rejected'
+                                ? ' · Verification rejected'
+                                : ' · Verification unavailable'
+                              : !isApproved
+                                ? ' · One-time verification required'
+                                : ''}
+                      </p>
                     </div>
+                  </div>
 
-                    {openTask ? (
+                  {openTask ? (
+                    <button
+                      type="button"
+                      onClick={() => onResumeTask(openTask)}
+                      disabled={busyAction !== null}
+                      className="shrink-0 rounded-full border border-[#163300] bg-[#163300] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {isBusy ? 'Opening…' : 'Continue →'}
+                    </button>
+                  ) : isPendingReview ? (
+                    <StatusPill tone="warn">Under review</StatusPill>
+                  ) : failedEndorsement ? (
+                    <StatusPill tone="bad">
+                      {failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}
+                    </StatusPill>
+                  ) : (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <OptionalEndorsementControl
+                        opt={opt}
+                        rail={rail}
+                        busyAction={busyAction}
+                        onRequestEndorsement={onRequestEndorsement}
+                        onResumeTask={onResumeTask}
+                      />
                       <button
                         type="button"
-                        onClick={() => onResumeTask(openTask)}
-                        disabled={busyAction !== null}
-                        className="shrink-0 rounded-full border border-[#163300] bg-[#163300] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#9FE870] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
+                        onClick={() => setPendingRail(rail)}
+                        disabled={busyAction !== null || wallets.length === 0}
+                        className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
                       >
-                        {isBusy ? 'Opening…' : 'Continue →'}
+                        {busyAction === `rail-${rowKey}`
+                          ? 'Opening…'
+                          : isApproved
+                            ? '+ Open'
+                            : 'Verify to unlock'}
                       </button>
-                    ) : isPendingReview ? (
-                      <StatusPill tone="warn">Under review</StatusPill>
-                    ) : failedEndorsement ? (
-                      <StatusPill tone="bad">
-                        {failedEndorsement.status === 'rejected' ? 'Rejected' : 'Unavailable'}
-                      </StatusPill>
-                    ) : (
-                      <div className="flex shrink-0 items-center gap-2">
-                        <OptionalEndorsementControl
-                          opt={opt}
-                          rail={rail}
-                          busyAction={busyAction}
-                          onRequestEndorsement={onRequestEndorsement}
-                          onResumeTask={onResumeTask}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setPendingRail(rail)}
-                          disabled={busyAction !== null || wallets.length === 0}
-                          className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          {busyAction === `rail-${rowKey}` ? 'Opening…' : '+ Open'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         )}
       </div>
 
       <ConfirmDialog
         open={pendingRail !== null}
-        title="Open virtual bank account?"
+        title={
+          pendingRailApproved
+            ? 'Open virtual bank account?'
+            : 'Start verification for this account?'
+        }
         description={
-          pendingRail && (
+          pendingRail &&
+          (pendingRailApproved ? (
             <>
               Provision{' '}
               <strong className="text-ink">
@@ -364,9 +388,24 @@ export function BankAccountsSection({
               </strong>{' '}
               as <strong className="font-mono text-ink">{pendingRail.currency_out}</strong>?
             </>
-          )
+          ) : (
+            <>
+              <strong className="text-ink">
+                {pendingRail.currency_in} ·{' '}
+                {
+                  bankRailInfo(
+                    pendingRail.schema_in,
+                    pendingRail.currency_in,
+                    pendingRail.currency_out,
+                  ).shortTitle
+                }
+              </strong>{' '}
+              requires a one-time verification check. We&apos;ll submit the request and open a short
+              form in a new tab if additional details are needed.
+            </>
+          ))
         }
-        confirmLabel="Open account"
+        confirmLabel={pendingRailApproved ? 'Open account' : 'Start verification'}
         busy={
           pendingRail !== null &&
           busyAction === `rail-${pendingRail.schema_in}-${pendingRail.currency_in}`

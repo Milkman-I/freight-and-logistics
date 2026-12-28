@@ -8,7 +8,7 @@ const KYC_STEPS = [
   {
     n: '01',
     title: 'Verify identity or company',
-    body: 'A short automated Sumsub check for individuals or businesses — usually reviewed in under a minute.',
+    body: 'A short automated identity check for individuals or businesses — usually reviewed in under a minute.',
   },
   {
     n: '02',
