@@ -1,7 +1,11 @@
 export function InlinePageLoader() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper">
-      <div className="h-9 w-9 animate-pulse rounded-full bg-[#9FE870]/40" />
+    <div
+      role="status"
+      aria-label="Loading"
+      className="flex min-h-[60vh] items-center justify-center bg-paper"
+    >
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-moss motion-reduce:animate-none dark:border-t-lime" />
     </div>
   )
 }
