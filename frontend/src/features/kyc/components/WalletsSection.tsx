@@ -184,8 +184,8 @@ export function WalletsSection({
                     setFormError(null)
                   }}
                   options={[
-                    { value: 'evm', label: 'Base / EVM' },
-                    { value: 'starknet', label: 'Starknet' },
+                    { value: 'evm', label: 'Base / EVM', icon: '/tokens/eth.svg' },
+                    { value: 'starknet', label: 'Starknet', icon: '/tokens/starknet.svg' },
                   ]}
                 />
               </div>
