@@ -152,9 +152,13 @@ export function BankAccountsSection({
       subtitle="Open local and global receiving accounts settled automatically to your wallet."
     >
       {wallets.length === 0 ? (
-        <p className="mt-5 rounded-2xl border border-dashed border-line bg-fog/60 p-4 text-xs leading-relaxed text-muted">
-          Link an external wallet above first so your bank accounts have a settlement destination.
-        </p>
+        <div className="mt-5 flex flex-col gap-2 rounded-2xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:gap-3">
+          <StatusPill tone="warn">Wallet required</StatusPill>
+          <p className="text-xs font-medium leading-relaxed text-ink">
+            Link an external wallet in the <strong>Settlement Wallets</strong> section above before
+            opening a bank account. You can still complete verification below in the meantime.
+          </p>
+        </div>
       ) : (
         <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-line bg-fog/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs font-bold text-ink">Settle incoming deposits to</span>
@@ -343,15 +347,17 @@ export function BankAccountsSection({
                         disabled={busyAction !== null || (isApproved && wallets.length === 0)}
                         title={
                           isApproved && wallets.length === 0
-                            ? 'Link a settlement wallet above first'
+                            ? 'Link an external wallet above first'
                             : undefined
                         }
-                        className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-50"
+                        className="rounded-full border border-line bg-fog px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition-colors group-hover:border-[#163300] group-hover:bg-[#163300] group-hover:text-[#9FE870] disabled:pointer-events-none disabled:opacity-60"
                       >
                         {busyAction === `rail-${rowKey}`
                           ? 'Opening…'
                           : isApproved
-                            ? '+ Open'
+                            ? wallets.length === 0
+                              ? 'Link wallet first'
+                              : '+ Open'
                             : 'Verify to unlock'}
                       </button>
                     </div>
