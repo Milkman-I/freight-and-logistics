@@ -7,6 +7,9 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 
+# --- Exception Hierarchy ---
+
+
 class AppError(Exception):
     """Base application exception rendered in the unified API error shape."""
 
@@ -135,7 +138,7 @@ class DatabaseError(AppError):
 
 
 class DueUpstreamError(AppError):
-    """Raised when the Due Network or MPC Vault API fails, times out, or returns invalid data."""
+    """Raised when the Due Network API fails, times out, or returns invalid data."""
 
     def __init__(
         self,
@@ -150,6 +153,9 @@ class DueUpstreamError(AppError):
         super().__init__(status_code, code, message, fields=fields)
         self.request_id = request_id
         self.raw = raw or {}
+
+
+# --- FastAPI Handler ---
 
 
 async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:

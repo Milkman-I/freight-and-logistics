@@ -12,6 +12,8 @@ from app.core.enums import (
     TosStatus,
 )
 
+# --- Validation ---
+
 
 def _validate_http_url(value: str | None) -> str | None:
     if value is None:
@@ -21,6 +23,9 @@ def _validate_http_url(value: str | None) -> str | None:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("URL must be a valid http:// or https:// URL.")
     return cleaned
+
+
+# --- Request Schemas ---
 
 
 class CreateOnboardingAccountRequest(BaseModel):
@@ -67,6 +72,9 @@ class KycLinkRequest(BaseModel):
     force: bool = False
 
 
+# --- Onboarding Responses ---
+
+
 class OnboardingStatusResponse(BaseModel):
     """Current onboarding, KYC, ToS, and open compliance task summary."""
 
@@ -102,6 +110,9 @@ class KycLinkResponse(BaseModel):
 
     kyc_status: KycStatus
     kyc_url: str | None = None
+
+
+# --- Compliance Responses ---
 
 
 class ComplianceTask(BaseModel):

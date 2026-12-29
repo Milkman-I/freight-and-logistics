@@ -8,6 +8,8 @@ from app.core.errors import InvalidInputError
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 from app.utils.money import apply_application_fees
 
+# --- Data Contracts ---
+
 
 @dataclass(frozen=True)
 class DisplayMeta:
@@ -56,6 +58,9 @@ class BankEligibility:
     requirements: tuple[str, ...] = ()
 
 
+# --- Base Rail ---
+
+
 class BaseBankRail:
     """Base contract for a Due Network bank/payment rail schema."""
 
@@ -79,6 +84,8 @@ class BaseBankRail:
         subtitle="Local bank rail",
         rails=("BANK",),
     )
+
+    # --- Virtual Accounts ---
 
     def extract_va_details(self, virtual_account: dict[str, Any]) -> dict[str, str | None]:
         """Extract normalized virtual_accounts columns from Due's virtual account payload."""
@@ -123,6 +130,8 @@ class BaseBankRail:
         if payload.destination_memo:
             body["destinationMemo"] = payload.destination_memo
         return body
+
+    # --- Recipients & Eligibility ---
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
         """Return declarative form fields required for outbound recipients."""
@@ -179,6 +188,8 @@ class BaseBankRail:
         """Check rail-specific eligibility rules against the user's profile."""
         return BankEligibility(eligible=True, requirements=self.compliance_notes)
 
+    # --- Serialization ---
+
     def to_metadata_dict(self) -> dict[str, Any]:
         """Serialize rail metadata and recipient field specs for API consumers."""
         return {
@@ -200,6 +211,8 @@ class BaseBankRail:
             },
             "recipient_fields": [f.to_dict() for f in self.recipient_fields()],
         }
+
+    # --- Validation Helpers ---
 
     @staticmethod
     def _first_detail(details: dict[str, Any], keys: tuple[str, ...]) -> str | None:
@@ -269,6 +282,9 @@ class BaseBankRail:
                 required_msg=f"Beneficiary address '{field_name}' is required.",
                 type_msg=f"Beneficiary address '{field_name}' must be a string.",
             )
+
+
+# --- Fallback Rail ---
 
 
 class GenericBankRail(BaseBankRail):

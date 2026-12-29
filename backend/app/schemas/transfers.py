@@ -16,6 +16,8 @@ from app.core.enums import ChannelType, ExecutionMode, TransferDirection
 from app.schemas.meta import JsonValue
 from app.utils.money import format_decimal, parse_decimal
 
+# --- FX Quotes ---
+
 
 class FxQuoteRequest(BaseModel):
     """Request for an indicative or executable FX quote."""
@@ -37,6 +39,9 @@ class FxQuoteRequest(BaseModel):
         if self.amount_out is not None:
             parse_decimal(self.amount_out, allow_zero=False)
         return self
+
+
+# --- Recipients ---
 
 
 class CreateRecipientRequest(BaseModel):
@@ -75,6 +80,9 @@ class RecipientListResponse(BaseModel):
     """Collection envelope for user payout recipients."""
 
     recipients: list[RecipientResponse]
+
+
+# --- Transfer Requests ---
 
 
 class QuoteSideInput(BaseModel):
@@ -135,6 +143,9 @@ class CreateTransferRequest(BaseModel):
         return value
 
 
+# --- Transfer Responses ---
+
+
 class TransferResponse(BaseModel):
     """Serialized transfer record with fixed-point JSON decimal formatting."""
 
@@ -182,6 +193,9 @@ class TransferListResponse(BaseModel):
     """Collection envelope for user transfers."""
 
     transfers: list[TransferResponse]
+
+
+# --- Transfer Compliance ---
 
 
 class TransferInformationRequestItem(BaseModel):

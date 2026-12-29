@@ -50,6 +50,7 @@ from app.db.profiles import (
     create_profile,
     get_profile,
     get_profile_by_canonical_email,
+    get_profile_by_due_account,
     list_profiles,
     update_profile,
 )
@@ -62,6 +63,7 @@ from app.db.recipients import (
 from app.db.transfers import (
     get_user_transfer,
     get_user_transfer_by_external_id,
+    list_expired_awaiting_transfers,
     list_user_limit_rejected_due_ids,
     list_user_outbound_transfers_since,
     list_user_transfers,
@@ -81,6 +83,7 @@ from app.db.wallets import (
     promote_wallet_primary,
     save_wallet,
 )
+from app.db.webhooks import get_webhook_event, save_webhook_event
 from tests.conftest import TestEnv
 
 
@@ -486,3 +489,118 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     assert conflict.value.status_code == 409
     assert conflict.value.code == "db_conflict"
     assert (await env.session_factory().scalars(select(PasswordResetToken))) is not None
+
+
+async def test_webhook_events_newer_wins_and_expired_transfers_queries(env: TestEnv) -> None:
+    user = await env.seed_profile(email="wh-db@example.com", due_account_id="acct_wh_db")
+    assert (await get_profile_by_due_account("acct_wh_db")) is not None
+    assert (await get_profile_by_due_account("acct_missing")) is None
+
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    t2 = t1 + timedelta(minutes=5)
+
+    # WebhookEvent upsert on retry
+    ev1 = await save_webhook_event(
+        kind="transfer.status_changed",
+        payload={"id": "whe_1"},
+        provider_event_id="whe_1",
+        occurred_at=t1,
+        attempted_at=t1,
+        processed=False,
+        processing_error="temporary error",
+    )
+    assert ev1.processed is False
+    ev2 = await save_webhook_event(
+        kind="transfer.status_changed",
+        payload={"id": "whe_1"},
+        provider_event_id="whe_1",
+        occurred_at=t1,
+        attempted_at=t2,
+        processed=True,
+        processing_error=None,
+    )
+    assert ev2.id == ev1.id
+    fetched = await get_webhook_event("whe_1")
+    assert fetched is not None and fetched.processed is True and fetched.processing_error is None
+
+    # Newer-wins guard across synced entities
+    await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_nw",
+        direction="out",
+        amount=Decimal("50"),
+        currency="USDC",
+        status="completed",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+        source_updated_at=t2,
+    )
+    stale_tf = await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_nw",
+        direction="out",
+        amount=Decimal("50"),
+        currency="USDC",
+        status="awaiting_funds",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+        source_updated_at=t1,
+    )
+    assert stale_tf.status == "completed"
+
+    await save_virtual_account(
+        user_id=user.id,
+        due_va_key="va_nw",
+        schema_in="bank_us",
+        currency_in="USD",
+        rail_out="base-sepolia",
+        currency_out="USDC",
+        status="active",
+        source_updated_at=t2,
+    )
+    stale_va = await save_virtual_account(
+        user_id=user.id,
+        due_va_key="va_nw",
+        schema_in="bank_us",
+        currency_in="USD",
+        rail_out="base-sepolia",
+        currency_out="USDC",
+        status="pending",
+        source_updated_at=t1,
+    )
+    assert stale_va.status == "active"
+
+    await save_endorsement(
+        user_id=user.id, code="usd_pr_bank_v1", status="approved", source_updated_at=t2
+    )
+    stale_end = await save_endorsement(
+        user_id=user.id, code="usd_pr_bank_v1", status="requested", source_updated_at=t1
+    )
+    assert stale_end.status == "approved"
+
+    # list_expired_awaiting_transfers returns only awaiting_funds past expires_at
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_expired",
+        direction="out",
+        amount=Decimal("10"),
+        currency="USDC",
+        status="awaiting_funds",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+        expires_at=now - timedelta(minutes=1),
+    )
+    await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_future",
+        direction="out",
+        amount=Decimal("10"),
+        currency="USDC",
+        status="awaiting_funds",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+        expires_at=now + timedelta(minutes=10),
+    )
+    expired = await list_expired_awaiting_transfers(now)
+    assert [row.due_transfer_id for row in expired] == ["tf_expired"]

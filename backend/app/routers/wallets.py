@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -16,10 +16,9 @@ router = APIRouter(prefix="/api/wallets", tags=["wallets"])
 async def list_wallets(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[WalletService, Depends(get_wallet_service)],
-    sync: bool = Query(default=False),
 ) -> WalletListResponse:
     """List all wallets belonging to the authenticated user."""
-    return WalletListResponse(wallets=await svc.list_wallets(user, sync=sync))
+    return WalletListResponse(wallets=await svc.list_wallets(user))
 
 
 @router.post("/external", response_model=WalletResponse)

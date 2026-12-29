@@ -1,12 +1,10 @@
-import logging
 from typing import Any
 from uuid import UUID
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.core.auth import require_due_account, require_verified_user
-from app.core.due_errors import DueErrorCode
 from app.core.enums import WalletKind
-from app.core.errors import ConflictError, InvalidInputError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError
 from app.db.models import Wallet
 from app.db.wallets import (
     get_user_wallet,
@@ -18,16 +16,15 @@ from app.db.wallets import (
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.wallets import LinkExternalWalletRequest, WalletResponse
-from app.utils.validation import normalize_wallet_address
-
-logger = logging.getLogger(__name__)
 
 
 class WalletService:
-    """External crypto wallet linking, sync, and balance lookup."""
+    """External crypto wallet linking and balance lookup."""
 
     def __init__(self, due: DueClient | None = None) -> None:
         self._due = due or get_due_client()
+
+    # --- Helpers ---
 
     @staticmethod
     async def get_owned_wallet(user_id: UUID, wallet_id: UUID) -> Wallet:
@@ -47,63 +44,25 @@ class WalletService:
         bare = target.split(":", 1)[-1]
 
         async def _recover() -> dict[str, Any] | None:
-            items = await self._due.paginate_items("/v1/wallets", account_id=due_account_id)
+            items = await self._due.wallets.list(due_account_id)
             return next(
                 (w for w in items if str(w.get("address", "")).lower() in {target, bare}),
                 None,
             )
 
-        return await self._due.post_or_recover(
-            "/v1/wallets",
-            json_body={"address": prefixed_address},
-            conflict_codes=(DueErrorCode.WALLET_ALREADY_EXISTS,),
+        return await self._due.wallets.link_or_recover(
+            due_account_id,
+            prefixed_address,
             recover=_recover,
-            account_id=due_account_id,
         )
+
+    # --- Public API ---
 
     async def list_wallets(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> list[WalletResponse]:
-        """List all wallets owned by the current user, optionally syncing from Due."""
-        if sync:
-            _, due_account_id = await require_due_account(user)
-            existing_rows = await list_user_wallets(user.id)
-            known_due_ids = {r.due_wallet_id for r in existing_rows if r.due_wallet_id}
-            known_addrs = {r.address.lower() for r in existing_rows if r.address}
-            has_any = len(existing_rows) > 0
-
-            for item in await self._due.paginate_items("/v1/wallets", account_id=due_account_id):
-                raw_id = item.get("id")
-                raw_addr = item.get("address")
-                if not raw_id or not raw_addr:
-                    continue
-                due_wallet_id = str(raw_id)
-                try:
-                    network_family, bare_addr = normalize_wallet_address(str(raw_addr))
-                except InvalidInputError:
-                    logger.warning(
-                        "Skipping Due wallet %s with unsupported address format %r",
-                        due_wallet_id,
-                        raw_addr,
-                    )
-                    continue
-                if due_wallet_id in known_due_ids or bare_addr in known_addrs:
-                    continue
-                await save_wallet(
-                    user_id=user.id,
-                    kind=WalletKind.EXTERNAL,
-                    due_wallet_id=due_wallet_id,
-                    address=bare_addr,
-                    network_family=network_family,
-                    make_primary=not has_any,
-                )
-                has_any = True
-                known_due_ids.add(due_wallet_id)
-                known_addrs.add(bare_addr)
-
+        """List all stored wallets owned by the current user from PostgreSQL."""
         return [WalletResponse.model_validate(w) for w in await list_user_wallets(user.id)]
 
     async def link_external_wallet(
@@ -146,10 +105,7 @@ class WalletService:
         wallet = await self.get_owned_wallet(user.id, wallet_id)
         if not wallet.due_wallet_id:
             raise ConflictError("wallet_not_linked", "Wallet is not linked to Due.")
-        return await self._due.get(
-            f"/v1/wallets/{wallet.due_wallet_id}/balance",
-            account_id=due_account_id,
-        )
+        return await self._due.wallets.get_balance(due_account_id, wallet.due_wallet_id)
 
 
 def get_wallet_service() -> WalletService:

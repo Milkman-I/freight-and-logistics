@@ -15,14 +15,7 @@ _MONETARY_FIELDS = (
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables and .env.
-
-    Supports two environment modes via ``app_env``:
-    - ``dev`` (or ``development`` / ``sandbox`` / ``test``): uses Due sandbox URLs,
-      ``base-sepolia`` rail, and ``DUE_DEV_*`` credentials when provided.
-    - ``live`` (or ``production`` / ``prod``): uses Due live URLs,
-      ``bnb`` rail, and ``DUE_LIVE_*`` credentials when provided.
-    """
+    """Application settings loaded from environment variables and .env."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -64,16 +57,26 @@ class Settings(BaseSettings):
     due_fx_url: str = "https://api.due.network/fx"
     due_api_key: str = ""
 
-    # Optional separate dev (sandbox) and live (production) credentials
+    # Optional mode-scoped Due credentials
     due_dev_api_key: str = ""
     due_live_api_key: str = ""
+
+    # Due webhook verification & background reconciliation
+    due_webhook_public_key_pem: str = ""
+    due_dev_webhook_public_key_pem: str = ""
+    due_live_webhook_public_key_pem: str = ""
+    due_webhook_endpoint_id: str = ""
+    due_dev_webhook_endpoint_id: str = ""
+    due_live_webhook_endpoint_id: str = ""
+    reconciliation_interval_seconds: int = Field(default=0, ge=0)
+    drift_check_interval_seconds: int = Field(default=0, ge=0)
 
     default_settlement_rail: str = ""
     default_settlement_currency: str = ""
     default_payout_rail: str = ""
     default_payout_currency: str = ""
 
-    # Monetary fees and transfer limits (Decimal only)
+    # Fees and transfer limits
     default_app_fee_bps: int = Field(default=250, ge=-1000, le=10000)
     max_transfer_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), allow_inf_nan=False)
     daily_transfer_limit_usd: Decimal = Field(
@@ -91,8 +94,8 @@ class Settings(BaseSettings):
             "due_app_url": (
                 "https://app.due.network" if live else "https://app.sandbox.due.network"
             ),
-            "default_settlement_rail": "bnb" if live else "base-sepolia",
-            "default_settlement_currency": "USDT" if live else "USDC",
+            "default_settlement_rail": "avalanche" if live else "base-sepolia",
+            "default_settlement_currency": "USDC",
             "default_payout_rail": "bnb" if live else "base-sepolia",
             "default_payout_currency": "USDT" if live else "USDC",
         }
@@ -105,6 +108,14 @@ class Settings(BaseSettings):
             scoped = getattr(self, f"{prefix}api_key")
             if scoped:
                 self.due_api_key = scoped
+        if not self.due_webhook_public_key_pem.strip():
+            scoped_pem = getattr(self, f"{prefix}webhook_public_key_pem")
+            if scoped_pem:
+                self.due_webhook_public_key_pem = scoped_pem
+        if not self.due_webhook_endpoint_id.strip():
+            scoped_endpoint = getattr(self, f"{prefix}webhook_endpoint_id")
+            if scoped_endpoint:
+                self.due_webhook_endpoint_id = scoped_endpoint
 
     @model_validator(mode="after")
     def _apply_mode_defaults(self) -> Self:

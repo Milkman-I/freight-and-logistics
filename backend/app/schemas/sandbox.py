@@ -7,6 +7,8 @@ from app.core.enums import SandboxRejectType
 from app.schemas.meta import JsonValue
 from app.utils.money import parse_decimal
 
+# --- Request Schemas ---
+
 
 class SandboxRejectRequest(BaseModel):
     """Payload to simulate a Sumsub KYC rejection in sandbox."""
@@ -31,6 +33,9 @@ class SandboxPayinRequest(BaseModel):
         """Ensure sandbox pay-in amount is a finite positive decimal."""
         parse_decimal(self.amount, allow_zero=False)
         return self
+
+
+# --- Response Schemas ---
 
 
 class SandboxKycResponse(BaseModel):

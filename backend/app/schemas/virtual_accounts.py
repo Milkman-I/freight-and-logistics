@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.enums import VirtualAccountStatus
 
+# --- Request Schemas ---
+
 
 class CreateVirtualAccountRequest(BaseModel):
     """Payload to provision a static fiat virtual account linked to a wallet."""
@@ -41,6 +43,9 @@ class CreateVirtualAccountRequest(BaseModel):
         if isinstance(value, str):
             return value.strip() or None
         return value
+
+
+# --- Response Schemas ---
 
 
 class VirtualAccountResponse(BaseModel):

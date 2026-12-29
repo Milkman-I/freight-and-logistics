@@ -22,6 +22,9 @@ from app.services.auth import AuthService, get_auth_service
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+# --- Session & Registration ---
+
+
 @router.post(
     "/signup",
     response_model=AuthTokenResponse,
@@ -71,6 +74,9 @@ async def logout(
     return await svc.logout_user(payload)
 
 
+# --- Password Recovery ---
+
+
 @router.post(
     "/forgot-password",
     response_model=MessageResponse,
@@ -95,6 +101,9 @@ async def reset_password(
 ) -> MessageResponse:
     """Set a new password using a single-use password reset token."""
     return await svc.reset_password(payload)
+
+
+# --- Profile ---
 
 
 @router.get("/me", response_model=UserProfileResponse)

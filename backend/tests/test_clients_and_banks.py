@@ -48,11 +48,23 @@ async def test_due_client_errors_429_retry_pagination_and_post_or_recover() -> N
         assert await due.get("/v1/rate") == {"ok": True}
         assert retry_route.call_count == 2
 
-        # paginate_items stops on repeated cursor
+        # Clean HTTP verbs: put, patch, delete
+        respx.put(f"{DUE_SANDBOX_URL}/v1/items/1").mock(
+            return_value=httpx.Response(200, json={"updated": "put"})
+        )
+        respx.patch(f"{DUE_SANDBOX_URL}/v1/items/1").mock(
+            return_value=httpx.Response(200, json={"updated": "patch"})
+        )
+        respx.delete(f"{DUE_SANDBOX_URL}/v1/items/1").mock(return_value=httpx.Response(204))
+        assert await due.put("/v1/items/1", json={"a": 1}) == {"updated": "put"}
+        assert await due.patch("/v1/items/1", json={"a": 2}) == {"updated": "patch"}
+        assert await due.delete("/v1/items/1") == {}
+
+        # paginate stops on repeated cursor
         page_route = respx.get(f"{DUE_SANDBOX_URL}/v1/loop").mock(
             return_value=httpx.Response(200, json={"items": [{"id": "1"}], "next": "same_cur"})
         )
-        items = await due.paginate_items("/v1/loop")
+        items = await due.paginate("/v1/loop")
         assert len(items) == 2
         assert page_route.call_count == 2
 
@@ -62,7 +74,7 @@ async def test_due_client_errors_429_retry_pagination_and_post_or_recover() -> N
         )
         recovered = await due.post_or_recover(
             "/v1/wallets",
-            json_body={"address": "evm:0x1"},
+            json={"address": "evm:0x1"},
             conflict_codes=(DueErrorCode.WALLET_ALREADY_EXISTS,),
             recover=lambda: _async_val({"id": "wlt_existing"}),
         )

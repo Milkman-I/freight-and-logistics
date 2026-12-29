@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -15,23 +15,25 @@ from app.services.compliance import ComplianceService, get_compliance_service
 router = APIRouter(prefix="/api/compliance", tags=["compliance"])
 
 
+# --- Tasks & Endorsements ---
+
+
 @router.get("/tasks", response_model=ComplianceTasksResponse)
 async def get_compliance_tasks(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[ComplianceService, Depends(get_compliance_service)],
-    sync: bool = Query(default=True),
 ) -> ComplianceTasksResponse:
     """List open compliance tasks and endorsement statuses."""
-    return await svc.get_compliance_tasks(user, sync=sync)
+    return await svc.get_compliance_tasks(user)
 
 
 @router.get("/endorsements", response_model=list[EndorsementSummary])
-async def sync_endorsements(
+async def list_endorsements(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[ComplianceService, Depends(get_compliance_service)],
 ) -> list[EndorsementSummary]:
     """List all Due endorsements for the current user."""
-    return await svc.sync_endorsements(user)
+    return await svc.list_endorsements(user)
 
 
 @router.post("/endorsements/{code}", response_model=EndorsementRequestResponse)
@@ -42,6 +44,9 @@ async def request_endorsement(
 ) -> EndorsementRequestResponse:
     """Request a new Due channel endorsement."""
     return await svc.request_endorsement(user, code)
+
+
+# --- Hosted Links ---
 
 
 @router.post("/submissions/{submission_id}/link", response_model=HostedLinkResponse)

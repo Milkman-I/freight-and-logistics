@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -22,10 +22,9 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 async def get_onboarding_status(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
-    sync: bool = Query(default=True),
 ) -> OnboardingStatusResponse:
     """Return the user's onboarding, KYC, and ToS status."""
-    return await svc.get_onboarding_status(user, sync=sync)
+    return await svc.get_onboarding_status(user)
 
 
 @router.post("/account", response_model=OnboardingAccountResponse)

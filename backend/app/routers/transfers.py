@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -17,6 +17,9 @@ from app.schemas.transfers import (
 from app.services.transfers import TransferService, get_transfer_service
 
 router = APIRouter(prefix="/api/transfers", tags=["transfers"])
+
+
+# --- Estimates & Quotes ---
 
 
 @router.post("/estimate")
@@ -39,6 +42,9 @@ async def quote_transfer(
     return await svc.quote_transfer(user, payload)
 
 
+# --- Transfer Lifecycle ---
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=TransferExecutionResponse)
 async def create_transfer(
     payload: CreateTransferRequest,
@@ -53,10 +59,9 @@ async def create_transfer(
 async def list_transfers(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[TransferService, Depends(get_transfer_service)],
-    sync: bool = Query(default=True),
 ) -> TransferListResponse:
     """List transfers for the authenticated user."""
-    return TransferListResponse(transfers=await svc.list_transfers(user, sync=sync))
+    return TransferListResponse(transfers=await svc.list_transfers(user))
 
 
 @router.get("/{transfer_id}", response_model=TransferResponse)
@@ -64,10 +69,12 @@ async def get_transfer(
     transfer_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[TransferService, Depends(get_transfer_service)],
-    sync: bool = Query(default=True),
 ) -> TransferResponse:
     """Fetch a transfer by ID."""
-    return await svc.get_transfer(user, transfer_id, sync=sync)
+    return await svc.get_transfer(user, transfer_id)
+
+
+# --- Funding & Compliance ---
 
 
 @router.post("/{transfer_id}/funding-address")

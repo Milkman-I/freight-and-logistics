@@ -8,6 +8,8 @@ from app.core.enums import NetworkFamily, WalletKind
 from app.core.errors import InvalidInputError
 from app.utils.validation import normalize_wallet_address
 
+# --- Request Schemas ---
+
 
 class LinkExternalWalletRequest(BaseModel):
     """Request to link a user-owned EVM or Starknet wallet address."""
@@ -33,6 +35,9 @@ class LinkExternalWalletRequest(BaseModel):
             )
         self.address = bare
         return self
+
+
+# --- Response Schemas ---
 
 
 class WalletResponse(BaseModel):

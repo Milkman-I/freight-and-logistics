@@ -21,3 +21,10 @@ def parse_iso_datetime(raw: object) -> datetime | None:
     except ValueError:
         return None
     return ensure_utc(parsed)
+
+
+def is_older_event(incoming: datetime | None, current: datetime | None) -> bool:
+    """Return True if incoming event timestamp is strictly older than current."""
+    if incoming is None or current is None:
+        return False
+    return ensure_utc(incoming) < ensure_utc(current)

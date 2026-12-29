@@ -289,7 +289,7 @@ async def test_transient_db_error_does_not_mark_limit_rejected(
 
 
 @respx.mock
-async def test_transfer_sync_inbound_sweep_and_rfis(env: TestEnv, client: TestClient) -> None:
+async def test_transfer_webhook_inbound_sweep_and_rfis(env: TestEnv, client: TestClient) -> None:
     user = await env.seed_profile(email="sweep@example.com", due_account_id="acct_sw")
     ext_w = await env.seed_wallet(
         user.id, kind="external", due_wallet_id="wlt_sw", address="0x" + "4" * 40
@@ -298,26 +298,23 @@ async def test_transfer_sync_inbound_sweep_and_rfis(env: TestEnv, client: TestCl
     held = await env.seed_transfer(user.id, due_transfer_id="tf_held_1", status="manual_review")
     env.set_user(user.id, user.email)
 
-    respx.get(f"{DUE_SANDBOX_URL}/v1/transfers").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {
-                    "id": "tf_in_1",
-                    "status": "settled",
-                    "source": {
-                        "virtualAccountId": "va_sw_1",
-                        "rail": "ach",
-                        "currency": "USD",
-                        "amount": "75",
-                    },
-                    "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "75"},
-                }
-            ],
-        )
+    svc = TransferService(due=env.due_client, settings=env.settings)
+    await svc.upsert_webhook_transfer(
+        user.id,
+        {
+            "id": "tf_in_1",
+            "status": "settled",
+            "source": {
+                "virtualAccountId": "va_sw_1",
+                "rail": "ach",
+                "currency": "USD",
+                "amount": "75",
+            },
+            "destination": {"rail": "base-sepolia", "currency": "USDC", "amount": "75"},
+        },
     )
-    synced = client.get("/api/transfers?sync=true").json()["transfers"]
-    in_row = next(t for t in synced if t["due_transfer_id"] == "tf_in_1")
+    listed = client.get("/api/transfers").json()["transfers"]
+    in_row = next(t for t in listed if t["due_transfer_id"] == "tf_in_1")
     assert in_row["direction"] == "in"
     assert in_row["wallet_id"] == str(ext_w.id)
     assert in_row["category"] == "external_sweep"

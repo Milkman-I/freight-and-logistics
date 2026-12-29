@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key as generate_rsa_key
 from fastapi import Request
 from pydantic import ValidationError
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
@@ -28,6 +32,7 @@ from app.core.security import (
     generate_opaque_token,
     hash_opaque_token,
     hash_password,
+    verify_due_webhook_signature,
     verify_password,
 )
 from app.db.session import translate_db_error
@@ -37,6 +42,7 @@ from app.schemas.sandbox import SandboxRejectRequest
 from app.schemas.transfers import CreateTransferRequest, FxQuoteRequest, TransferQuoteRequest
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest
 from app.schemas.wallets import LinkExternalWalletRequest
+from app.utils.datetime import is_older_event
 from app.utils.validation import canonicalize_email, normalize_wallet_address
 from tests.conftest import TEST_JWT_SECRET, make_test_settings
 
@@ -74,7 +80,8 @@ def test_settings_mode_defaults_and_live_validation() -> None:
     assert live.is_live is True
     assert live.is_sandbox is False
     assert live.due_api_key == "dk_live"
-    assert live.default_settlement_rail == "bnb"
+    assert live.default_settlement_rail == "avalanche"
+    assert live.default_settlement_currency == "USDC"
     assert live.enable_sandbox_tools is False
 
     for bad_secret in ("", "short-secret", " " * 40):
@@ -262,3 +269,65 @@ def test_validation_helpers_and_schema_edge_cases() -> None:
         )
     with pytest.raises(ValidationError):
         SandboxRejectRequest(reject_type="SOFT")  # type: ignore[arg-type]
+
+
+def test_due_webhook_ed25519_verification_and_scoped_settings() -> None:
+    private_key = Ed25519PrivateKey.generate()
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
+    raw_body = b'{"id":"whe_1","type":"bp.kyc.status_changed","data":{"id":"acct_1"}}'
+    sig_hex = private_key.sign(raw_body).hex()
+
+    assert verify_due_webhook_signature(raw_body, sig_hex, public_pem) is True
+    assert verify_due_webhook_signature(raw_body + b" ", sig_hex, public_pem) is False
+    assert verify_due_webhook_signature(raw_body, "not-hex", public_pem) is False
+    assert verify_due_webhook_signature(raw_body, "", public_pem) is False
+    assert verify_due_webhook_signature(raw_body, sig_hex, "") is False
+
+    rsa_pem = (
+        generate_rsa_key(public_exponent=65537, key_size=2048)
+        .public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
+    assert verify_due_webhook_signature(raw_body, sig_hex, rsa_pem) is False
+
+    dev = Settings(
+        _env_file=None,
+        app_env="dev",
+        due_dev_webhook_public_key_pem="DEV_PEM",
+        due_live_webhook_public_key_pem="LIVE_PEM",
+    )
+    assert dev.due_webhook_public_key_pem == "DEV_PEM"
+
+    live = Settings(
+        _env_file=None,
+        app_env="live",
+        jwt_secret_key="x" * 32,
+        database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
+        due_dev_webhook_public_key_pem="DEV_PEM",
+        due_live_webhook_public_key_pem="LIVE_PEM",
+    )
+    assert live.due_webhook_public_key_pem == "LIVE_PEM"
+
+
+def test_is_older_event_utc_comparison() -> None:
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    t2 = t1 + timedelta(seconds=5)
+    t1_naive = t1.replace(tzinfo=None)
+
+    assert is_older_event(t1, t2) is True
+    assert is_older_event(t1_naive, t2) is True
+    assert is_older_event(t2, t1) is False
+    assert is_older_event(t1, t1) is False
+    assert is_older_event(None, t1) is False
+    assert is_older_event(t1, None) is False

@@ -8,6 +8,8 @@ from fastapi import Request
 from app.config import Settings, get_settings
 from app.core.errors import RateLimitError
 
+# --- Rate Limiter ---
+
 
 class SlidingWindowRateLimiter:
     """In-memory sliding-window rate limiter keyed by arbitrary bucket identifiers."""
@@ -72,6 +74,9 @@ class SlidingWindowRateLimiter:
             self._buckets.clear()
             self._max_window = 0
             self._last_sweep = self._clock()
+
+
+# --- Auth Rate-Limit Helpers ---
 
 
 _auth_rate_limiter = SlidingWindowRateLimiter()

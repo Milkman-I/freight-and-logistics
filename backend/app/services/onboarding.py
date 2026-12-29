@@ -9,7 +9,6 @@ from app.core.auth import (
     require_due_account,
     sync_profile_from_due,
 )
-from app.core.due_errors import DueErrorCode
 from app.core.enums import AccountType, KycStatus, TosStatus
 from app.core.errors import ConflictError, PermissionDeniedError
 from app.db.models import Profile
@@ -26,7 +25,7 @@ from app.services.compliance import ComplianceService
 
 
 class OnboardingService:
-    """Due account creation, KYC/KYB status sync, and ToS/Sumsub onboarding links."""
+    """Due account creation, KYC/KYB status, and ToS/Sumsub onboarding links."""
 
     def __init__(
         self,
@@ -37,6 +36,8 @@ class OnboardingService:
         self._due = due or get_due_client()
         self._settings = settings or get_settings()
         self._compliance = compliance or ComplianceService(due=self._due, settings=self._settings)
+
+    # --- Helpers ---
 
     @staticmethod
     def _build_tos_url(
@@ -71,22 +72,19 @@ class OnboardingService:
         return str(raw_link) if raw_link else None
 
     async def _find_due_account_by_external_id(self, user_id: str) -> dict[str, Any] | None:
-        for account in await self._due.paginate_items("/v1/accounts/paginate"):
+        for account in await self._due.accounts.list():
             if account.get("externalId") == user_id:
                 return account
         return None
 
+    # --- Public API ---
+
     async def get_onboarding_status(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> OnboardingStatusResponse:
         """Return the user's onboarding, KYC, ToS, and open compliance task counts."""
         profile = await get_user_profile(user.id)
-
-        if sync and profile.due_account_id:
-            profile = await sync_profile_from_due(user.id, profile.due_account_id, due=self._due)
 
         open_count = await self._compliance.count_open_compliance_tasks(user.id, profile)
         return OnboardingStatusResponse(
@@ -125,10 +123,8 @@ class OnboardingService:
             if payload.kyc_return_url:
                 body["kycReturnUrl"] = payload.kyc_return_url
 
-            account = await self._due.post_or_recover(
-                "/v1/accounts",
-                json_body=body,
-                conflict_codes=(DueErrorCode.ACCOUNT_EXTERNAL_ID_CONFLICT,),
+            account = await self._due.accounts.create_or_recover(
+                body,
                 recover=lambda: self._find_due_account_by_external_id(user_id_str),
             )
 
@@ -149,9 +145,7 @@ class OnboardingService:
 
         kyc_url: str | None = None
         if profile.kyc_status != KycStatus.APPROVED:
-            session = await self._due.post(
-                "/v1/kyc/session", account_id=due_account_id, json_body={}
-            )
+            session = await self._due.kyc.create_session(due_account_id)
             kyc_url = self._extract_kyc_link(session)
 
         return OnboardingAccountResponse(
@@ -191,8 +185,7 @@ class OnboardingService:
             raise ConflictError(
                 "kyc_already_approved", "Identity verification is already approved."
             )
-        body = {"force": True} if force else {}
-        session = await self._due.post("/v1/kyc/session", account_id=due_account_id, json_body=body)
+        session = await self._due.kyc.create_session(due_account_id, force=force)
         return KycLinkResponse(
             kyc_status=KycStatus(profile.kyc_status),
             kyc_url=self._extract_kyc_link(session),

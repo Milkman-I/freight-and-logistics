@@ -66,14 +66,17 @@ _PATCHED_MODULES: tuple[str, ...] = (
     "app.services.admin",
     "app.services.auth",
     "app.services.compliance",
+    "app.services.drift_check",
     "app.services.meta",
     "app.services.onboarding",
     "app.services.pricing",
+    "app.services.reconciliation",
     "app.services.recipients",
     "app.services.sandbox",
     "app.services.transfers",
     "app.services.virtual_accounts",
     "app.services.wallets",
+    "app.services.webhooks",
 )
 
 

@@ -21,6 +21,8 @@ class MetaService:
         self._due = due or get_due_client()
         self._settings = settings or get_settings()
 
+    # --- Runtime Config & Catalog ---
+
     def get_runtime_config(self) -> RuntimeConfigResponse:
         """Return non-secret runtime configuration for the frontend."""
         return RuntimeConfigResponse(
@@ -40,18 +42,15 @@ class MetaService:
         next_cursor: str | None = None,
     ) -> JsonValue:
         """List Due account categories for individual or business onboarding."""
-        return await self._due.get(
-            "/v1/account_categories",
-            params={"accountType": account_type, "next": next_cursor},
-        )
+        return await self._due.meta.list_categories(account_type, next_cursor=next_cursor)
 
     async def list_countries(self) -> JsonValue:
         """List supported countries from Due."""
-        return await self._due.get("/v1/countries")
+        return await self._due.meta.list_countries()
 
     async def list_country_subdivisions(self, country: str) -> JsonValue:
         """List subdivisions (states/provinces) for a 2-letter ISO country code."""
-        return await self._due.get(f"/v1/countries/subdivisions/{validate_country_code(country)}")
+        return await self._due.meta.list_subdivisions(validate_country_code(country))
 
     async def list_channels(
         self,
@@ -60,16 +59,19 @@ class MetaService:
         due_account_id: str | None = None,
     ) -> JsonValue:
         """List all payment channels directly from Due."""
-        params = {"onlyAvailable": "true"} if (only_available and due_account_id) else None
-        return await self._due.get("/v1/channels", params=params, account_id=due_account_id)
+        return await self._due.meta.list_channels(
+            only_available=only_available, account_id=due_account_id
+        )
 
     async def list_schemas(self) -> JsonValue:
         """List recipient and account schemas from Due."""
-        return await self._due.get("/v1/schemas")
+        return await self._due.meta.list_schemas()
+
+    # --- Banks & Institutions ---
 
     @staticmethod
     def list_banks() -> list[dict[str, Any]]:
-        """Return metadata, recipient field specs, and compliance notes for all 11 bank rails."""
+        """Return metadata, recipient field specs, and compliance notes for all bank rails."""
         return [bank.to_metadata_dict() for bank in list_bank_rails()]
 
     @staticmethod
@@ -82,14 +84,13 @@ class MetaService:
         country_code = validate_country_code(country)
         schema_name = validate_schema_name(schema)
         _, due_account_id = await require_due_account(user)
-        return await self._due.get(
-            f"/v1/financial_institutions/{country_code}/{schema_name}",
-            account_id=due_account_id,
-        )
+        return await self._due.meta.list_institutions(due_account_id, country_code, schema_name)
+
+    # --- FX Markets & Quotes ---
 
     async def list_fx_markets(self) -> JsonValue:
         """List public FX markets and ask rates."""
-        return await self._due.fx_get("/markets")
+        return await self._due.fx.list_markets()
 
     async def create_fx_quote(self, payload: FxQuoteRequest) -> JsonValue:
         """Create a 30-second executable FX quote."""
@@ -101,7 +102,7 @@ class MetaService:
             body["amountIn"] = payload.amount_in
         if payload.amount_out is not None:
             body["amountOut"] = payload.amount_out
-        return await self._due.fx_post("/quote", json_body=body)
+        return await self._due.fx.create_quote(body)
 
 
 def get_meta_service() -> MetaService:

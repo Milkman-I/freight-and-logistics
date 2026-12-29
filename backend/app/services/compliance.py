@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -209,19 +210,21 @@ class ComplianceService:
             tasks.append(cls._unmatched_rfi_to_task(rfi))
         return tasks
 
-    # --- Internal Persistence & Sync ---
+    # --- Persistence & Helpers ---
 
     def _hosted_submission_url(self, submission_id: str, token: str) -> str:
         base = self._settings.due_app_url.rstrip("/")
         return f"{base}/kyc_submissions/{submission_id}?token={quote(token, safe='')}"
 
-    async def _upsert_submission(
+    async def upsert_submission(
         self,
         user_id: UUID,
         submission: dict[str, Any],
         *,
         due_rfi_id: str | None = None,
+        source_updated_at: datetime | None = None,
     ) -> None:
+        """Upsert a compliance submission without regressing its status."""
         raw_id = submission.get("id")
         if not raw_id:
             return
@@ -247,6 +250,7 @@ class ComplianceService:
             subject_kind=str(raw_subject_kind) if raw_subject_kind is not None else None,
             is_video_id=self._find_video_id_check_id(submission) is not None,
             due_rfi_id=due_rfi_id,
+            source_updated_at=source_updated_at,
         )
 
     async def _persist_endorsement_items(self, user_id: UUID, res: dict[str, Any]) -> str | None:
@@ -265,7 +269,7 @@ class ComplianceService:
 
         for submission in [res.get("submission"), *(res.get("submissions") or [])]:
             if isinstance(submission, dict):
-                await self._upsert_submission(user_id, submission)
+                await self.upsert_submission(user_id, submission)
                 if open_sub_id is None and submission.get("status") == SubmissionStatus.OPEN:
                     raw_sub_id = submission.get("id")
                     open_sub_id = str(raw_sub_id) if raw_sub_id else None
@@ -276,26 +280,15 @@ class ComplianceService:
         rfis = await list_user_rfis(user_id)
         return self.build_open_compliance_tasks(profile, submissions, rfis)
 
-    async def _sync_compliance_state(
-        self,
-        user: CurrentUser,
-        due_account_id: str,
-    ) -> list[EndorsementSummary]:
-        for rfi in await self._due.paginate_items(
-            "/v1/information_requests", account_id=due_account_id
-        ):
-            await self.upsert_rfi(user.id, rfi)
-
-        for submission in await self._due.paginate_items(
-            "/v1/kyc/submissions", account_id=due_account_id
-        ):
-            await self._upsert_submission(user.id, submission)
-
-        return await self.sync_endorsements(user, due_account_id=due_account_id)
-
     # --- Public Compliance API ---
 
-    async def upsert_rfi(self, user_id: UUID, rfi: dict[str, Any]) -> None:
+    async def upsert_rfi(
+        self,
+        user_id: UUID,
+        rfi: dict[str, Any],
+        *,
+        source_updated_at: datetime | None = None,
+    ) -> None:
         """Upsert an information request and any nested submission."""
         raw_id = rfi.get("id")
         if not raw_id:
@@ -308,7 +301,12 @@ class ComplianceService:
         nested_submission = rfi.get("submission")
         if isinstance(nested_submission, dict):
             raw_active_sub = raw_active_sub or nested_submission.get("id")
-            await self._upsert_submission(user_id, nested_submission, due_rfi_id=rfi_id)
+            await self.upsert_submission(
+                user_id,
+                nested_submission,
+                due_rfi_id=rfi_id,
+                source_updated_at=source_updated_at,
+            )
 
         subject = rfi.get("subject")
         subject_dict = subject if isinstance(subject, dict) else {}
@@ -326,33 +324,32 @@ class ComplianceService:
             subject_id=str(raw_subject_id) if raw_subject_id is not None else None,
             active_submission_id=str(raw_active_sub) if raw_active_sub is not None else None,
             attempt_count=attempt_count,
+            source_updated_at=source_updated_at,
         )
 
     async def count_open_compliance_tasks(self, user_id: UUID, profile: Profile) -> int:
         """Count actionable open compliance tasks for a user."""
         return len(await self._load_open_tasks(user_id, profile))
 
+    async def list_endorsements(self, user: CurrentUser) -> list[EndorsementSummary]:
+        """List stored endorsement statuses for the current user from PostgreSQL."""
+        await require_due_account(user)
+        endorsement_rows = await list_user_endorsements(user.id)
+        return [
+            EndorsementSummary(
+                code=row.code,
+                status=self._normalize_endorsement_status(row.status),
+            )
+            for row in endorsement_rows
+        ]
+
     async def get_compliance_tasks(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> ComplianceTasksResponse:
         """Return open compliance tasks and endorsement statuses for the current user."""
-        profile, due_account_id = await require_due_account(user)
-
-        if sync:
-            endorsements = await self._sync_compliance_state(user, due_account_id)
-        else:
-            endorsement_rows = await list_user_endorsements(user.id)
-            endorsements = [
-                EndorsementSummary(
-                    code=row.code,
-                    status=self._normalize_endorsement_status(row.status),
-                )
-                for row in endorsement_rows
-            ]
-
+        profile, _ = await require_due_account(user)
+        endorsements = await self.list_endorsements(user)
         tasks = await self._load_open_tasks(user.id, profile)
         return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
@@ -366,7 +363,7 @@ class ComplianceService:
         if due_account_id is None:
             _, due_account_id = await require_due_account(user)
 
-        items = await self._due.paginate_items("/v1/kyc/endorsements", account_id=due_account_id)
+        items = await self._due.kyc.list_endorsements(due_account_id)
         results: list[EndorsementSummary] = []
         for item in items:
             code = str(item.get("code") or "")
@@ -397,11 +394,7 @@ class ComplianceService:
             )
 
         try:
-            res = await self._due.post(
-                f"/v1/kyc/endorsements/{validated_code}",
-                account_id=due_account_id,
-                json_body={},
-            )
+            res = await self._due.kyc.request_endorsement(due_account_id, validated_code)
         except DueUpstreamError as exc:
             raise self._map_endorsement_error(exc) from exc
 
@@ -429,20 +422,16 @@ class ComplianceService:
         if sub_row is None:
             raise NotFoundError("submission_not_found", "Compliance submission not found.")
 
-        live_sub = await self._due.get(
-            f"/v1/kyc/submissions/{submission_id}", account_id=due_account_id
-        )
+        live_sub = await self._due.kyc.get_submission(due_account_id, submission_id)
         if isinstance(live_sub, dict):
-            await self._upsert_submission(user.id, live_sub)
+            await self.upsert_submission(user.id, live_sub)
             check_id = self._find_video_id_check_id(live_sub)
         else:
             check_id = None
 
         if check_id:
-            ext = await self._due.post(
-                f"/v1/kyc/submissions/{submission_id}/external_checks/{check_id}/link",
-                account_id=due_account_id,
-                json_body={},
+            ext = await self._due.kyc.create_external_check_link(
+                due_account_id, submission_id, check_id
             )
             url = (ext.get("url") or ext.get("link")) if isinstance(ext, dict) else None
             if not url:
@@ -453,11 +442,7 @@ class ComplianceService:
                 )
             return HostedLinkResponse(url=str(url), kind=HostedLinkKind.SUMSUB_VIDEO_ID)
 
-        session = await self._due.post(
-            "/v1/kyc/sessions",
-            account_id=due_account_id,
-            json_body={"submissionId": submission_id},
-        )
+        session = await self._due.kyc.create_submission_session(due_account_id, submission_id)
         token = str(require_field(session, "token", context="kyc session"))
         return HostedLinkResponse(
             url=self._hosted_submission_url(submission_id, token),
@@ -477,11 +462,7 @@ class ComplianceService:
             raise NotFoundError("rfi_not_found", "Information request not found.")
 
         try:
-            res = await self._due.post_object(
-                f"/v1/information_requests/{rfi_id}/session",
-                account_id=due_account_id,
-                json_body={},
-            )
+            res = await self._due.kyc.create_rfi_session(due_account_id, rfi_id)
         except DueUpstreamError as exc:
             if "submission must be open" in exc.message.lower():
                 raise ConflictError(

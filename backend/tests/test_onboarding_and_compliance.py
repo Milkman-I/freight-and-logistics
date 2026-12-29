@@ -90,11 +90,11 @@ async def test_onboarding_create_resume_status_sync_and_links(
     assert kyc.status_code == 200
     assert json.loads(kyc_route.calls.last.request.content) == {"force": True}
 
-    # Status sync updates profile
+    # Status endpoint reads from PostgreSQL only (never calls Due even if ?sync=true)
     status_res = client.get("/api/onboarding/status?sync=true")
     assert status_res.status_code == 200
-    assert status_res.json()["kyc_status"] == "under_review"
-    assert status_res.json()["tos_status"] == "accepted"
+    assert status_res.json()["kyc_status"] == "incomplete"
+    assert status_res.json()["tos_status"] == "pending"
 
     # Approved -> 409 on /kyc/link; rejected -> 403
     await env.seed_profile(
@@ -192,23 +192,16 @@ async def test_compliance_endorsements_tasks_links_and_path_traversal_guard(
 
     # Monotonic submission status: completed never downgrades back to open
     compliance_svc = ComplianceService(due=env.due_client, settings=env.settings)
-    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
-    await compliance_svc._upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
+    await compliance_svc.upsert_submission(user.id, {"id": "ksub_done", "status": "completed"})
+    await compliance_svc.upsert_submission(user.id, {"id": "ksub_done", "status": "open"})
 
-    respx.get(f"{DUE_SANDBOX_URL}/v1/information_requests").mock(
-        return_value=httpx.Response(200, json=[])
-    )
-    respx.get(f"{DUE_SANDBOX_URL}/v1/kyc/submissions").mock(
-        return_value=httpx.Response(200, json=[{"id": "ksub_done", "status": "open"}])
-    )
-    respx.get(f"{DUE_SANDBOX_URL}/v1/kyc/endorsements").mock(
-        return_value=httpx.Response(
-            200, json=[{"code": "eur_va_named_v1", "status": "awaiting_approval"}]
-        )
-    )
-    tasks_res = client.get("/api/compliance/tasks?sync=true")
+    tasks_res = client.get("/api/compliance/tasks")
     assert tasks_res.status_code == 200
     assert [t["submission_id"] for t in tasks_res.json()["tasks"]] == ["ksub_eur_1"]
+    assert tasks_res.json()["endorsements"] == [{"code": "eur_va_named_v1", "status": "processing"}]
+    assert client.get("/api/compliance/endorsements").json() == [
+        {"code": "eur_va_named_v1", "status": "processing"}
+    ]
 
     # Video-ID hosted link
     respx.get(f"{DUE_SANDBOX_URL}/v1/kyc/submissions/ksub_eur_1").mock(

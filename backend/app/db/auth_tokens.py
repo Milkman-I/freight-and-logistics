@@ -8,6 +8,8 @@ from app.db.models import PasswordResetToken, Profile, RefreshToken
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
 
+# --- Refresh Tokens ---
+
 
 async def create_refresh_token(
     *,
@@ -131,6 +133,9 @@ async def revoke_refresh_family(family_id: UUID) -> int:
             return len(revoked_ids)
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
+
+
+# --- Password Reset Tokens ---
 
 
 async def create_password_reset_token(

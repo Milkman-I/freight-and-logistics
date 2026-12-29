@@ -17,10 +17,12 @@ from app.schemas.transfers import CreateRecipientRequest, RecipientResponse
 
 
 class RecipientService:
-    """Manage payout recipients synced between Due and PostgreSQL."""
+    """Create, list, fetch, and deactivate payout recipients."""
 
     def __init__(self, due: DueClient | None = None) -> None:
         self._due = due or get_due_client()
+
+    # --- Persistence ---
 
     @staticmethod
     async def _upsert_recipient(user_id: UUID, recipient: dict[str, Any]) -> Recipient:
@@ -40,24 +42,14 @@ class RecipientService:
             details=details,
         )
 
+    # --- Public API ---
+
     async def list_recipients(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> list[RecipientResponse]:
-        """List active recipients for the current user, optionally syncing from Due."""
-        _, due_account_id = await require_due_account(user)
-
-        if sync:
-            for recipient in await self._due.paginate_items(
-                "/v1/recipients",
-                params={"withDeleted": "true"},
-                account_id=due_account_id,
-            ):
-                if recipient.get("id"):
-                    await self._upsert_recipient(user.id, recipient)
-
+        """List active stored recipients for the current user from PostgreSQL."""
+        await require_due_account(user)
         rows = await list_user_active_recipients(user.id)
         return [RecipientResponse.model_validate(r) for r in rows]
 
@@ -74,10 +66,9 @@ class RecipientService:
         if schema.startswith("bank_"):
             details = get_bank_rail(schema).validate_and_normalize_recipient(details)
 
-        recipient = await self._due.post_object(
-            "/v1/recipients",
-            account_id=due_account_id,
-            json_body={
+        recipient = await self._due.recipients.create(
+            due_account_id,
+            {
                 "name": payload.name.strip(),
                 "isExternal": payload.is_external,
                 "details": details,
@@ -90,20 +81,12 @@ class RecipientService:
         self,
         user: CurrentUser,
         recipient_id: UUID,
-        *,
-        sync: bool = True,
     ) -> RecipientResponse:
-        """Fetch a recipient by local ID, optionally refreshing from Due."""
-        _, due_account_id = await require_due_account(user)
+        """Fetch a stored recipient by local ID from PostgreSQL."""
+        await require_due_account(user)
         row = await get_user_recipient(user.id, recipient_id)
         if row is None:
             raise NotFoundError("recipient_not_found", "Recipient not found.")
-        if sync:
-            due_recipient = await self._due.get_object(
-                f"/v1/recipients/{row.due_recipient_id}",
-                account_id=due_account_id,
-            )
-            row = await self._upsert_recipient(user.id, due_recipient)
         return RecipientResponse.model_validate(row)
 
     async def delete_recipient(
@@ -117,7 +100,7 @@ class RecipientService:
         if row is None:
             raise NotFoundError("recipient_not_found", "Recipient not found.")
 
-        await self._due.delete(f"/v1/recipients/{row.due_recipient_id}", account_id=due_account_id)
+        await self._due.recipients.delete(due_account_id, row.due_recipient_id)
         updated = await deactivate_user_recipient(user.id, recipient_id)
         if updated is None:
             raise NotFoundError("recipient_not_found", "Recipient not found.")

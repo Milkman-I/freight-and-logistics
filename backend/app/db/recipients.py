@@ -9,6 +9,20 @@ from app.db.models import Recipient
 from app.db.session import session_scope, translate_db_error
 
 
+async def list_user_recipients(user_id: UUID) -> list[Recipient]:
+    """List all recipients (active and inactive) for a user ordered newest first."""
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(Recipient)
+                .where(Recipient.user_id == user_id)
+                .order_by(Recipient.created_at.desc())
+            )
+            return list((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
 async def list_user_active_recipients(user_id: UUID) -> list[Recipient]:
     """List active recipients for a user ordered newest first."""
     try:

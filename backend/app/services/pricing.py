@@ -71,13 +71,12 @@ async def compute_usd_amount(
     cur = currency.upper()
     if cur in {"USD", "USDC", "USDT"}:
         return parsed
-    fx = await due.fx_post(
-        "/quote",
-        json_body={
+    fx = await due.fx.create_quote(
+        {
             "currencyIn": cur,
             "currencyOut": "USD",
             "amountIn": format_decimal(parsed),
-        },
+        }
     )
     amount_out = require_field(fx, "amountOut", context="fx quote")
     return parse_amount(amount_out)

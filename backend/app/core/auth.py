@@ -23,6 +23,9 @@ from app.utils.datetime import parse_iso_datetime
 
 _bearer = HTTPBearer(auto_error=False)
 
+# --- Due Account Mapping ---
+
+
 DUE_KYC_STATUS_MAP: dict[str, KycStatus] = {
     "pending": KycStatus.NOT_STARTED,
     "manual_review": KycStatus.UNDER_REVIEW,
@@ -60,6 +63,9 @@ def extract_account_updates(account: dict[str, Any]) -> dict[str, Any]:
     elif account.get("status") in (UserStatus.ACTIVE, "onboarding"):
         updates["status"] = UserStatus.ACTIVE
     return updates
+
+
+# --- Auth Guards ---
 
 
 async def get_current_user(
@@ -122,7 +128,7 @@ async def sync_profile_from_due(
     due: DueClient | None = None,
 ) -> Profile:
     """Fetch latest account state from Due, persist profile updates, and enforce active status."""
-    account = await (due or get_due_client()).get_object(f"/v1/accounts/{due_account_id}")
+    account = await (due or get_due_client()).accounts.get(due_account_id)
     updates = extract_account_updates(account)
 
     if updates:

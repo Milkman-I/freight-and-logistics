@@ -21,6 +21,8 @@ class AdminService:
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
 
+    # --- Helpers ---
+
     @staticmethod
     def _format_user_fee_row(profile: Profile) -> AdminUserResponse:
         return AdminUserResponse(
@@ -52,6 +54,8 @@ class AdminService:
         if updated is None:
             raise NotFoundError("user_not_found", f"User '{user_id}' does not exist.")
         return AdminUserUpdateResponse(user=self._format_user_fee_row(updated))
+
+    # --- Public API ---
 
     async def list_users(
         self,

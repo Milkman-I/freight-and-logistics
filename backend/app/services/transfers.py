@@ -6,7 +6,6 @@ from uuid import UUID
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
-from app.core.due_errors import DueErrorCode
 from app.core.enums import (
     ComplianceTaskKind,
     ExecutionMode,
@@ -61,7 +60,7 @@ _EXCLUDED_LIMIT_STATUSES: frozenset[str] = frozenset(
 
 
 class TransferService:
-    """Transfer pricing, USD rolling limits, idempotent execution, funding, and sync."""
+    """Transfer pricing, USD rolling limits, idempotent execution, and funding."""
 
     def __init__(
         self,
@@ -199,7 +198,7 @@ class TransferService:
             sweep_map[va.due_va_id] = (va.wallet_id, category)
         return sweep_map
 
-    async def _upsert_transfer(
+    async def upsert_transfer(
         self,
         user_id: UUID,
         transfer: dict[str, Any],
@@ -210,6 +209,7 @@ class TransferService:
         external_id: str | None = None,
         usd_equivalent: Decimal | str | None = None,
         category: str | None = None,
+        source_updated_at: datetime | None = None,
     ) -> Transfer:
         """Upsert a Due transfer record into PostgreSQL without overwriting unset metadata."""
         due_transfer_id = str(require_field(transfer, "id", context="transfer"))
@@ -246,6 +246,41 @@ class TransferService:
             external_id=resolved_external_id,
             usd_equivalent=resolved_usd,
             category=category,
+            source_updated_at=source_updated_at,
+        )
+
+    async def upsert_webhook_transfer(
+        self,
+        user_id: UUID,
+        transfer: dict[str, Any],
+        *,
+        source_updated_at: datetime | None = None,
+    ) -> Transfer:
+        """Upsert a transfer from a Due webhook, preserving LIMIT_REJECTED and VA sweeps."""
+        due_id = str(require_field(transfer, "id", context="webhook transfer"))
+        rejected_due_ids = await list_user_limit_rejected_due_ids(user_id)
+        if due_id in rejected_due_ids and transfer.get("status") == TransferStatus.AWAITING_FUNDS:
+            transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
+
+        raw_src = transfer.get("source")
+        raw_dst = transfer.get("destination")
+        src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
+        dst: dict[str, Any] = raw_dst if isinstance(raw_dst, dict) else {}
+        va_id = src.get("virtualAccountId") or dst.get("virtualAccountId")
+        direction = TransferDirection.IN if va_id else TransferDirection.OUT
+        wallet_id: UUID | None = None
+        category = ""
+        if va_id:
+            sweep_map = await self._load_va_sweep_map(user_id)
+            wallet_id, category = sweep_map.get(str(va_id), (None, ""))
+
+        return await self.upsert_transfer(
+            user_id,
+            transfer,
+            direction=direction,
+            wallet_id=wallet_id,
+            category=category or None,
+            source_updated_at=source_updated_at,
         )
 
     # --- Due API, Pricing & Funding Helpers ---
@@ -254,8 +289,8 @@ class TransferService:
         self,
         user: CurrentUser,
         payload: TransferQuoteRequest,
-        endpoint: str,
         *,
+        is_quote: bool,
         require_verified: bool,
     ) -> JsonValue:
         if require_verified:
@@ -264,7 +299,9 @@ class TransferService:
             _, due_account_id = await require_due_account(user)
         fee_bps = await get_user_fee(user.id, self._settings)
         body = build_quote_body(payload, self._settings, fee_bps=fee_bps)
-        return await self._due.post(endpoint, account_id=due_account_id, json_body=body)
+        if is_quote:
+            return await self._due.transfers.quote(due_account_id, body)
+        return await self._due.transfers.estimate(due_account_id, body)
 
     async def _create_due_transfer(
         self,
@@ -275,21 +312,13 @@ class TransferService:
         """Create a transfer on Due, recovering an existing one on duplicate externalId."""
 
         async def _recover() -> dict[str, Any] | None:
-            items = extract_items(
-                await self._due.get(
-                    "/v1/transfers",
-                    params={"externalId": external_id},
-                    account_id=due_account_id,
-                )
-            )
+            items = await self._due.transfers.list(due_account_id, external_id=external_id)
             return next((t for t in items if t.get("externalId") == external_id), None)
 
-        return await self._due.post_or_recover(
-            "/v1/transfers",
-            json_body=body,
-            conflict_codes=(DueErrorCode.TRANSFER_EXTERNAL_ID_EXISTS,),
+        return await self._due.transfers.create_or_recover(
+            due_account_id,
+            body,
             recover=_recover,
-            account_id=due_account_id,
         )
 
     async def _fund_transfer(
@@ -304,10 +333,8 @@ class TransferService:
         due_tf_id = str(transfer["id"])
 
         if wallet is not None and wallet.kind == WalletKind.EXTERNAL:
-            funding_address = await self._due.post(
-                f"/v1/transfers/{due_tf_id}/funding_address",
-                account_id=due_account_id,
-                json_body={},
+            funding_address = await self._due.transfers.create_funding_address(
+                due_account_id, due_tf_id
             )
             funding_dict = funding_address if isinstance(funding_address, dict) else None
             return tx_row, ExecutionMode.FUNDING_ADDRESS, funding_dict
@@ -336,10 +363,7 @@ class TransferService:
         fetched_transfer: dict[str, Any] | None = None
         usd_amount = row.usd_equivalent
         if usd_amount is None and limits_enabled and row.due_transfer_id:
-            fetched = await self._due.get(
-                f"/v1/transfers/{row.due_transfer_id}",
-                account_id=due_account_id,
-            )
+            fetched = await self._due.transfers.get_raw(due_account_id, row.due_transfer_id)
             if isinstance(fetched, dict):
                 fetched_transfer = fetched
                 usd_amount = await self._resolve_transfer_usd(fetched)
@@ -392,11 +416,9 @@ class TransferService:
                 )
             return self._transfer_response(existing_tx, ExecutionMode.IDEMPOTENT_REPLAY)
 
-        due_transfer = await self._due.get_object(
-            f"/v1/transfers/{existing_tx.due_transfer_id}", account_id=due_account_id
-        )
+        due_transfer = await self._due.transfers.get(due_account_id, existing_tx.due_transfer_id)
         if due_transfer.get("status") != TransferStatus.AWAITING_FUNDS:
-            tx_row = await self._upsert_transfer(
+            tx_row = await self.upsert_transfer(
                 user_id,
                 due_transfer,
                 direction=existing_tx.direction or TransferDirection.OUT,
@@ -465,8 +487,8 @@ class TransferService:
         if not was_prechecked:
             usd_amount = await self._resolve_transfer_usd(transfer)
 
-        # Persist immediately so failures in limits, signing, or funding never orphan the transfer.
-        tx_row = await self._upsert_transfer(
+        # Persist immediately so limit or funding failures never orphan the transfer.
+        tx_row = await self.upsert_transfer(
             user_id,
             transfer,
             direction=TransferDirection.OUT,
@@ -484,7 +506,7 @@ class TransferService:
                     exclude_transfer_id=tx_row.id,
                 )
             except TransferLimitError:
-                await self._upsert_transfer(
+                await self.upsert_transfer(
                     user_id,
                     {**transfer, "status": TransferStatus.LIMIT_REJECTED},
                     direction=TransferDirection.OUT,
@@ -519,7 +541,7 @@ class TransferService:
         return await self._request_transfer_pricing(
             user,
             payload,
-            "/v1/transfers/estimate",
+            is_quote=False,
             require_verified=False,
         )
 
@@ -532,7 +554,7 @@ class TransferService:
         return await self._request_transfer_pricing(
             user,
             payload,
-            "/v1/transfers/quote",
+            is_quote=True,
             require_verified=True,
         )
 
@@ -576,46 +598,9 @@ class TransferService:
     async def list_transfers(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> list[TransferResponse]:
-        """List transfers for the user, optionally syncing latest states from Due."""
-        _, due_account_id = await require_due_account(user)
-
-        if sync:
-            rejected_due_ids = await list_user_limit_rejected_due_ids(user.id)
-            sweep_map: dict[str, tuple[UUID, str]] | None = None
-            for transfer in await self._due.paginate_items(
-                "/v1/transfers", account_id=due_account_id
-            ):
-                due_id = transfer.get("id")
-                if not due_id:
-                    continue
-                if (
-                    str(due_id) in rejected_due_ids
-                    and transfer.get("status") == TransferStatus.AWAITING_FUNDS
-                ):
-                    transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
-                raw_src = transfer.get("source")
-                raw_dst = transfer.get("destination")
-                src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
-                dst: dict[str, Any] = raw_dst if isinstance(raw_dst, dict) else {}
-                va_id = src.get("virtualAccountId") or dst.get("virtualAccountId")
-                direction = TransferDirection.IN if va_id else TransferDirection.OUT
-                wallet_id: UUID | None = None
-                category = ""
-                if va_id:
-                    if sweep_map is None:
-                        sweep_map = await self._load_va_sweep_map(user.id)
-                    wallet_id, category = sweep_map.get(str(va_id), (None, ""))
-                await self._upsert_transfer(
-                    user.id,
-                    transfer,
-                    direction=direction,
-                    wallet_id=wallet_id,
-                    category=category or None,
-                )
-
+        """List stored transfers for the user from PostgreSQL."""
+        await require_due_account(user)
         rows = await list_user_transfers(user.id)
         return [TransferResponse.model_validate(r) for r in rows]
 
@@ -623,28 +608,12 @@ class TransferService:
         self,
         user: CurrentUser,
         transfer_id: UUID,
-        *,
-        sync: bool = False,
     ) -> TransferResponse:
-        """Fetch a single transfer by ID, optionally refreshing from Due."""
-        _, due_account_id = await require_due_account(user)
+        """Fetch a single stored transfer by ID from PostgreSQL."""
+        await require_due_account(user)
         row = await get_user_transfer(user.id, transfer_id)
         if row is None:
             raise NotFoundError("transfer_not_found", "Transfer not found.")
-        if sync and row.due_transfer_id and not row.due_transfer_id.startswith("txn_"):
-            transfer = await self._due.get_object(
-                f"/v1/transfers/{row.due_transfer_id}", account_id=due_account_id
-            )
-            if (
-                row.status == TransferStatus.LIMIT_REJECTED
-                and transfer.get("status") == TransferStatus.AWAITING_FUNDS
-            ):
-                transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
-            row = await self._upsert_transfer(
-                user.id,
-                transfer,
-                direction=row.direction,
-            )
         return TransferResponse.model_validate(row)
 
     async def create_funding_address(
@@ -665,16 +634,11 @@ class TransferService:
             row=row,
             due_account_id=due_account_id,
         )
-        funding = await self._due.post(
-            f"/v1/transfers/{row.due_transfer_id}/funding_address",
-            account_id=due_account_id,
-            json_body={},
+        funding = await self._due.transfers.create_funding_address(
+            due_account_id, row.due_transfer_id
         )
         if transfer is None:
-            fetched = await self._due.get(
-                f"/v1/transfers/{row.due_transfer_id}",
-                account_id=due_account_id,
-            )
+            fetched = await self._due.transfers.get_raw(due_account_id, row.due_transfer_id)
             transfer = fetched if isinstance(fetched, dict) else None
         if isinstance(funding, dict) and transfer is not None:
             raw_src = transfer.get("source")
@@ -701,10 +665,7 @@ class TransferService:
         if not row.due_transfer_id or row.due_transfer_id.startswith("txn_"):
             return TransferInformationRequestsResponse(information_requests=[])
 
-        raw = await self._due.get(
-            f"/v1/transfers/{row.due_transfer_id}/information_requests",
-            account_id=due_account_id,
-        )
+        raw = await self._due.transfers.list_rfis(due_account_id, row.due_transfer_id)
         items: list[TransferInformationRequestItem] = []
         for rfi in extract_items(raw):
             await self._compliance.upsert_rfi(user.id, rfi)

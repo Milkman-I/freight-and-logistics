@@ -72,6 +72,8 @@ class AuthService:
         self._settings = settings or get_settings()
         self._email = email_client or get_email_client()
 
+    # --- Helpers ---
+
     @staticmethod
     def _require_active_unlocked_profile(profile: Profile) -> str:
         """Enforce active account status and completed password reset, returning password_hash."""
@@ -104,6 +106,8 @@ class AuthService:
             expires_in=expires_in,
             user=UserProfileResponse.model_validate(profile),
         )
+
+    # --- Authentication & Sessions ---
 
     async def signup_user(self, payload: SignupRequest) -> AuthTokenResponse:
         """Register a new active user with Argon2id password hash and issue session tokens."""
@@ -273,6 +277,8 @@ class AuthService:
                 status_code=400,
             )
         return MessageResponse(message="Password updated successfully.")
+
+    # --- Profile ---
 
     @staticmethod
     async def get_current_user_profile(user: CurrentUser) -> UserProfileResponse:

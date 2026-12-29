@@ -1,14 +1,14 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import TransferDirection, TransferStatus
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
-from app.utils.datetime import ensure_utc
+from app.utils.datetime import ensure_utc, is_older_event
 
 
 async def list_user_transfers(user_id: UUID, *, limit: int = 200) -> list[Transfer]:
@@ -56,6 +56,40 @@ async def list_user_limit_rejected_due_ids(user_id: UUID) -> set[str]:
                 Transfer.status == TransferStatus.LIMIT_REJECTED,
             )
             return set((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def list_expired_awaiting_transfers(
+    now: datetime,
+    *,
+    stale_null_expiry_hours: int = 24,
+    limit: int = 100,
+) -> list[Transfer]:
+    """List awaiting_funds transfers past expires_at or with NULL expires_at older than 24h."""
+    cutoff = ensure_utc(now)
+    stale_created_cutoff = cutoff - timedelta(hours=stale_null_expiry_hours)
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(Transfer)
+                .where(
+                    Transfer.status == TransferStatus.AWAITING_FUNDS,
+                    or_(
+                        and_(
+                            Transfer.expires_at.is_not(None),
+                            Transfer.expires_at <= cutoff,
+                        ),
+                        and_(
+                            Transfer.expires_at.is_(None),
+                            Transfer.created_at <= stale_created_cutoff,
+                        ),
+                    ),
+                )
+                .order_by(Transfer.created_at.asc())
+                .limit(limit)
+            )
+            return list((await session.scalars(stmt)).all())
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
 
@@ -108,8 +142,10 @@ async def save_transfer(
     external_id: str | None = None,
     usd_equivalent: Decimal | None = None,
     category: str | None = None,
+    source_updated_at: datetime | None = None,
 ) -> Transfer:
     """Upsert a transfer on due_transfer_id while preserving unset optional metadata."""
+    norm_source_ts = ensure_utc(source_updated_at) if source_updated_at is not None else None
     try:
         async with session_scope() as session:
             normalized_expires = ensure_utc(expires_at) if expires_at is not None else None
@@ -120,6 +156,8 @@ async def save_transfer(
                 )
             )
             if existing is not None:
+                if is_older_event(norm_source_ts, existing.source_updated_at):
+                    return existing
                 existing.direction = direction
                 existing.amount = amount
                 existing.currency = currency
@@ -143,6 +181,8 @@ async def save_transfer(
                     existing.usd_equivalent = usd_equivalent
                 if category is not None:
                     existing.category = category
+                if norm_source_ts is not None:
+                    existing.source_updated_at = norm_source_ts
                 existing.updated_at = datetime.now(UTC)
                 transfer = existing
             else:
@@ -167,6 +207,7 @@ async def save_transfer(
                     external_id=external_id,
                     usd_equivalent=usd_equivalent,
                     category=category if category is not None else "",
+                    source_updated_at=norm_source_ts,
                 )
                 session.add(transfer)
 

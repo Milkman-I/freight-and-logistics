@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -15,10 +15,9 @@ router = APIRouter(prefix="/api/recipients", tags=["recipients"])
 async def list_recipients(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[RecipientService, Depends(get_recipient_service)],
-    sync: bool = Query(default=False),
 ) -> RecipientListResponse:
     """List active payout recipients for the authenticated user."""
-    return RecipientListResponse(recipients=await svc.list_recipients(user, sync=sync))
+    return RecipientListResponse(recipients=await svc.list_recipients(user))
 
 
 @router.post("", response_model=RecipientResponse)
@@ -36,10 +35,9 @@ async def get_recipient(
     recipient_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[RecipientService, Depends(get_recipient_service)],
-    sync: bool = Query(default=True),
 ) -> RecipientResponse:
     """Fetch a recipient by ID."""
-    return await svc.get_recipient(user, recipient_id, sync=sync)
+    return await svc.get_recipient(user, recipient_id)
 
 
 @router.delete("/{recipient_id}", response_model=RecipientResponse)

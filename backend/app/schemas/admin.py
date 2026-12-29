@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 
 from app.core.enums import AccountType, KycStatus, UserStatus
 
+# --- Request Schemas ---
+
 
 class UpdateUserFeesRequest(BaseModel):
     """Admin payload to set or clear per-user application fee overrides."""
@@ -16,6 +18,9 @@ class UpdateUserStatusRequest(BaseModel):
     """Admin payload to deactivate or reactivate a user account."""
 
     status: UserStatus
+
+
+# --- Response Schemas ---
 
 
 class AdminFeeDefaults(BaseModel):

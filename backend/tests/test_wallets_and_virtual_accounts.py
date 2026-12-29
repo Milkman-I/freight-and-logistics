@@ -89,10 +89,10 @@ async def test_wallets_external_promotion_sync_and_balance(
     assert rec.status_code == 200
     assert rec.json()["due_wallet_id"] == "wlt_rec"
 
-    # Sync adds missing external wallet
-    synced = client.get("/api/wallets?sync=true").json()["wallets"]
-    assert any(w["due_wallet_id"] == "wlt_synced" for w in synced)
-    assert all(w["kind"] == "external" for w in synced)
+    # List wallets reads local DB only (no upstream Due sync call)
+    listed = client.get("/api/wallets").json()["wallets"]
+    assert {w["due_wallet_id"] for w in listed} == {"wlt_v1", "wlt_sn1", "wlt_rec"}
+    assert all(w["kind"] == "external" for w in listed)
 
     # Balance + invalid UUID -> 422
     assert client.get(f"/api/wallets/{v1.json()['id']}/balance").status_code == 200
@@ -195,32 +195,23 @@ async def test_virtual_accounts_endorsements_revocation_refresh_and_409_recovery
     assert created.json()["schema_in"] == "bank_us"
     assert created.json()["status"] == "pending"
 
-    respx.get(
-        f"{DUE_SANDBOX_URL}/v1/virtual_accounts/wlt_v1/bank_us/USD/base-sepolia/USDC/ref1"
-    ).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "id": "va_usd_live",
-                "key": "wlt_v1/bank_us/USD/base-sepolia/USDC/ref1",
-                "schemaIn": "bank_us",
-                "currencyIn": "USD",
-                "railOut": "base-sepolia",
-                "currencyOut": "USDC",
-                "isActive": True,
-                "issuedAt": "2026-12-10T00:00:00Z",
-                "details": {
-                    "routingNumber": "021000021",
-                    "accountNumber": "99887766",
-                    "accountName": "Acme",
-                },
-            },
-        )
+    # Pending VA returns empty micro-deposits until webhook populates due_va_id
+    md_pending = client.get(f"/api/virtual-accounts/{created.json()['id']}/micro-deposits")
+    assert md_pending.status_code == 200
+    assert md_pending.json() == {"items": []}
+
+    # Once active VA has due_va_id (e.g. via webhook), micro-deposits queries Due /v1/transactions
+    active_va = await env.seed_virtual_account(
+        user.id,
+        wallet_id=wallet.id,
+        due_va_id="va_usd_live",
+        due_va_key="wlt_v1/bank_us/USD/base-sepolia/USDC/ref_live",
+        status="active",
     )
     respx.get(f"{DUE_SANDBOX_URL}/v1/transactions").mock(
         return_value=httpx.Response(200, json={"items": [{"id": "txn_md_1", "amount": "0.11"}]})
     )
-    md = client.get(f"/api/virtual-accounts/{created.json()['id']}/micro-deposits")
+    md = client.get(f"/api/virtual-accounts/{active_va.id}/micro-deposits")
     assert md.status_code == 200
     assert md.json() == {"items": [{"id": "txn_md_1", "amount": "0.11"}]}
 

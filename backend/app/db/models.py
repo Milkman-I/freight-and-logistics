@@ -48,6 +48,9 @@ _JSON_TYPE = JSON().with_variant(JSONB(), "postgresql")
 _BIGINT_PK_TYPE = BigInteger().with_variant(Integer(), "sqlite")
 
 
+# --- Column Helpers ---
+
+
 def _in_check(column: str, enum_cls: type[StrEnum]) -> str:
     """Build a SQL IN (...) predicate from a StrEnum's values."""
     values = ", ".join(f"'{member.value}'" for member in enum_cls)
@@ -84,6 +87,9 @@ def _numeric(precision: int, scale: int) -> TypeEngine[Decimal]:
 def _utc_now() -> datetime:
     """Return the current timezone-aware UTC timestamp."""
     return datetime.now(UTC)
+
+
+# --- Identity & Auth ---
 
 
 class Base(DeclarativeBase):
@@ -148,6 +154,12 @@ class Profile(Base):
     tos_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     tos_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_kyc_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_tos_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -210,8 +222,11 @@ class PasswordResetToken(Base):
     )
 
 
+# --- Wallets & Compliance ---
+
+
 class Wallet(Base):
-    """User crypto wallet (Due MPC Vault or external address)."""
+    """User external crypto wallet linked to Due."""
 
     __tablename__ = "wallets"
     __table_args__ = (
@@ -289,6 +304,9 @@ class Endorsement(Base):
         default=EndorsementStatus.REQUESTED.value,
         server_default=EndorsementStatus.REQUESTED.value,
     )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -332,6 +350,9 @@ class InformationRequest(Base):
         nullable=False,
         default=RfiStatus.REQUESTED.value,
         server_default=RfiStatus.REQUESTED.value,
+    )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -378,6 +399,9 @@ class ComplianceSubmission(Base):
         default=SubmissionStatus.OPEN.value,
         server_default=SubmissionStatus.OPEN.value,
     )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -388,6 +412,9 @@ class ComplianceSubmission(Base):
         onupdate=_utc_now,
         server_default=func.now(),
     )
+
+
+# --- Payments & Transfers ---
 
 
 class VirtualAccount(Base):
@@ -435,6 +462,9 @@ class VirtualAccount(Base):
         nullable=False,
         default=VirtualAccountStatus.PENDING.value,
         server_default=VirtualAccountStatus.PENDING.value,
+    )
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -564,6 +594,9 @@ class Transfer(Base):
     counterparty: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     category: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -573,4 +606,30 @@ class Transfer(Base):
         default=_utc_now,
         onupdate=_utc_now,
         server_default=func.now(),
+    )
+
+
+# --- Webhooks ---
+
+
+class WebhookEvent(Base):
+    """Deduplication and audit log for inbound Due Network webhooks."""
+
+    __tablename__ = "webhook_events"
+    __table_args__ = (Index("webhook_events_kind_created_idx", "kind", "created_at"),)
+
+    id: Mapped[int] = mapped_column(
+        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
+    )
+    provider_event_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(_JSON_TYPE, nullable=False)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )

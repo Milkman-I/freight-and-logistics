@@ -1,5 +1,7 @@
 from enum import StrEnum
 
+# --- Account & Onboarding ---
+
 
 class AccountType(StrEnum):
     """Account holder classification matching profiles.account_type."""
@@ -30,6 +32,9 @@ class TosStatus(StrEnum):
 
     PENDING = "pending"
     ACCEPTED = "accepted"
+
+
+# --- Compliance ---
 
 
 class EndorsementStatus(StrEnum):
@@ -73,6 +78,9 @@ class HostedLinkKind(StrEnum):
     RFI_SESSION = "rfi_session"
 
 
+# --- Wallets & Virtual Accounts ---
+
+
 class VirtualAccountStatus(StrEnum):
     """Static virtual account status matching virtual_accounts.status."""
 
@@ -101,6 +109,9 @@ class NetworkFamily(StrEnum):
 
     EVM = "evm"
     STARKNET = "starknet"
+
+
+# --- Transfers & Sandbox ---
 
 
 class TransferDirection(StrEnum):

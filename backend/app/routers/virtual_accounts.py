@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.core.auth import get_current_user
 from app.schemas.auth import CurrentUser
@@ -20,10 +20,9 @@ router = APIRouter(prefix="/api/virtual-accounts", tags=["virtual-accounts"])
 async def list_virtual_accounts(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
-    sync: bool = Query(default=True),
 ) -> VirtualAccountListResponse:
     """List virtual accounts for the authenticated user."""
-    return VirtualAccountListResponse(accounts=await svc.list_virtual_accounts(user, sync=sync))
+    return VirtualAccountListResponse(accounts=await svc.list_virtual_accounts(user))
 
 
 @router.post("", response_model=VirtualAccountResponse)
@@ -41,10 +40,9 @@ async def get_virtual_account(
     account_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
-    refresh: bool = Query(default=False),
 ) -> VirtualAccountResponse:
     """Fetch a virtual account by ID."""
-    return await svc.get_virtual_account(user, account_id, refresh=refresh)
+    return await svc.get_virtual_account(user, account_id)
 
 
 @router.get("/{account_id}/micro-deposits")

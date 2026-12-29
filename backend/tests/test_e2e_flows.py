@@ -5,6 +5,8 @@ from typing import Any
 
 import httpx
 import respx
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from tests.conftest import (
@@ -172,7 +174,29 @@ def _register_due_mocks() -> dict[str, dict[str, Any]]:
 def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
     env: TestEnv, client: TestClient
 ) -> None:
+    private_key = Ed25519PrivateKey.generate()
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
+    env.patch_settings(due_webhook_public_key_pem=public_pem)
     transfers_by_id = _register_due_mocks()
+
+    def _send_webhook(payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        res = client.post(
+            "/api/webhooks/due",
+            content=raw,
+            headers={
+                "Content-Type": "application/json",
+                "X-Webhook-Signature": private_key.sign(raw).hex(),
+            },
+        )
+        assert res.status_code == 200
 
     # 1. Real signup + Bearer JWTs for two users
     headers_by_user: dict[str, dict[str, str]] = {}
@@ -184,28 +208,43 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
         assert signup.status_code == 201
         headers_by_user[label] = {"Authorization": f"Bearer {signup.json()['access_token']}"}
 
-    # 2. Onboard, sync KYC/ToS, link external wallet, open multi-rail VAs
+    # 2. Onboard, receive KYC/ToS webhooks, link external wallet, open multi-rail VAs
     wallet_ids: dict[str, str] = {}
+    due_account_ids: dict[str, str] = {}
     va_ids: dict[str, list[str]] = {"alpha": [], "beta": []}
     for idx, (label, acct_type) in enumerate((("alpha", "business"), ("beta", "individual")), 1):
         h = headers_by_user[label]
-        assert (
-            client.post(
-                "/api/onboarding/account",
-                headers=h,
-                json={
-                    "type": acct_type,
-                    "name": f"{label} Corp",
-                    "country": "US",
-                    "category": "logistics",
-                },
-            ).status_code
-            == 200
+        onb_res = client.post(
+            "/api/onboarding/account",
+            headers=h,
+            json={
+                "type": acct_type,
+                "name": f"{label} Corp",
+                "country": "US",
+                "category": "logistics",
+            },
         )
-        assert (
-            client.get("/api/onboarding/status?sync=true", headers=h).json()["kyc_status"]
-            == "approved"
+        assert onb_res.status_code == 200
+        due_acct = onb_res.json()["due_account_id"]
+        due_account_ids[label] = due_acct
+
+        _send_webhook(
+            {
+                "id": f"whe_kyc_{label}",
+                "type": "bp.kyc.status_changed",
+                "data": {"id": due_acct, "kyc": {"status": "passed"}},
+                "occurredAt": "2026-12-29T10:00:00Z",
+            }
         )
+        _send_webhook(
+            {
+                "id": f"whe_tos_{label}",
+                "type": "bp.tos_accepted",
+                "data": {"id": due_acct, "tos": {"status": "accepted"}},
+                "occurredAt": "2026-12-29T10:00:01Z",
+            }
+        )
+        assert client.get("/api/onboarding/status", headers=h).json()["kyc_status"] == "approved"
         wallet_ids[label] = client.post(
             "/api/wallets/external",
             headers=h,
@@ -260,14 +299,26 @@ def test_e2e_two_users_signup_onboard_multi_rail_and_transfers(
             )
             assert tf.status_code == 201
             assert tf.json()["execution_mode"] == "funding_address"
-            transfers_by_id[tf.json()["transfer"]["due_transfer_id"]]["status"] = (
-                "payment_processed"
+            due_tf_id = tf.json()["transfer"]["due_transfer_id"]
+            updated_tf = {
+                **transfers_by_id[due_tf_id],
+                "ownerId": due_account_ids[sender],
+                "status": "payment_processed",
+            }
+            transfers_by_id[due_tf_id] = updated_tf
+            _send_webhook(
+                {
+                    "id": f"whe_tf_{due_tf_id}",
+                    "type": "transfer.status_changed",
+                    "data": updated_tf,
+                    "occurredAt": "2026-12-29T10:05:00Z",
+                }
             )
 
-    # 4. Verify synced settled state & cross-user isolation
+    # 4. Verify webhook-updated settled state & cross-user isolation (pure DB reads)
     for label, other in (("alpha", "beta"), ("beta", "alpha")):
         h = headers_by_user[label]
-        tfs = client.get("/api/transfers?sync=true", headers=h).json()["transfers"]
+        tfs = client.get("/api/transfers", headers=h).json()["transfers"]
         assert len(tfs) == len(RAILS)
         assert all(t["status"] == "payment_processed" for t in tfs)
         assert client.get(f"/api/virtual-accounts/{va_ids[other][0]}", headers=h).status_code == 404

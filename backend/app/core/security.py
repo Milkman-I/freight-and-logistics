@@ -5,6 +5,9 @@ from functools import lru_cache
 from uuid import UUID, uuid4
 
 import jwt
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
@@ -18,14 +21,7 @@ _JWT_ALGORITHM = "HS256"
 _PASSWORD_HASHER = PasswordHash((Argon2Hasher(),))
 
 
-def _require_jwt_secret(settings: Settings) -> str:
-    secret = settings.jwt_secret_key.strip()
-    if not secret:
-        raise ServiceUnavailableError(
-            "auth_not_configured",
-            "JWT authentication is not configured on this server.",
-        )
-    return secret
+# --- Password Hashing ---
 
 
 def hash_password(plain: str) -> str:
@@ -45,6 +41,19 @@ def verify_password(plain: str, hashed: str) -> bool:
 def get_dummy_password_hash() -> str:
     """Return a lazily cached Argon2id hash for constant-time missing-user login checks."""
     return hash_password("dummy-constant-time-password-placeholder")
+
+
+# --- Access JWTs ---
+
+
+def _require_jwt_secret(settings: Settings) -> str:
+    secret = settings.jwt_secret_key.strip()
+    if not secret:
+        raise ServiceUnavailableError(
+            "auth_not_configured",
+            "JWT authentication is not configured on this server.",
+        )
+    return secret
 
 
 def create_access_token(user_id: UUID, email: str, settings: Settings) -> tuple[str, int]:
@@ -106,6 +115,9 @@ def decode_access_token(token: str, settings: Settings) -> CurrentUser:
     return CurrentUser(id=user_id, email=email)
 
 
+# --- Opaque Tokens ---
+
+
 def hash_opaque_token(raw_token: str) -> str:
     """Return the SHA-256 hex digest of an opaque token."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -115,3 +127,25 @@ def generate_opaque_token() -> tuple[str, str]:
     """Generate a high-entropy opaque token and its SHA-256 hex digest."""
     raw = secrets.token_urlsafe(48)
     return raw, hash_opaque_token(raw)
+
+
+# --- Webhook Signatures ---
+
+
+def verify_due_webhook_signature(
+    raw_body: bytes,
+    signature_hex: str,
+    public_key_pem: str,
+) -> bool:
+    """Verify Due's Ed25519 X-Webhook-Signature header over exact raw request bytes."""
+    if not signature_hex.strip() or not public_key_pem.strip():
+        return False
+    try:
+        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+        if not isinstance(key, Ed25519PublicKey):
+            return False
+        signature = bytes.fromhex(signature_hex.strip())
+        key.verify(signature, raw_body)
+        return True
+    except (ValueError, TypeError, InvalidSignature):
+        return False

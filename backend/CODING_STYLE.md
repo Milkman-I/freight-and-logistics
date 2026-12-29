@@ -16,16 +16,16 @@ backend/
     ├── config.py    # Pydantic Settings (dev / live mode resolution)
     ├── banks/       # Country/rail bank schema definitions & registry
     ├── core/        # Auth guards, StrEnum domain types, AppError hierarchy, Due error mapping, rate limiting, crypto
-    ├── clients/     # External I/O clients (DueClient, EmailClient)
+    ├── clients/     # External I/O clients (due/ 2-layer HTTP + domain namespaces, EmailClient)
     ├── db/          # SQLAlchemy 2.0 ORM models, async session lifecycle, typed repositories
     │                # (models.py, session.py, auth_tokens.py, profiles.py, wallets.py,
-    │                #  compliance.py, virtual_accounts.py, recipients.py, transfers.py)
+    │                #  compliance.py, virtual_accounts.py, recipients.py, transfers.py, webhooks.py)
     ├── schemas/     # Typed Pydantic request/response models
-    ├── routers/     # Thin HTTP routes (auth, onboarding, compliance, wallets,
-    │                #  virtual_accounts, recipients, transfers, meta, admin, sandbox, health)
+    ├── routers/     # Thin HTTP routes (auth, onboarding, compliance, wallets, virtual_accounts,
+    │                #  recipients, transfers, webhooks, meta, admin, sandbox, health)
     ├── services/    # OOP domain service classes wired via FastAPI Depends(...)
-    │                # (auth, onboarding, compliance, wallets, virtual_accounts,
-    │                #  recipients, transfers, meta, admin, sandbox; plus pure pricing.py)
+    │                # (auth, onboarding, compliance, wallets, virtual_accounts, recipients,
+    │                #  transfers, webhooks, reconciliation, drift_check, meta, admin, sandbox; plus pure pricing.py)
     └── utils/       # Pure, stateless helpers (datetime, money, validation)
 ```
 
@@ -114,6 +114,6 @@ Run from `backend/` before committing:
 ```powershell
 .venv\Scripts\ruff.exe format --check app tests scripts
 .venv\Scripts\ruff.exe check app tests scripts
-.venv\Scripts\mypy.exe app scripts/migrate_from_supabase.py
+.venv\Scripts\mypy.exe app
 .venv\Scripts\pytest.exe -q
 ```

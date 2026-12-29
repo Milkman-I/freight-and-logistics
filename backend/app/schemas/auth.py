@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.enums import AccountType, KycStatus, TosStatus, UserStatus
 from app.utils.validation import canonicalize_email
 
+# --- Validation ---
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -20,11 +22,17 @@ def _validate_email(value: str) -> str:
     return cleaned
 
 
+# --- Identity ---
+
+
 class CurrentUser(BaseModel):
     """Authenticated user extracted from a verified local Bearer JWT."""
 
     id: UUID
     email: str = ""
+
+
+# --- Request Schemas ---
 
 
 class SignupRequest(BaseModel):
@@ -99,6 +107,9 @@ class UpdateProfileRequest(BaseModel):
         if not cleaned:
             raise ValueError("Category must not be blank.")
         return cleaned
+
+
+# --- Response Schemas ---
 
 
 class UserProfileResponse(BaseModel):

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -5,7 +6,6 @@ from app.banks import BaseBankRail, get_bank_rail
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
 from app.config import Settings, get_settings
 from app.core.auth import require_due_account, require_verified_user
-from app.core.due_errors import DueErrorCode
 from app.core.enums import AccountType, ChannelType, EndorsementStatus, VirtualAccountStatus
 from app.core.errors import (
     ConflictError,
@@ -32,7 +32,7 @@ from app.services.wallets import WalletService
 
 
 class VirtualAccountService:
-    """Static fiat virtual account provisioning, sync, and micro-deposit lookup."""
+    """Static fiat virtual account provisioning, persistence, and micro-deposit lookup."""
 
     def __init__(
         self,
@@ -176,16 +176,14 @@ class VirtualAccountService:
         account_type: str | None = None,
     ) -> set[str]:
         """Ensure the requested static_deposit channel exists and return minimal endorsements."""
-        avail_raw = await self._due.get(
-            "/v1/channels",
-            params={"onlyAvailable": "true"},
-            account_id=due_account_id,
+        avail_raw = await self._due.meta.list_channels(
+            only_available=True, account_id=due_account_id
         )
         matching = self._extract_matching_channels(avail_raw, schema_in, currency_in, account_type)
         if not matching:
             # Fallback to full channel catalog so endorsement-gated rails trigger
             # endorsement_required instead of failing as unavailable before endorsement approval.
-            all_raw = await self._due.get("/v1/channels", account_id=due_account_id)
+            all_raw = await self._due.meta.list_channels(account_id=due_account_id)
             matching = self._extract_matching_channels(
                 all_raw, schema_in, currency_in, account_type
             )
@@ -277,9 +275,7 @@ class VirtualAccountService:
         currency_out: str,
     ) -> dict[str, Any] | None:
         """Recover an existing matching virtual account on Due after a 409 conflict."""
-        items = await self._due.paginate_items(
-            "/v1/virtual_accounts/list", account_id=due_account_id
-        )
+        items = await self._due.virtual_accounts.list(due_account_id)
         return next(
             (
                 va
@@ -293,12 +289,13 @@ class VirtualAccountService:
             None,
         )
 
-    async def _upsert_virtual_account(
+    async def upsert_virtual_account(
         self,
         user_id: UUID,
         virtual_account: dict[str, Any],
         *,
         wallet_id: UUID | None = None,
+        source_updated_at: datetime | None = None,
     ) -> VirtualAccount:
         """Normalize and upsert a Due virtual account row into PostgreSQL."""
         fields = self.extract_va_fields(virtual_account, wallet_id=wallet_id)
@@ -311,30 +308,20 @@ class VirtualAccountService:
         return await save_virtual_account(
             user_id=user_id,
             wallet_id=resolved_wallet_id,
+            source_updated_at=source_updated_at,
             **fields,
         )
 
-    async def _load_and_refresh_virtual_account(
+    async def _load_virtual_account(
         self,
         user: CurrentUser,
         virtual_account_id: UUID,
-        *,
-        refresh: bool = False,
     ) -> tuple[VirtualAccount, str]:
-        """Fetch a virtual account (auto-refreshing pending ones) along with the user's Due ID."""
+        """Fetch a stored virtual account along with the user's Due account ID."""
         _, due_account_id = await require_due_account(user)
         row = await get_user_virtual_account(user.id, virtual_account_id)
         if row is None:
             raise NotFoundError("virtual_account_not_found", "Virtual account not found.")
-
-        if (
-            refresh or row.status == VirtualAccountStatus.PENDING or not row.details
-        ) and row.due_va_key:
-            virtual_account = await self._due.get_object(
-                f"/v1/virtual_accounts/{row.due_va_key}",
-                account_id=due_account_id,
-            )
-            row = await self._upsert_virtual_account(user.id, virtual_account)
         return row, due_account_id
 
     # --- Public Virtual Accounts API ---
@@ -342,19 +329,9 @@ class VirtualAccountService:
     async def list_virtual_accounts(
         self,
         user: CurrentUser,
-        *,
-        sync: bool = False,
     ) -> list[VirtualAccountResponse]:
-        """List the user's virtual accounts, optionally syncing from Due."""
-        _, due_account_id = await require_due_account(user)
-
-        if sync:
-            for virtual_account in await self._due.paginate_items(
-                "/v1/virtual_accounts/list", account_id=due_account_id
-            ):
-                if virtual_account.get("key"):
-                    await self._upsert_virtual_account(user.id, virtual_account)
-
+        """List the user's stored virtual accounts from PostgreSQL."""
+        await require_due_account(user)
         rows = await list_user_virtual_accounts(user.id)
         return [VirtualAccountResponse.model_validate(r) for r in rows]
 
@@ -409,10 +386,9 @@ class VirtualAccountService:
             settings=self._settings,
             fee_bps=fee_bps,
         )
-        virtual_account = await self._due.post_or_recover(
-            "/v1/virtual_accounts",
-            json_body=body,
-            conflict_codes=(DueErrorCode.VIRTUAL_ACCOUNT_ALREADY_EXISTS,),
+        virtual_account = await self._due.virtual_accounts.create_or_recover(
+            due_account_id,
+            body,
             recover=lambda: self._recover_existing_va(
                 due_account_id,
                 due_wallet_id=due_wallet_id,
@@ -421,22 +397,17 @@ class VirtualAccountService:
                 rail_out=rail_out,
                 currency_out=currency_out,
             ),
-            account_id=due_account_id,
         )
-        saved = await self._upsert_virtual_account(user.id, virtual_account, wallet_id=wallet.id)
+        saved = await self.upsert_virtual_account(user.id, virtual_account, wallet_id=wallet.id)
         return VirtualAccountResponse.model_validate(saved)
 
     async def get_virtual_account(
         self,
         user: CurrentUser,
         virtual_account_id: UUID,
-        *,
-        refresh: bool = False,
     ) -> VirtualAccountResponse:
-        """Fetch a virtual account by ID, refreshing from Due when pending or requested."""
-        row, _ = await self._load_and_refresh_virtual_account(
-            user, virtual_account_id, refresh=refresh
-        )
+        """Fetch a stored virtual account by ID from PostgreSQL."""
+        row, _ = await self._load_virtual_account(user, virtual_account_id)
         return VirtualAccountResponse.model_validate(row)
 
     async def list_micro_deposits(
@@ -445,16 +416,10 @@ class VirtualAccountService:
         virtual_account_id: UUID,
     ) -> JsonValue:
         """Fetch micro-deposit verification transactions for a virtual account."""
-        row, due_account_id = await self._load_and_refresh_virtual_account(
-            user, virtual_account_id, refresh=False
-        )
+        row, due_account_id = await self._load_virtual_account(user, virtual_account_id)
         if not row.due_va_id:
             return {"items": []}
-        return await self._due.get(
-            "/v1/transactions",
-            params={"virtualAccountId": row.due_va_id},
-            account_id=due_account_id,
-        )
+        return await self._due.virtual_accounts.list_transactions(due_account_id, row.due_va_id)
 
 
 def get_virtual_account_service() -> VirtualAccountService:

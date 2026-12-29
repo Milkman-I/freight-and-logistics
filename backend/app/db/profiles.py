@@ -31,6 +31,30 @@ async def get_profile_by_canonical_email(canonical_email: str) -> Profile | None
         raise translate_db_error(exc) from exc
 
 
+async def get_profile_by_due_account(due_account_id: str) -> Profile | None:
+    """Fetch a profile by its Due Network account ID."""
+    try:
+        async with session_scope() as session:
+            stmt = select(Profile).where(Profile.due_account_id == due_account_id)
+            return await session.scalar(stmt)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def list_profiles_with_due_account() -> list[Profile]:
+    """List all profiles linked to a Due account ordered oldest first."""
+    try:
+        async with session_scope() as session:
+            stmt = (
+                select(Profile)
+                .where(Profile.due_account_id.is_not(None))
+                .order_by(Profile.created_at.asc())
+            )
+            return list((await session.scalars(stmt)).all())
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
 async def list_profiles(
     *,
     search: str | None = None,

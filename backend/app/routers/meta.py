@@ -12,6 +12,9 @@ from app.services.meta import MetaService, get_meta_service
 router = APIRouter(tags=["meta", "fx"])
 
 
+# --- Runtime & Reference Metadata ---
+
+
 @router.get("/api/meta/config", response_model=RuntimeConfigResponse)
 async def get_runtime_config(
     svc: Annotated[MetaService, Depends(get_meta_service)],
@@ -65,6 +68,9 @@ async def list_schemas(
     return await svc.list_schemas()
 
 
+# --- Bank Rails & Institutions ---
+
+
 @router.get("/api/meta/banks")
 async def list_banks(
     svc: Annotated[MetaService, Depends(get_meta_service)],
@@ -91,6 +97,9 @@ async def list_institutions(
 ) -> JsonValue:
     """List financial institutions for a country and schema."""
     return await svc.list_institutions(user, country, schema)
+
+
+# --- FX Markets & Quotes ---
 
 
 @router.get("/api/fx/markets")
