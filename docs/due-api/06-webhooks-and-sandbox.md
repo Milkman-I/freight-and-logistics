@@ -4,19 +4,19 @@
 
 ---
 
-## 1. Webhook Endpoints (`/v1/webhook-endpoints`)
+## 1. Webhook Endpoints (`/v1/webhook_endpoints`)
 
-Requires `Due-Account-Id` when scoping to a sub-account.
+Requires `Due-Account-Id` when scoping to a sub-account. For platform accounts, platform-level webhook endpoints receive events for all sub-accounts.
 
 | Action | Method & Path |
 | --- | --- |
-| List available event types | `GET /v1/webhook-events` |
-| List webhook endpoints | `GET /v1/webhook-endpoints` |
-| Create webhook endpoint | `POST /v1/webhook-endpoints` |
-| Update webhook endpoint | `POST /v1/webhook-endpoints/{webhookId}` |
-| Delete webhook endpoint | `DELETE /v1/webhook-endpoints/{webhookId}` |
-| List endpoint delivery events | `GET /v1/webhook-endpoints/{webhookId}/events` |
-| Retry failed delivery | `POST /v1/webhook-endpoints/{webhookId}/events/{eventId}/retry` |
+| List available event types | `GET /v1/webhook_endpoints/events` |
+| List webhook endpoints | `GET /v1/webhook_endpoints` |
+| Create webhook endpoint | `POST /v1/webhook_endpoints` |
+| Update webhook endpoint | `POST /v1/webhook_endpoints/{webhookId}` |
+| Delete webhook endpoint | `DELETE /v1/webhook_endpoints/{webhookId}` |
+| List endpoint delivery events | `GET /v1/webhook_endpoints/{webhookId}/events` |
+| Retry failed delivery | `POST /v1/webhook_endpoints/{webhookId}/events/{eventId}/retry` |
 
 ---
 
@@ -33,21 +33,26 @@ Every webhook `POST` uses this JSON envelope:
 }
 ```
 - **Deduplication:** Always deduplicate on `id` (`whe_...`). It stays identical across manual retries; `attemptedAt` changes per attempt.
-- **No Automatic Retries:** Due does **not** automatically retry failed webhook deliveries — use `POST /v1/webhook-endpoints/{webhookId}/events/{eventId}/retry` or poll status endpoints.
-- **Key Event Types:**
-  - `transfer.status_changed` — `data` is the full transfer object.
-  - `kyc.status_changed` — `pending`, `resubmission_required`, `manual_review`, `approved`, `rejected`.
+- **5-Second Timeout & 64-Event Queue:** Respond with `2xx` within **5 seconds** (no redirects). Each endpoint holds up to **64 pending deliveries** before failing with `webhook endpoint queue full`.
+- **No Automatic Retries:** Due sends each event once and does **not** automatically retry failed deliveries — poll `GET /v1/webhook_endpoints/{webhookId}/events` and call `POST /v1/webhook_endpoints/{webhookId}/events/{eventId}/retry`.
+- **Official Active Event Types (`8` events):**
+  - `bp.kyc.status_changed` — `data` is the account (`data.id`, `data.kyc.status`: `pending`, `resubmission_required`, `manual_review`, `passed`, `failed`).
+  - `bp.tos_accepted` — `data` is the account including `tos`.
+  - `transfers.kyc.submission.status_changed` — `data` is the KYC submission (`open`, `processing`, `completed`). Replaces deprecated `transfers.kyc.submission.created`.
+  - `information_request.updated` — `data` is the RFI (`requested`, `on_review`, `approved`, `rejected`, `expired`).
   - `endorsement.status_changed` — `data` wraps `{ "endorsement": { ... } }`.
-  - `account.status_changed` / `virtual_account.*` / `information_request.*` — Check `GET /v1/webhook-events` for the full live list.
+  - `virtual_account.updated` — `data` is the virtual account (sent when issued or deactivated).
+  - `transfer.status_changed` — `data` is the full transfer object. **Caveat:** Due does **not** send a webhook when a transfer becomes `expired`; sweep local `awaiting_funds` transfers past `expires_at` via `GET /v1/transfers/{id}`.
+  - `transaction.confirmed` — `data` is the confirmed transaction object.
 
 ---
 
 ## 3. Ed25519 Signature Verification
 
-Verify every incoming webhook using the endpoint's **Ed25519 public key** (PEM / PKIX format) before trusting the payload.
-- Extract the signature header (hex-encoded Ed25519 signature).
-- Verify against the raw request body bytes using Ed25519 with the endpoint's public key.
-- Reject requests with invalid or missing signatures with HTTP `401`/`403`.
+Verify every incoming webhook using the endpoint's **Ed25519 public key** (PEM / PKIX format) before trusting the payload. Due does not publish fixed source IPs for allowlisting.
+- Read the `X-Webhook-Signature` header (hex-encoded Ed25519 signature).
+- Verify against the exact raw request body bytes using Ed25519 with the endpoint's public key.
+- Reject requests with invalid or missing signatures with HTTP `401`.
 
 ---
 

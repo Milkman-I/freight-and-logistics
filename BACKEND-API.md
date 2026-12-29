@@ -1,10 +1,10 @@
 # F&L Backend API Reference
 
-FastAPI backend powering **F&L** onboarding (Individual KYC & Business KYB), Due MPC Vault + external wallets, USD & Named EUR virtual accounts, cross-border recipients/transfers, Ed25519 webhooks, and sandbox testing tools.
+FastAPI backend powering **F&L** onboarding (Individual KYC & Business KYB), external wallets, USD & Named EUR virtual accounts, cross-border recipients/transfers, Ed25519 webhooks, background reconciliation & drift checking, and sandbox testing tools.
 
 - **Local Base URL:** `http://127.0.0.1:8000`
 - **Interactive Docs:** `GET /docs` (Swagger UI) and `GET /openapi.json` (OpenAPI schema)
-- **Supabase Project:** `F&L` (`https://<project-ref>.supabase.co`, 9 RLS-protected tables in `supabase/migrations/20261204070000_init_clean_schema.sql`)
+- **Database:** Native PostgreSQL 15+ (`backend/alembic/versions/`) with SQLAlchemy 2.0 asyncpg
 - **Total Routes:** **41**
 
 ---
@@ -31,8 +31,8 @@ Never commit `backend/.env` or secrets to git.
 |---|---|---|
 | `APP_ENV` | Runtime environment | `development` |
 | `ALLOWED_ORIGINS` | Comma-separated CORS origins | `http://localhost:5173,http://localhost:4173` |
-| `SUPABASE_URL` | Supabase project API URL | `https://<project-ref>.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase secret (`sb_secret_...` / service role) | `<supabase-secret-key>` |
+| `DATABASE_URL` | Async PostgreSQL connection string (`asyncpg`) | `postgresql+asyncpg://fandl_app:...@127.0.0.1:5432/fandl` |
+| `JWT_SECRET_KEY` | HS256 signing secret (≥ 32 chars in live mode) | `<random-32+-char-secret>` |
 | `DUE_API_URL` | Due API base URL | `https://api.sandbox.due.network` |
 | `DUE_APP_URL` | Due hosted UI base URL (for ToS/KYC links) | `https://app.sandbox.due.network` |
 | `DUE_FX_URL` | Public Due FX rates base URL | `https://api.due.network/fx` |
@@ -54,10 +54,10 @@ Never commit `backend/.env` or secrets to git.
 
 ### Authentication
 
-Protected endpoints require a Supabase Auth user JWT in the `Authorization` header:
+Protected endpoints require a FastAPI-issued HS256 Bearer JWT in the `Authorization` header:
 
 ```http
-Authorization: Bearer <supabase_access_token>
+Authorization: Bearer <access_token>
 ```
 
 ### Unified Error Payload
@@ -79,7 +79,7 @@ All `DueAPIError` and auth guard errors return a consistent JSON shape:
 | HTTP Status | `detail.code` | Cause |
 |---|---|---|
 | `401` | `missing_bearer_token` | Missing `Authorization: Bearer ...` header |
-| `401` | `invalid_token` | Expired, malformed, or invalid Supabase JWT |
+| `401` | `invalid_token` | Expired, malformed, or invalid access JWT |
 | `401` | `invalid_webhook_signature` | Invalid `X-Webhook-Signature` on `/api/webhooks/due` |
 | `404` | `profile_not_found` | Auth user has no row in `public.profiles` |
 | `409` | `onboarding_not_started` | User has no `due_account_id` yet (`POST /api/onboarding/account` needed) |
@@ -93,7 +93,7 @@ All `DueAPIError` and auth guard errors return a consistent JSON shape:
 | `429` | `daily_transfer_limit_exceeded` | Rolling 24h outbound volume + transfer exceeds `DAILY_TRANSFER_LIMIT_USD` |
 | `422` | *(FastAPI validation)* | Request schema validation failed |
 | `502` | `vault_challenge_malformed` | Due 403 challenge payload missing `challengeIdentifier` or `clientData` |
-| `503` | `due_not_configured` / `supabase_not_configured` / `vault_signing_not_configured` / `webhook_key_not_configured` | Missing server env secret |
+| `503` | `due_not_configured` / `auth_not_configured` / `webhook_key_not_configured` | Missing server env secret |
 
 ---
 
@@ -171,7 +171,7 @@ Proxy to public Due FX `POST /quote`.
 #### `GET /api/onboarding/status`
 Return current profile onboarding, KYC/KYB, ToS status, hosted `tos_url`, and open compliance task count.
 - **Auth:** Bearer JWT
-- **Query Params:** `sync` (`boolean`, default `false`). If `true` and `due_account_id` exists with unapproved KYC or pending ToS, fetches latest `/v1/accounts/{id}` from Due and syncs `profiles`.
+- **Reads:** Pure PostgreSQL read (updated in real time via Due `bp.kyc.status_changed` and `bp.tos_accepted` webhooks).
 - **Response `200`:**
   ```json
   {
@@ -242,7 +242,7 @@ Mint a fresh hosted KYC/KYB verification link (`409 kyc_already_approved` if alr
 #### `GET /api/compliance/tasks`
 Return open compliance submissions/RFIs and current endorsements. Returns `tasks: []` when profile is `rejected` or `deactivated`.
 - **Auth:** Bearer JWT (`require_due_account`)
-- **Query Params:** `sync` (`boolean`, default `false`). When `true`, pulls `/v1/information_requests`, `/v1/kyc/submissions`, and `/v1/kyc/endorsements` from Due.
+- **Reads:** Pure PostgreSQL read (updated in real time via Due `information_request.updated`, `transfers.kyc.submission.status_changed`, and `endorsement.status_changed` webhooks).
 - **Response `200`:**
   ```json
   {
@@ -265,7 +265,7 @@ Return open compliance submissions/RFIs and current endorsements. Returns `tasks
   ```
 
 #### `GET /api/compliance/endorsements`
-Sync and list the account's endorsements from Due `/v1/kyc/endorsements`.
+List stored endorsement statuses for the account from PostgreSQL.
 - **Auth:** Bearer JWT (`require_due_account`)
 - **Response `200`:** `[{"code": "usd_pr_bank_v1", "status": "approved"}]`
 
@@ -365,7 +365,7 @@ Fetch live on-chain balances from Due `/v1/wallets/{due_wallet_id}/balance` for 
 #### `GET /api/virtual-accounts`
 List virtual accounts belonging to the authenticated user.
 - **Auth:** Bearer JWT (`require_due_account`)
-- **Query Params:** `sync` (`boolean`, default `false`) — syncs live VAs from `/v1/virtual_accounts/list`.
+- **Reads:** Pure PostgreSQL read (updated via `virtual_account.updated` webhooks).
 - **Response `200`:**
   ```json
   {
@@ -413,10 +413,10 @@ Idempotently create a virtual bank account linked to one of the user's wallets. 
 - **Response `200`:** Virtual account row object.
 
 #### `GET /api/virtual-accounts/{account_id}`
-Get a single owned virtual account; automatically refreshes from Due if `refresh=true` or `details` is `null`.
+Get a single owned virtual account from PostgreSQL.
 - **Auth:** Bearer JWT (`require_due_account`)
 - **Path Params:** `account_id` (local `virtual_accounts.id` UUID)
-- **Query Params:** `refresh` (`boolean`, default `false`)
+- **Reads:** Pure PostgreSQL read.
 - **Response `200`:** Virtual account row object (`404` if not found/owned).
 
 #### `DELETE /api/virtual-accounts/{account_id}`
@@ -438,7 +438,7 @@ Retrieve micro-deposit verification transactions for the virtual account (`GET /
 #### `GET /api/recipients`
 List active recipients (`is_active = true`) ordered newest-first.
 - **Auth:** Bearer JWT (`require_due_account`)
-- **Query Params:** `sync` (`boolean`, default `false`) — pulls `/v1/recipients` from Due.
+- **Reads:** Pure PostgreSQL read.
 - **Response `200`:** `{"recipients": [...]}`
 
 #### `POST /api/recipients`
@@ -459,7 +459,7 @@ Create a payout recipient in Due (`POST /v1/recipients`) and store locally.
 - **Response `200`:** Recipient row object.
 
 #### `GET /api/recipients/{recipient_id}`
-Fetch an owned recipient and refresh its state from Due.
+Fetch an owned recipient from PostgreSQL.
 - **Auth:** Bearer JWT (`require_due_account`)
 - **Path Params:** `recipient_id` (local `recipients.id` UUID)
 - **Response `200`:** Recipient row object (`404` if not found/owned).
@@ -523,14 +523,14 @@ Idempotently execute a transfer from a quote token (`external_id` deduplicated p
 #### `GET /api/transfers`
 List up to 200 recent transfers for the user (`created_at` descending).
 - **Auth:** Bearer JWT (`require_due_account`)
-- **Query Params:** `sync` (`boolean`, default `false`) — syncs from `/v1/transfers`.
+- **Reads:** Pure PostgreSQL read (updated via `transfer.status_changed` / `transaction.confirmed` webhooks and background expired-transfer reconciliation).
 - **Response `200`:** `{"transfers": [...]}`
 
 #### `GET /api/transfers/{transfer_id}`
-Fetch a single owned transfer (`sync=true` refreshes from Due `/v1/transfers/{due_transfer_id}`).
+Fetch a single owned transfer from PostgreSQL.
 - **Auth:** Bearer JWT (`require_due_account`)
 - **Path Params:** `transfer_id` (local `transfers.id` UUID)
-- **Query Params:** `sync` (`boolean`, default `false`)
+- **Reads:** Pure PostgreSQL read.
 - **Response `200`:** Transfer row object (`404` if not found/owned).
 
 #### `POST /api/transfers/{transfer_id}/funding-address`
@@ -544,7 +544,7 @@ Fetch or generate the crypto funding address (`POST /v1/transfers/{due_transfer_
 ### 9. Webhooks (`1` route)
 
 #### `POST /api/webhooks/due`
-Receives Due webhook envelopes, verifies `X-Webhook-Signature` (Ed25519 over exact raw body bytes using `DUE_WEBHOOK_PUBLIC_KEY_PEM`), deduplicates `event.id` via `public.webhook_events`, ignores stale out-of-order events (`occurredAt < last_event_at`), and updates Supabase state.
+Receives Due webhook envelopes, verifies `X-Webhook-Signature` (Ed25519 over exact raw body bytes using `DUE_WEBHOOK_PUBLIC_KEY_PEM`), deduplicates `event.id` via `webhook_events`, ignores stale out-of-order events (`occurredAt < last_event_at` / `source_updated_at`), and updates PostgreSQL state for all 8 official Due events (`bp.kyc.status_changed`, `bp.tos_accepted`, `transfers.kyc.submission.status_changed`, `information_request.updated`, `endorsement.status_changed`, `virtual_account.updated`, `transfer.status_changed`, `transaction.confirmed`).
 - **Auth:** Ed25519 signature header `X-Webhook-Signature`
 - **Handled Event Types:**
   - `bp.tos_accepted` → updates `profiles.tos_status` / `tos_accepted_at`
@@ -599,14 +599,14 @@ Simulate a fiat bank pay-in in Due Sandbox (`/dev/payin`). If `virtual_account_i
 ### A. User Onboarding (KYC / KYB + ToS)
 1. Call `GET /api/meta/categories?account_type=individual` (or `business`) and `GET /api/meta/countries`.
 2. Call `POST /api/onboarding/account` → open returned `tos_url` and `kyc_url` in the browser for the user.
-3. Poll `GET /api/onboarding/status?sync=true` (or listen via Supabase Realtime / refresh after redirect) until `kyc_status == "approved"` and `tos_status == "accepted"`.
-4. Call `GET /api/compliance/tasks?sync=true`; for any open task, call `POST /api/compliance/submissions/{id}/link` or `POST /api/compliance/rfi/{id}/link`.
+3. Poll `GET /api/onboarding/status` (updated in real time by Due `bp.kyc.status_changed` / `bp.tos_accepted` webhooks) until `kyc_status == "approved"` and `tos_status == "accepted"`.
+4. Call `GET /api/compliance/tasks`; for any open task, call `POST /api/compliance/submissions/{id}/link` or `POST /api/compliance/rfi/{id}/link`.
 
 ### B. Receive USD / Named EUR via Virtual Accounts
 1. Provision a wallet: `POST /api/wallets/vault` (and optionally `POST /api/wallets/external`).
 2. Check required endorsements via `GET /api/meta/channels`; if `usd_pr_bank_v1` or `eur_va_named_v1` is not approved, call `POST /api/compliance/endorsements/{code}` and complete any returned `open_submission_id` via `POST /api/compliance/submissions/{id}/link`.
 3. Call `POST /api/virtual-accounts` with `{wallet_id, schema_in, currency_in, currency_out}`.
-4. Wait for webhook or poll `GET /api/virtual-accounts/{id}?refresh=true` until `status == "active"`, then display `iban` or `routing_number` + `account_number`.
+4. Wait for `virtual_account.updated` webhook and read `GET /api/virtual-accounts/{id}` until `status == "active"`, then display `iban` or `routing_number` + `account_number`.
 
 ### C. Send Funds (1-Click Vault vs External Wallet vs Fiat)
 1. Create or pick a recipient (`GET /api/meta/schemas`, `POST /api/recipients`).

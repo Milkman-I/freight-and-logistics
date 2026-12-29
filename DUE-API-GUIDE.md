@@ -17,7 +17,7 @@
 9. [Due Wallets (MPC Vaults) & Alternative Wallets](#9-due-wallets-mpc-vaults--alternative-wallets)
 10. [Sandbox Testing & Simulation](#10-sandbox-testing--simulation)
 11. [Complete API Reference Index (All 88 Endpoints)](#11-complete-api-reference-index-all-88-endpoints)
-12. [F&L Backend Integration Blueprint (FastAPI + Supabase)](#12-fl-backend-integration-blueprint-fastapi--supabase)
+12. [F&L Backend Integration Blueprint (FastAPI + PostgreSQL)](#12-fl-backend-integration-blueprint-fastapi--postgresql)
 
 ---
 
@@ -186,7 +186,7 @@ Content-Type: application/json
   "email": "jane@example.com",
   "country": "GB",
   "category": "employed",
-  "externalId": "supabase-user-uuid",
+  "externalId": "user-uuid",
   "kycReturnUrl": "https://app.example.com/kyc"
 }
 ```
@@ -623,13 +623,13 @@ Sandbox (`https://api.sandbox.due.network`, dashboard `https://app.sandbox.due.n
 
 ---
 
-## 12. F&L Backend Integration Blueprint (FastAPI + Supabase)
+## 12. F&L Backend Integration Blueprint (FastAPI + PostgreSQL)
 
-For F&L's **receive-only** flow (Supabase Auth/Postgres + Python FastAPI `backend/` + Base self-custody sweeps), map Due onto your backend as follows:
+For F&L's flow (Native PostgreSQL + FastAPI JWT auth + self-custody wallet sweeps), map Due onto your backend as follows:
 
-1. **Onboarding (`POST /api/kyc/start`)**
-   - Verify Supabase JWT → look up user in `user_profiles`.
-   - If user has no Due account ID yet, call `POST /v1/accounts` with `type: "individual"` (or `"business"`), `country`, `category` (from `GET /v1/account_categories/`), and `externalId: <supabase_user_id>`. Store `due_account_id` in Supabase.
+1. **Onboarding (`POST /api/onboarding/account`)**
+   - Verify FastAPI Bearer JWT → look up user in `profiles`.
+   - If user has no Due account ID yet, call `POST /v1/accounts` with `type: "individual"` (or `"business"`), `country`, `category` (from `GET /v1/account_categories`), and `externalId: <user_id>`. Store `due_account_id` in PostgreSQL.
    - Surface **ToS acceptance** (`tos.link` hosted or `POST /v1/tos/{token}` with real client IP) and **Base KYC** (`POST /v1/kyc/session` → `link` with `Due-Account-Id`).
 2. **KYC Approval & Endorsements**
    - Receive `bp.kyc.status_changed` → update `user_profiles.kyc_status` (`passed` → `approved`, `failed` → `rejected`, `manual_review` / `pending` → `under_review`, `resubmission_required` → `incomplete`).
@@ -648,4 +648,4 @@ For F&L's **receive-only** flow (Supabase Auth/Postgres + Python FastAPI `backen
      - `virtual_account.updated` → upsert `money_accounts`
      - `transfer.status_changed` / `transaction.confirmed` → upsert `transactions` (categorized `external_sweep` for swept deposits)
 5. **Sandbox E2E Test**
-   - `POST /v1/accounts` → `POST /dev/sumsub/applicants/{dueAccountId}/approve` → `POST /v1/tos/{token}` → `POST /v1/wallets` → `POST /v1/virtual_accounts` → `POST /dev/payin` → verify Ed25519 webhook delivery into Supabase!
+   - `POST /v1/accounts` → `POST /dev/sumsub/applicants/{dueAccountId}/approve` → `POST /v1/tos/{token}` → `POST /v1/wallets` → `POST /v1/virtual_accounts` → `POST /dev/payin` → verify Ed25519 webhook delivery into PostgreSQL!
