@@ -1,11 +1,11 @@
 /* ============================================================
-   useDashboardData — cache hydration, auto-sync, virtual account actions,
+   useDashboardData — cache hydration, virtual account actions,
    and summary metrics for Dashboard.
    ============================================================ */
 
 import { useCallback, useMemo, useState } from 'react'
 import type { Notice } from '../../components/ui'
-import { useAutoSync } from '../../hooks/useAutoSync'
+import { useRefresh } from '../../hooks/useRefresh'
 import {
   getOnboardingStatus,
   getRuntimeConfig,
@@ -55,21 +55,21 @@ export function useDashboardData(userId: string) {
   const [recipients, setRecipients] = useState<RecipientRow[]>(initialCache?.recipients ?? [])
   const [balances, setBalances] = useState<Record<string, number>>(initialCache?.balances ?? {})
   const [loading, setLoading] = useState(!initialCache)
+  const [refreshingAccountId, setRefreshingAccountId] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
-  const load = useCallback(
-    async (sync: boolean) => {
-      try {
-        const prof = await fetchProfile(userId).catch(() => null)
-        setProfile(prof)
-        if (isBlockedProfile(prof)) {
-          return
-        }
-        const [onb, cfg, moneyData] = await Promise.all([
-          getOnboardingStatus(sync).catch(() => null),
-          getRuntimeConfig(),
-          fetchDashboardMoney(sync),
-        ])
+  const load = useCallback(async () => {
+    try {
+      const prof = await fetchProfile(userId).catch(() => null)
+      setProfile(prof)
+      if (isBlockedProfile(prof)) {
+        return
+      }
+      const [onb, cfg, moneyData] = await Promise.all([
+        getOnboardingStatus().catch(() => null),
+        getRuntimeConfig(),
+        fetchDashboardMoney(),
+      ])
         setOnboarding(onb)
         setRuntimeConfig(cfg)
         setWallets(moneyData.wallets)
@@ -99,18 +99,31 @@ export function useDashboardData(userId: string) {
     [userId],
   )
 
-  const { run: reload, syncing } = useAutoSync(load, { hasCache: Boolean(initialCache) })
+  useRefresh(load)
+
+  const reload = load
 
   async function handleRefreshAccount(accountId: string) {
     setNotice(null)
+    setRefreshingAccountId(accountId)
     try {
-      const updated = await getVirtualAccount(accountId, true)
+      const updated = await getVirtualAccount(accountId)
       setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+      if (updated.status === 'active') {
+        setNotice({ kind: 'success', message: 'Bank account details are now active.' })
+      } else {
+        setNotice({
+          kind: 'info',
+          message: 'Account is still provisioning — details will appear automatically once ready.',
+        })
+      }
     } catch (err) {
       setNotice({
         kind: 'error',
         message: err instanceof Error ? err.message : 'Could not refresh virtual account.',
       })
+    } finally {
+      setRefreshingAccountId((curr) => (curr === accountId ? null : curr))
     }
   }
 
@@ -146,8 +159,8 @@ export function useDashboardData(userId: string) {
   const kyc = onboarding?.kyc_status ?? profile?.kyc_status ?? null
   const tosStatus = onboarding?.tos_status ?? profile?.tos_status ?? 'pending'
   const isVerified = !isBlocked && kyc === 'approved' && tosStatus === 'accepted'
-  const settlementRail = runtimeConfig?.default_settlement_rail || 'bnb'
-  const settlementCurrency = runtimeConfig?.default_settlement_currency || 'USDT'
+  const settlementRail = runtimeConfig?.default_settlement_rail || 'avalanche'
+  const settlementCurrency = runtimeConfig?.default_settlement_currency || 'USDC'
   const payoutRail = runtimeConfig?.default_payout_rail || settlementRail
   const payoutCurrency = runtimeConfig?.default_payout_currency || settlementCurrency
 
@@ -181,7 +194,7 @@ export function useDashboardData(userId: string) {
     txns,
     recipients,
     loading,
-    syncing,
+    refreshingAccountId,
     notice,
     setNotice,
     reload,

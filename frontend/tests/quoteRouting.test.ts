@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { QuoteCurrencyOption, QuoteRailCandidate } from '../../types/money'
+import type { QuoteCurrencyOption, QuoteRailCandidate } from '../src/types/money'
 
-vi.mock('../../services/api', () => ({
+vi.mock('../src/services/api', () => ({
   estimateTransfer: vi.fn(),
   getFxQuote: vi.fn(),
 }))
 
-import { estimateTransfer, getFxQuote } from '../../services/api'
-import { fetchBestQuote, rankRoutePairs } from './quoteRouting'
+import { estimateTransfer, getFxQuote } from '../src/services/api'
+import { fetchBestQuote, rankRoutePairs } from '../src/features/transfers/quoteRouting'
 
 const makeCandidate = (overrides: Partial<QuoteRailCandidate> = {}): QuoteRailCandidate => ({
   rail: 'base',

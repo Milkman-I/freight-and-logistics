@@ -17,7 +17,7 @@ export const bankSepaRail: BankRailDefinition = {
     shortTitle: 'European IBAN',
     title: 'European IBAN (EUR)',
     railLabel: 'SEPA Instant',
-    subtitle: 'SEPA & SEPA Instant · settles to Base EURC',
+    subtitle: 'SEPA & SEPA Instant · settles to your wallet',
     rails: ['SEPA'],
   },
   recipientFields: [{ key: 'iban', placeholder: 'IBAN (e.g. DE89370400440532013000)' }],

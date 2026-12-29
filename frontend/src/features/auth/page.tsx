@@ -9,6 +9,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon, ICONS } from '../../components/icons'
 import { Logo } from '../../components/Logo'
+import { SlidingPill } from '../../components/ui'
 import { type Notice, NoticeBanner } from '../../components/ui'
 import { ApiError, forgotPassword, login, resetPassword, signup } from '../../services/api'
 import { setAuthSession } from '../../services/auth'
@@ -248,26 +249,16 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             <Logo variant="dark" />
           </Link>
 
-          <div className="flex shrink-0 items-center rounded-full bg-[#163300] p-0.5 sm:p-1">
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.04em] transition-colors sm:px-4 sm:py-1.5 sm:text-[11px] sm:tracking-[0.08em] ${
-                isSignin ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/signup')}
-              className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.04em] transition-colors sm:px-4 sm:py-1.5 sm:text-[11px] sm:tracking-[0.08em] ${
-                isSignup ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              Open account
-            </button>
-          </div>
+          <SlidingPill
+            persistKey="auth-tabs"
+            activeId={isSignup ? 'signup' : 'login'}
+            className="p-0.5 sm:p-1"
+            itemClassName="!px-2.5 !py-1.5 !text-[9px] !tracking-[0.04em] sm:!px-4 sm:!text-[11px] sm:!tracking-[0.08em]"
+            items={[
+              { id: 'login', label: 'Sign in', onClick: () => navigate('/login') },
+              { id: 'signup', label: 'Open account', onClick: () => navigate('/signup') },
+            ]}
+          />
 
           <button
             type="button"

@@ -2,7 +2,7 @@
    F&L services — client cache (src/services/cache.ts)
    In-memory + sessionStorage cache scoped per user so opening
    or switching tabs renders saved balances & transactions
-   instantly while background auto-sync refreshes live data.
+   instantly while fresh backend data loads.
    ============================================================ */
 
 const PREFIX = 'fl-cache:v1:'

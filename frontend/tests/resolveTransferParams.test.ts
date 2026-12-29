@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { resolveTransferParams } from './resolveTransferParams'
+import { resolveTransferParams } from '../src/features/transfers/resolveTransferParams'
 import type {
   AvailableBankChannel,
   QuoteRailOption,
   RecipientRow,
   WalletRow,
-} from '../../types/money'
+} from '../src/types/money'
 
 const makeWallet = (overrides: Partial<WalletRow> = {}): WalletRow => ({
   id: 'w-evm',

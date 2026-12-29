@@ -8,7 +8,7 @@ import { StatusPill } from '../../../components/ui'
 import type { TransferRow } from '../../../types/money'
 import { fmtDate, money } from '../../../utils/format'
 import { statusTone } from '../../../utils/status'
-import { canShowFundingInstructions } from './TransferInstructionsModal'
+import { canShowFundingInstructions } from '../fundingInstructions'
 
 export function TransferRowItem({
   transfer: t,

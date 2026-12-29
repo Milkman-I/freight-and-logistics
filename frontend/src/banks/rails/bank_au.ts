@@ -17,7 +17,7 @@ export const bankAuRail: BankRailDefinition = {
     shortTitle: 'Australia',
     title: 'Australian Account (AUD)',
     railLabel: 'BSB · NPP',
-    subtitle: 'BSB & NPP · settles to Base USDC',
+    subtitle: 'BSB & NPP · settles to your wallet',
     rails: ['AUD Local'],
   },
   recipientFields: [

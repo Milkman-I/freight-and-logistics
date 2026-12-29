@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes } from 'react'
 type ButtonVariant = 'primary' | 'lime' | 'secondary' | 'ghost'
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-[#163300] text-[#9FE870] hover:-translate-y-0.5',
+  primary: 'bg-[#163300] text-[#9FE870] dark:bg-lime dark:text-on-lime hover:-translate-y-0.5',
   lime: 'bg-lime text-on-lime hover:-translate-y-0.5',
   secondary: 'border border-line bg-fog text-ink hover:bg-spring',
   ghost: 'text-muted hover:text-ink',

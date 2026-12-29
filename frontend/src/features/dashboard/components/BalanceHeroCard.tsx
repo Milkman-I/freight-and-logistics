@@ -9,6 +9,7 @@ import { PillButton } from '../../../components/ui'
 function formatRailBadge(rail: string): string {
   const clean = rail.trim().toLowerCase()
   if (clean === 'bnb') return 'BNB Chain'
+  if (clean === 'avax' || clean === 'avalanche') return 'Avalanche'
   return clean
     .split('-')
     .filter(Boolean)
@@ -48,7 +49,7 @@ export function BalanceHeroCard({
   )
 
   return (
-    <div className="rounded-[28px] border border-line bg-paper p-6 text-ink">
+    <div className="rounded-2xl border border-line bg-paper p-6 text-ink">
       <div className="flex h-full flex-col justify-between">
         <div>
           <div className="flex items-center justify-between gap-3">

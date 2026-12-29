@@ -19,18 +19,15 @@ export function SectionCard({
   return (
     <section
       id={id}
-      className={`scroll-mt-28 rounded-[28px] border border-line bg-paper p-6 sm:p-7 ${className}`}
+      className={`scroll-mt-28 rounded-2xl border border-line bg-paper p-6 sm:p-7 ${className}`}
     >
       {(title || action) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             {title && (
-              <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-ink">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ink" aria-hidden />
-                {title}
-              </h2>
+              <h2 className="text-lg font-bold tracking-tight text-ink">{title}</h2>
             )}
-            {subtitle && <p className="mt-1 pl-5 text-sm text-muted">{subtitle}</p>}
+            {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
           </div>
           {action}
         </div>
@@ -52,7 +49,7 @@ export function BlockedAccountCard() {
   return (
     <section
       role="alert"
-      className="mt-6 rounded-[28px] border border-[#E5484D]/40 bg-[#FDD9D7]/60 p-6 text-[#9B1C12] sm:p-7"
+      className="mt-6 rounded-2xl border border-[#E5484D]/40 bg-[#FDD9D7]/60 p-6 text-[#9B1C12] dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 sm:p-7"
     >
       <div className="flex flex-wrap items-center gap-2.5">
         <StatusPill tone="bad">Account suspended</StatusPill>

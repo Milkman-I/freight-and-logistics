@@ -16,7 +16,7 @@ export function StatCard({
   sub: string
 }) {
   return (
-    <div className="flex flex-col justify-between rounded-[28px] border border-line bg-fog p-6 transition-transform duration-200 hover:-translate-y-0.5">
+    <div className="flex flex-col justify-between rounded-2xl border border-line bg-fog p-6 transition-transform duration-200 hover:-translate-y-0.5">
       <div className="flex items-start justify-between gap-3">
         <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">{title}</p>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-paper text-moss dark:text-lime">

@@ -76,7 +76,7 @@ export function VerificationTasks({
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
                   tosAccepted
-                    ? 'bg-[#163300] text-[#9FE870]'
+                    ? 'bg-[#163300] text-[#9FE870] dark:bg-lime dark:text-on-lime'
                     : 'border border-line bg-paper text-ink'
                 }`}
               >
@@ -105,7 +105,7 @@ export function VerificationTasks({
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
                   kycApproved
-                    ? 'bg-[#163300] text-[#9FE870]'
+                    ? 'bg-[#163300] text-[#9FE870] dark:bg-lime dark:text-on-lime'
                     : 'border border-line bg-paper text-ink'
                 }`}
               >

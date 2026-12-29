@@ -22,8 +22,10 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
 export type Notice = { kind: 'error' | 'success' | 'info'; message: string }
 
 const NOTICE_CLS: Record<Notice['kind'], string> = {
-  error: 'border-[#E5484D]/40 bg-[#FDD9D7]/70 text-[#9B1C12]',
-  success: 'border-[#5B8A1E]/40 bg-[#D6F5C0]/70 text-[#2E5B12]',
+  error:
+    'border-[#E5484D]/40 bg-[#FDD9D7]/70 text-[#9B1C12] dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200',
+  success:
+    'border-[#5B8A1E]/40 bg-[#D6F5C0]/70 text-[#2E5B12] dark:border-lime/35 dark:bg-lime/15 dark:text-lime',
   info: 'border-line bg-fog text-ink',
 }
 
@@ -54,24 +56,5 @@ export function NoticeBanner({
         </button>
       )}
     </div>
-  )
-}
-
-export function LivePill({ syncing }: { syncing: boolean }) {
-  return (
-    <span
-      className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-fog px-3.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
-      aria-live="polite"
-    >
-      <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center" aria-hidden>
-        <span
-          className={`absolute inline-flex h-full w-full rounded-full bg-[#5B8A1E] opacity-75 dark:bg-lime ${
-            syncing ? 'animate-ping' : 'animate-ping [animation-duration:2s]'
-          } motion-reduce:animate-none`}
-        />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-[#5B8A1E] dark:bg-lime" />
-      </span>
-      {syncing ? 'Auto-syncing' : 'Live'}
-    </span>
   )
 }

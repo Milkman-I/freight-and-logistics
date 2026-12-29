@@ -4,16 +4,20 @@
 */
 
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useTheme } from '../../hooks/useTheme'
 import { getAuthSession, signOut, subscribeAuth } from '../../services/auth'
 import { fetchProfile, getCachedRailProfile, setCachedRailProfile } from '../../services/profiles'
 import type { UserProfile } from '../../types/user'
 import { Icon, ICONS } from '../icons'
 import { Logo } from '../Logo'
+import { SlidingPill } from '../ui'
 
 export function AppRail({ active }: { active: 'home' | 'history' | 'accounts' | 'kyc' }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const resolvedActive =
+    active === 'home' && location.hash === '#accounts' ? 'accounts' : active
   const [profile, setProfile] = useState<UserProfile | null>(
     () => getCachedRailProfile() ?? getAuthSession()?.user ?? null,
   )
@@ -94,32 +98,12 @@ export function AppRail({ active }: { active: 'home' | 'history' | 'accounts' | 
           </button>
 
           {/* Center Dark Pill Navigation (Desktop) */}
-          <nav
-            aria-label="App navigation"
-            className="hidden items-center gap-1 rounded-full bg-[#163300] p-1 md:flex"
-          >
-            {navItems.map((item) => {
-              const isActive = active === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={item.onClick}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                    isActive ? 'bg-[#9FE870] text-[#163300]' : 'text-[#E9F5DF] hover:text-[#9FE870]'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {item.dot && !isActive && (
-                    <span
-                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#9FE870]"
-                      aria-hidden
-                    />
-                  )}
-                </button>
-              )
-            })}
+          <nav aria-label="App navigation" className="hidden md:flex">
+            <SlidingPill
+              persistKey="app-rail"
+              activeId={resolvedActive}
+              items={navItems}
+            />
           </nav>
 
           {/* Right Controls */}
@@ -159,7 +143,7 @@ export function AppRail({ active }: { active: 'home' | 'history' | 'accounts' | 
         className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-paper/95 px-2 py-2 backdrop-blur-md md:hidden"
       >
         {navItems.map((item) => {
-          const isActive = active === item.id
+          const isActive = resolvedActive === item.id
           return (
             <button
               key={item.id}

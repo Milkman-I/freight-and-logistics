@@ -19,7 +19,7 @@ export const bankMenaRail: BankRailDefinition = {
     shortTitle: 'UAE Account',
     title: 'UAE Account (AED)',
     railLabel: 'UAE Local',
-    subtitle: 'Local AED bank rail · settles to Base USDC',
+    subtitle: 'Local AED bank rail · settles to your wallet',
     rails: ['UAE Local'],
   },
   recipientFields: [{ key: 'iban', placeholder: 'IBAN (e.g. AE07...)' }],

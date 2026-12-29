@@ -2,7 +2,8 @@
    F&L UI primitives — ConfirmDialog (src/components/ui/ConfirmDialog.tsx)
    ============================================================ */
 
-import { type ReactNode, useEffect, useId } from 'react'
+import { type ReactNode, useId } from 'react'
+import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { PillButton } from './Button'
 
 export function ConfirmDialog({
@@ -27,16 +28,7 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   const titleId = useId()
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, busy, onCancel])
+  useEscapeKey(onCancel, open && !busy)
 
   if (!open) return null
 
@@ -52,7 +44,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="dialog-in w-full max-w-md rounded-[28px] border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+        className="dialog-in w-full max-w-md rounded-2xl border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
       >
         <h3 id={titleId} className="text-lg font-black tracking-tight text-ink">
           {title}

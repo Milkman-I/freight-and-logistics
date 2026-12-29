@@ -6,13 +6,13 @@ import type { AuthMode } from '../authErrors'
 const PANEL_BULLETS = [
   'US ACH, Fedwire & Named EUR SEPA IBAN',
   'Self-custody 0x / Starknet settlement wallets',
-  'Transparent FX quotes · 0% F&L markup',
+  'Transparent upfront FX quotes before you confirm',
 ] as const
 
 const PANEL_METRICS = [
   { value: '2 min', label: 'Setup' },
   { value: '<60s', label: 'KYC / KYB' },
-  { value: '0%', label: 'FX markup' },
+  { value: '24/7', label: 'Settlement' },
 ] as const
 
 export function AuthBrandPanel({ mode }: { mode: AuthMode }) {
@@ -41,7 +41,7 @@ export function AuthBrandPanel({ mode }: { mode: AuthMode }) {
           <Logo variant="light" />
         </Link>
         <span className="rounded-full border border-[#33461F] bg-[#1A2E0E] px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#9FE870]">
-          USD · EUR · BASE
+          USD · EUR · GLOBAL
         </span>
       </div>
 
@@ -72,7 +72,7 @@ export function AuthBrandPanel({ mode }: { mode: AuthMode }) {
           {isSignup
             ? 'Open named USD checking and European IBAN accounts built for global earners and freight teams.'
             : isRecovery
-              ? 'Recover your credentials securely and get back to managing your global USD, EUR, and Base accounts.'
+              ? 'Recover your credentials securely and get back to managing your global USD and EUR accounts.'
               : 'Manage virtual accounts, live FX quotes, external wallets, and worldwide payouts from one ledger.'}
         </p>
 

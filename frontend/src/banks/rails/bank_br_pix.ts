@@ -18,7 +18,7 @@ export const bankBrPixRail: BankRailDefinition = {
     shortTitle: 'Brazil PIX',
     title: 'Brazil PIX (BRL)',
     railLabel: 'PIX',
-    subtitle: 'Instant PIX key · settles to Base USDC',
+    subtitle: 'Instant PIX key · settles to your wallet',
     rails: ['PIX'],
   },
   recipientFields: [{ key: 'account', placeholder: 'PIX Key (CPF / email / EVP)' }],

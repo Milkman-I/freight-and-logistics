@@ -13,16 +13,16 @@ export function PasswordStrengthMeter({ password }: { password: string }) {
             className={`h-1.5 flex-1 rounded-full transition-colors ${
               pwScore >= lvl
                 ? pwScore === 1
-                  ? 'bg-[#F5A623]'
+                  ? 'bg-warning'
                   : pwScore === 2
-                    ? 'bg-[#5B8A1E]'
-                    : 'bg-[#163300]'
-                : 'bg-[#E6EAE4]'
+                    ? 'bg-moss'
+                    : 'bg-ink dark:bg-lime'
+                : 'bg-line'
             }`}
           />
         ))}
       </div>
-      <span className="text-[11px] font-semibold text-[#45553B]">
+      <span className="text-[11px] font-semibold text-muted">
         {pwScore === 1 ? 'At least 8 chars' : pwScore === 2 ? 'Good' : 'Strong'}
       </span>
     </div>

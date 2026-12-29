@@ -11,8 +11,10 @@ import {
   NoticeBanner,
   PillButton,
   Select,
+  SlidingPill,
   TextInput,
 } from '../../../components/ui'
+import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import {
   createTransfer,
   deleteRecipient,
@@ -70,13 +72,7 @@ export function SendModal({
   const [purposeCode, setPurposeCode] = useState('')
   const [confirmAction, setConfirmAction] = useState<'send' | 'delete-recipient' | null>(null)
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !confirmAction && !busy) onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, confirmAction, busy])
+  useEscapeKey(onClose, !confirmAction && !busy)
 
   useEffect(() => {
     let cancelled = false
@@ -252,17 +248,12 @@ export function SendModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="dialog-in relative my-auto w-full max-w-lg rounded-[32px] border border-line bg-paper p-6 shadow-[0_28px_72px_rgba(0,0,0,0.45)] sm:p-7"
+        className="dialog-in relative my-auto w-full max-w-lg rounded-2xl border border-line bg-paper p-6 shadow-[0_28px_72px_rgba(0,0,0,0.45)] sm:p-7"
       >
         <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
           <div>
-            <h2 className="flex items-center gap-2.5 text-xl font-black tracking-tight text-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-ink" aria-hidden />
-              Send money
-            </h2>
-            <p className="mt-1 pl-5 text-xs text-muted">
-              Live quoted payout across supported rails
-            </p>
+            <h2 className="text-xl font-black tracking-tight text-ink">Send money</h2>
+            <p className="mt-1 text-xs text-muted">Live quoted payout across supported rails</p>
           </div>
           <button
             type="button"
@@ -276,26 +267,32 @@ export function SendModal({
         </div>
 
         {/* 3-Step Pill Track */}
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-full bg-[#163300] p-1 text-center text-[10px] font-bold uppercase tracking-[0.06em] sm:gap-1.5 sm:text-[11px]">
-          {[
-            { n: 1, label: '1. Details' },
-            { n: 2, label: '2. Quote' },
-            { n: 3, label: '3. Sent' },
-          ].map((s) => (
-            <div
-              key={s.n}
-              className={`rounded-full py-1.5 transition-colors ${
-                activeStep === s.n
-                  ? 'bg-[#9FE870] text-[#163300]'
-                  : activeStep > s.n
-                    ? 'bg-[#244711] text-[#9FE870]'
-                    : 'text-[#A9BCA0]'
-              }`}
-            >
-              {s.label}
-            </div>
-          ))}
-        </div>
+        <SlidingPill
+          fullWidth
+          activeId={String(activeStep)}
+          className="mt-4 gap-1 text-center sm:gap-1.5"
+          items={[
+            { id: '1', label: '1. Details' },
+            { id: '2', label: '2. Quote' },
+            { id: '3', label: '3. Sent' },
+          ]}
+          renderItem={(item, isActive) => {
+            const isDone = activeStep > Number(item.id)
+            return (
+              <div
+                className={`rounded-full py-1.5 text-center text-[10px] font-bold uppercase tracking-[0.06em] transition-colors duration-200 sm:text-[11px] ${
+                  isActive
+                    ? 'text-[#163300]'
+                    : isDone
+                      ? 'bg-[#244711] text-[#9FE870]'
+                      : 'text-[#A9BCA0]'
+                }`}
+              >
+                {item.label}
+              </div>
+            )
+          }}
+        />
 
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} className="mt-4" />
 

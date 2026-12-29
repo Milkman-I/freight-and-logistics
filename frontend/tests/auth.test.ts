@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UserProfile } from '../types/user'
+import type { UserProfile } from '../src/types/user'
 import {
   clearAuthSession,
   getAuthSession,
@@ -9,7 +9,7 @@ import {
   subscribeAuth,
   syncAuthSessionFromStorage,
   type AuthSession,
-} from './auth'
+} from '../src/services/auth'
 
 const user: UserProfile = {
   id: 'u-1',

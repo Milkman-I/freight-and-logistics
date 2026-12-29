@@ -9,8 +9,8 @@ import type {
 } from '../../types/money'
 import { apiRequest } from './client'
 
-export async function getComplianceTasks(sync = false): Promise<ComplianceTasksResponse> {
-  return apiRequest<ComplianceTasksResponse>(`/api/compliance/tasks?sync=${sync}`)
+export async function getComplianceTasks(): Promise<ComplianceTasksResponse> {
+  return apiRequest<ComplianceTasksResponse>('/api/compliance/tasks')
 }
 
 export async function requestEndorsement(code: string): Promise<EndorsementRequestResponse> {

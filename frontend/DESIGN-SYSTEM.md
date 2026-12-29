@@ -14,9 +14,9 @@
 | Design personality | Trustworthy, fresh, fast-moving, banking-grade |
 | Voice | Clear, friendly, direct — "Your money, moving" |
 
-F&L is a digital banking / stablecoin platform: users sign in with Google, complete KYC,
-receive real bank account details (routing/account, IBAN…), collect money, and send money
-via custodial wallets.
+F&L is a digital banking / stablecoin treasury platform: users sign in with email & password,
+complete KYC/KYB, receive real bank account details (routing/account, IBAN…), collect money,
+and send cross-border payouts via self-custody wallets.
 
 **Psychological rule:** green = money arriving. Every positive money event (deposit
 confirmed, transfer received, balance tick) uses the brand lime. Never use lime for

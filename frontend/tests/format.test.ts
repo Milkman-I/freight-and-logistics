@@ -7,8 +7,8 @@ import {
   money,
   sumSettledUsd,
   usdMajor,
-} from './format'
-import type { TransferRow } from '../types/money'
+} from '../src/utils/format'
+import type { TransferRow } from '../src/types/money'
 
 const makeTransfer = (overrides: Partial<TransferRow> = {}): TransferRow => ({
   id: 'tx-1',

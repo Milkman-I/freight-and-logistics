@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { getBankRail } from './index'
-import { ADDRESS_REQUIRED_MSG, extractIbanSwiftDepositFields, normalizeIban } from './helpers'
-import type { RecipientInput } from './types'
-import type { VirtualAccountRow } from '../types/money'
-import { bankRailInfo } from '../utils/accounts'
+import { getBankRail } from '../src/banks'
+import { ADDRESS_REQUIRED_MSG, extractIbanSwiftDepositFields, normalizeIban } from '../src/banks/helpers'
+import type { RecipientInput } from '../src/banks/types'
+import type { VirtualAccountRow } from '../src/types/money'
+import { bankRailInfo } from '../src/utils/accounts'
 
 const makeAccount = (overrides: Partial<VirtualAccountRow> = {}): VirtualAccountRow => ({
   id: 'va-1',

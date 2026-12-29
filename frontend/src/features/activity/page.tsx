@@ -1,7 +1,7 @@
 /*
   features/activity — /activity, dedicated full transfer history page with
   direction/status/currency filters, expandable transfer details, copyable IDs,
-  CSV export, instant per-user cache, and background auto-sync.
+  CSV export, and instant per-user cache.
 */
 
 import { Fragment, useCallback, useMemo, useState } from 'react'
@@ -9,17 +9,15 @@ import { useNavigate } from 'react-router-dom'
 import { AppRail } from '../../components/layout/AppRail'
 import {
   EmptyState,
-  InlinePageLoader,
   Kicker,
-  LivePill,
   type Notice,
   PillButton,
   SectionCard,
   Select,
   useNoticeToast,
 } from '../../components/ui'
-import { useAutoSync } from '../../hooks/useAutoSync'
 import { useCopy } from '../../hooks/useCopy'
+import { useRefresh } from '../../hooks/useRefresh'
 import {
   getRfiLink,
   getSubmissionLink,
@@ -125,30 +123,27 @@ export function ActivityPage({ session }: { session: AuthSession }) {
     }
   }, [])
 
-  const load = useCallback(
-    async (sync: boolean) => {
-      try {
-        const rows = await listTransfers(sync)
-        setTxns(rows)
-        writeCache(user.id, 'activity', rows)
-      } catch (err) {
-        if (isOnboardingNotStartedError(err)) {
-          setTxns([])
-          writeCache(user.id, 'activity', [])
-        } else {
-          setNotice({
-            kind: 'error',
-            message: err instanceof Error ? err.message : 'Could not load transfer history.',
-          })
-        }
-      } finally {
-        setLoading(false)
+  const load = useCallback(async () => {
+    try {
+      const rows = await listTransfers()
+      setTxns(rows)
+      writeCache(user.id, 'activity', rows)
+    } catch (err) {
+      if (isOnboardingNotStartedError(err)) {
+        setTxns([])
+        writeCache(user.id, 'activity', [])
+      } else {
+        setNotice({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Could not load transfer history.',
+        })
       }
-    },
-    [user.id],
-  )
+    } finally {
+      setLoading(false)
+    }
+  }, [user.id])
 
-  const { syncing } = useAutoSync(load, { hasCache: Boolean(initialCache) })
+  useRefresh(load)
 
   const currencies = useMemo(
     () =>
@@ -222,7 +217,19 @@ export function ActivityPage({ session }: { session: AuthSession }) {
     return (
       <main className="min-h-screen bg-paper pb-24 text-ink md:pb-16">
         <AppRail active="history" />
-        <InlinePageLoader />
+        <div className="mx-auto max-w-7xl px-5 pt-8 md:px-8">
+          <div className="border-b border-line pb-7">
+            <div className="h-5 w-32 animate-pulse rounded-full bg-fog" />
+            <div className="mt-3 h-9 w-40 animate-pulse rounded-xl bg-fog" />
+            <div className="mt-2 h-4 w-72 animate-pulse rounded-full bg-fog" />
+          </div>
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="h-28 animate-pulse rounded-2xl border border-line bg-fog/60" />
+            <div className="h-28 animate-pulse rounded-2xl border border-line bg-fog/60" />
+            <div className="h-28 animate-pulse rounded-2xl border border-line bg-fog/60" />
+          </div>
+          <div className="mt-6 h-64 animate-pulse rounded-2xl border border-line bg-fog/60" />
+        </div>
       </main>
     )
   }
@@ -244,7 +251,6 @@ export function ActivityPage({ session }: { session: AuthSession }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <LivePill syncing={syncing} />
             <PillButton
               variant="secondary"
               onClick={handleExportCsv}
@@ -257,7 +263,7 @@ export function ActivityPage({ session }: { session: AuthSession }) {
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-[28px] border border-line bg-fog p-6">
+          <div className="rounded-2xl border border-line bg-fog p-6">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Matching Transfers
             </p>
@@ -267,7 +273,7 @@ export function ActivityPage({ session }: { session: AuthSession }) {
             <p className="mt-1 text-xs text-muted">of {txns.length} total recorded</p>
           </div>
 
-          <div className="rounded-[28px] border border-line bg-fog p-6">
+          <div className="rounded-2xl border border-line bg-fog p-6">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Settled Inflow
             </p>
@@ -277,7 +283,7 @@ export function ActivityPage({ session }: { session: AuthSession }) {
             <p className="mt-1 text-xs text-muted">Across filtered incoming rails</p>
           </div>
 
-          <div className="rounded-[28px] border border-line bg-fog p-6">
+          <div className="rounded-2xl border border-line bg-fog p-6">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Settled Outflow
             </p>

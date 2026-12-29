@@ -5,10 +5,8 @@
 import type { VirtualAccountRow } from '../../types/money'
 import { apiRequest, extractList } from './client'
 
-export async function listVirtualAccounts(sync = false): Promise<VirtualAccountRow[]> {
-  const res = await apiRequest<{ accounts: VirtualAccountRow[] }>(
-    `/api/virtual-accounts?sync=${sync}`,
-  )
+export async function listVirtualAccounts(): Promise<VirtualAccountRow[]> {
+  const res = await apiRequest<{ accounts: VirtualAccountRow[] }>('/api/virtual-accounts')
   return res.accounts ?? []
 }
 
@@ -25,13 +23,8 @@ export async function createVirtualAccount(payload: {
   })
 }
 
-export async function getVirtualAccount(
-  accountId: string,
-  refresh = false,
-): Promise<VirtualAccountRow> {
-  return apiRequest<VirtualAccountRow>(
-    `/api/virtual-accounts/${encodeURIComponent(accountId)}?refresh=${refresh}`,
-  )
+export async function getVirtualAccount(accountId: string): Promise<VirtualAccountRow> {
+  return apiRequest<VirtualAccountRow>(`/api/virtual-accounts/${encodeURIComponent(accountId)}`)
 }
 
 export async function getVirtualAccountMicroDeposits(

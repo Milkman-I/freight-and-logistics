@@ -28,7 +28,7 @@ export const bankAfricaRail: BankRailDefinition = {
     shortTitle: 'Nigeria',
     title: 'Nigeria Account (NGN)',
     railLabel: 'NGN Local',
-    subtitle: 'Local NGN rail · settles to Base USDC',
+    subtitle: 'Local NGN rail · settles to your wallet',
     rails: ['NGN Local'],
   },
   recipientFields: [

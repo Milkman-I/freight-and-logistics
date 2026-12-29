@@ -3,7 +3,7 @@
    with a single clean Link External Wallet modal dialog.
    ============================================================ */
 
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Icon, ICONS } from '../../../components/icons'
 import {
   FieldLabel,
@@ -14,6 +14,7 @@ import {
   TextInput,
 } from '../../../components/ui'
 import { useCopy } from '../../../hooks/useCopy'
+import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import type { WalletRow } from '../../../types/money'
 import { formatWalletLabel } from '../../../utils/format'
 
@@ -42,16 +43,7 @@ export function WalletsSection({
   const titleId = useId()
   const isLinking = busyAction === 'ext-wallet'
 
-  useEffect(() => {
-    if (!dialogOpen) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isLinking) {
-        setDialogOpen(false)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [dialogOpen, isLinking])
+  useEscapeKey(closeDialog, dialogOpen && !isLinking)
 
   function openDialog() {
     setExtAddress('')
@@ -152,7 +144,7 @@ export function WalletsSection({
             aria-modal="true"
             aria-labelledby={titleId}
             onClick={(e) => e.stopPropagation()}
-            className="dialog-in w-full max-w-md rounded-[28px] border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+            className="dialog-in w-full max-w-md rounded-2xl border border-line bg-paper p-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
           >
             <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
               <div>
@@ -184,7 +176,7 @@ export function WalletsSection({
                     setFormError(null)
                   }}
                   options={[
-                    { value: 'evm', label: 'Base / EVM', icon: '/tokens/eth.svg' },
+                    { value: 'evm', label: 'EVM (0x)', icon: '/tokens/eth.svg' },
                     { value: 'starknet', label: 'Starknet', icon: '/tokens/starknet.svg' },
                   ]}
                 />

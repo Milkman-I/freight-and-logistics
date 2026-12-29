@@ -19,8 +19,8 @@ export const RAIL_PILLS: readonly { label: string; flag?: string; icon?: IconKey
   { label: 'Fedwire', icon: 'bank' },
   { label: 'SEPA Instant', flag: '/flags/eu.svg' },
   { label: 'Named EUR IBAN', flag: '/flags/eu.svg' },
-  { label: 'Base USDC', icon: 'wallet' },
-  { label: 'Base EURC', icon: 'wallet' },
+  { label: 'USDC & USDT', icon: 'wallet' },
+  { label: 'EURC', icon: 'wallet' },
   { label: 'Self-Custody Wallets', icon: 'wallet' },
   { label: 'Automated KYC / KYB', icon: 'userCheck' },
   { label: '0x & Starknet', icon: 'layers' },
@@ -32,7 +32,7 @@ export const PRODUCT_STAGES = [
     id: 'collect',
     word: 'COLLECT',
     title: 'Collect in USD & EUR with named account details',
-    body: 'Issue dedicated US ACH & Fedwire routing numbers and named European SEPA IBANs verified to your legal entity. Every inbound fiat transfer settles automatically into Base.',
+    body: 'Issue dedicated US ACH & Fedwire routing numbers and named European SEPA IBANs verified to your legal entity. Every inbound fiat transfer settles automatically into your linked wallet.',
     ctaLabel: 'Open collection accounts',
   },
   {
@@ -45,8 +45,8 @@ export const PRODUCT_STAGES = [
   {
     id: 'convert',
     word: 'CONVERT',
-    title: 'Convert fiat and Base stablecoins at transparent quotes',
-    body: 'Lock live FX rates between USD, EUR, USDC, and EURC before executing with 0% F&L platform markup and upfront fee clarity.',
+    title: 'Convert fiat and stablecoins at transparent quotes',
+    body: 'Lock live FX rates between USD, EUR, USDC, and USDT before executing with upfront fee clarity and zero hidden spreads.',
     ctaLabel: 'Preview live FX',
   },
   {
@@ -62,12 +62,12 @@ export const COST_LESS_ITEMS = [
   {
     num: '01',
     title: 'No pre-funding trapped capital',
-    body: 'Fund transfers when you execute them in USD, EUR, or Base stablecoins rather than parking idle cash across regional correspondent banks.',
+    body: 'Fund transfers when you execute them in USD, EUR, or stablecoins rather than parking idle cash across regional correspondent banks.',
   },
   {
     num: '02',
     title: 'Every fee on the quote before you confirm',
-    body: 'Spot rate, rail fee, and settlement output are locked upfront for every FX quote — with 0% F&L platform markup.',
+    body: 'Spot rate, rail fee, and settlement output are locked upfront for every FX quote — no surprise correspondent deductions.',
   },
   {
     num: '03',
@@ -77,7 +77,7 @@ export const COST_LESS_ITEMS = [
   {
     num: '04',
     title: 'Live rail & settlement visibility',
-    body: 'Track every ACH, Wire, SEPA Instant, and Base leg in real time with status webhooks and audit-ready transaction receipts.',
+    body: 'Track every ACH, Wire, SEPA Instant, and on-chain leg in real time with signed status webhooks and audit-ready transaction receipts.',
   },
   {
     num: '05',
@@ -94,8 +94,8 @@ export const COST_LESS_ITEMS = [
 export const TICKER_METRICS = [
   { value: '2 min', label: 'to open an account' },
   { value: '<60s', label: 'identity check' },
-  { value: '0%', label: 'F&L FX markup' },
-  { value: '24/7', label: 'Base settlement' },
+  { value: 'Upfront', label: 'locked FX quotes' },
+  { value: '24/7', label: 'stablecoin settlement' },
   { value: 'USD & EUR', label: 'named accounts' },
   { value: '100%', label: 'idempotent ledger' },
 ] as const
@@ -114,14 +114,14 @@ export const USE_CASE_CARDS: readonly {
   },
   {
     title: 'Global Freelancers',
-    body: 'Give US and European clients local bank details in your own legal name and receive Base USDC/EURC in seconds.',
-    tags: 'Named IBAN · US Checking · MPC Vault',
+    body: 'Give US and European clients local bank details in your own legal name and receive stablecoins in seconds.',
+    tags: 'Named IBAN · US Checking · Self-Custody',
     icon: 'user',
   },
   {
     title: 'Cross-Border Treasury',
-    body: 'Consolidate USD ACH and SEPA receivables into one Base settlement balance with configurable transfer caps.',
-    tags: 'Multi-Rail · Vault Controls · Ledger',
+    body: 'Consolidate USD ACH and SEPA receivables into one settlement balance with configurable transfer caps.',
+    tags: 'Multi-Rail · Transfer Limits · Ledger',
     icon: 'vault',
   },
   {
@@ -133,13 +133,13 @@ export const USE_CASE_CARDS: readonly {
   {
     title: 'Web3 & On-Chain Teams',
     body: 'Bridge traditional client retainers on ACH/SEPA straight into self-custody 0x or Starknet treasury wallets.',
-    tags: '0x Wallets · Base · FX Quotes',
+    tags: '0x Wallets · On-Chain · FX Quotes',
     icon: 'wallet',
   },
   {
     title: 'B2B Suppliers',
     body: 'Accept domestic transfers from buyers in North America and Europe while eliminating correspondent FX leakage.',
-    tags: 'Collections · KYB · Zero Markup',
+    tags: 'Collections · KYB · Transparent FX',
     icon: 'building',
   },
 ]
@@ -154,7 +154,7 @@ export const ACCOUNT_TIERS = {
       'Sub-minute individual KYC verification',
       'US checking (ACH & Wire) + Named EUR SEPA IBAN',
       'Bring your own 0x / Starknet wallet for direct settlement',
-      'Transparent live FX quotes with 0% F&L platform markup',
+      'Transparent live FX quotes with upfront fee breakdown',
     ],
     cta: 'Open personal account',
   },
@@ -165,7 +165,7 @@ export const ACCOUNT_TIERS = {
     subtitle: 'Freight forwarders, logistics operators, and B2B cross-border teams.',
     bullets: [
       'Hosted corporate KYB onboarding & RFI submission center',
-      'Named USD & EUR collection accounts settled into Base USDC / EURC',
+      'Named USD & EUR collection accounts settled into USDC / USDT',
       'Multi-recipient vendor payout book with per-tx & 24h cap controls',
       'Signed webhook audit log & idempotent REST API transfers',
     ],
@@ -199,15 +199,15 @@ export const LIVE_STEPS = [
     badge: 'POST /api/virtual-accounts',
     line1: '201 DE89 •••• 0130',
     toastTitle: 'Virtual accounts active',
-    toastSub: 'settlement -> Base USDC / EURC',
+    toastSub: 'settlement -> USDC / USDT',
   },
   {
     step: '04',
     title: 'Collect & pay out',
-    body: 'Receive domestic wires, convert with 0% F&L markup, and settle vendors worldwide.',
+    body: 'Receive domestic wires, convert with transparent quotes, and settle vendors worldwide.',
     badge: 'POST /api/transfers',
     line1: '200 transfer.settled',
-    toastTitle: 'Webhook synced',
-    toastSub: 'ledger -> reconciled',
+    toastTitle: 'Webhook received',
+    toastSub: 'ledger -> updated',
   },
 ] as const

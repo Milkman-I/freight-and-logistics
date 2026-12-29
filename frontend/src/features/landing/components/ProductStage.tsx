@@ -86,7 +86,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
         {/* Right visual showcase canvas */}
         <div className="min-w-0 lg:col-span-7">
           <div
-            className={`relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-[28px] p-4 transition-colors duration-300 sm:min-h-[460px] sm:rounded-[40px] sm:p-10 ${stageBg[activeId]}`}
+            className={`relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-2xl p-4 transition-colors duration-300 sm:min-h-[460px] sm:p-10 ${stageBg[activeId]}`}
           >
             {activeId === 'collect' && (
               <div className="relative w-full max-w-sm">
@@ -155,13 +155,13 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                       {
                         flag: '/flags/us.svg',
                         asset: 'USDC',
-                        sub: 'Base Mainnet',
+                        sub: 'Settlement Wallet',
                         bal: '12,980.00',
                       },
                       {
-                        flag: '/flags/eu.svg',
-                        asset: 'EURC',
-                        sub: 'Base Mainnet',
+                        flag: '/flags/us.svg',
+                        asset: 'USDT',
+                        sub: 'Payout Balance',
                         bal: '3,200.00',
                       },
                       {
@@ -213,7 +213,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                       <span>From · USD Checking</span>
                     </span>
                     <span className="rounded-full bg-[#E9F5DF] px-2.5 py-0.5 text-[11px] font-bold text-[#163300]">
-                      0% markup
+                      Upfront fee
                     </span>
                   </div>
                   <p className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#163300]">
@@ -235,7 +235,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                         alt="EUR"
                         className="h-5 w-5 rounded-full object-cover ring-1 ring-[#E6EAE4]"
                       />
-                      <span>To · Base EURC</span>
+                      <span>To · EUR Virtual Account</span>
                     </span>
                     <span className="font-mono text-xs font-bold text-[#5B8A1E]">
                       1 USD = {usdEurRate.toFixed(4)} EUR
@@ -252,7 +252,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
 
                 <div className="mx-auto inline-flex w-fit items-center gap-1.5 rounded-full bg-[#163300] px-4 py-1.5 text-[11px] font-bold text-[#9FE870]">
                   <Icon d={ICONS.lock} className="h-3 w-3" />
-                  <span>Rate locked · 0% F&amp;L markup · 120s</span>
+                  <span>Rate locked · transparent fees · 120s</span>
                 </div>
               </div>
             )}
@@ -273,7 +273,7 @@ export function ProductStage({ onCta }: { onCta: () => void }) {
                   {[
                     { flag: '/flags/us.svg', rail: 'US · ACH', eta: 'Same day' },
                     { flag: '/flags/eu.svg', rail: 'EU · SEPA', eta: 'Instant' },
-                    { icon: ICONS.wallet, rail: 'Base · 0x', eta: '< 5 sec' },
+                    { icon: ICONS.wallet, rail: '0x · Starknet', eta: '< 5 sec' },
                     { icon: ICONS.bank, rail: 'Fedwire', eta: 'Wire rail' },
                   ].map((dest) => (
                     <div

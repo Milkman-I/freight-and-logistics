@@ -11,8 +11,8 @@ import type {
 } from '../../types/money'
 import { apiRequest } from './client'
 
-export async function listRecipients(sync = false): Promise<RecipientRow[]> {
-  const res = await apiRequest<{ recipients: RecipientRow[] }>(`/api/recipients?sync=${sync}`)
+export async function listRecipients(): Promise<RecipientRow[]> {
+  const res = await apiRequest<{ recipients: RecipientRow[] }>('/api/recipients')
   return res.recipients ?? []
 }
 
@@ -64,8 +64,8 @@ export async function createTransfer(payload: {
   })
 }
 
-export async function listTransfers(sync = false): Promise<TransferRow[]> {
-  const res = await apiRequest<{ transfers: TransferRow[] }>(`/api/transfers?sync=${sync}`)
+export async function listTransfers(): Promise<TransferRow[]> {
+  const res = await apiRequest<{ transfers: TransferRow[] }>('/api/transfers')
   return res.transfers ?? []
 }
 

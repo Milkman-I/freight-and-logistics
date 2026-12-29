@@ -109,7 +109,7 @@ export function SiteFooter({ anchorPrefix = '' }: { anchorPrefix?: string }) {
           <p>© 2026 Freight And Logistics LLC. All rights reserved.</p>
           <p>
             Freight And Logistics LLC operates global payment collection, FX quoting, and stablecoin
-            settlement infrastructure integrated with licensed custodial and banking partners.
+            settlement infrastructure integrated with licensed payment and banking partners.
             Individual KYC and corporate KYB verification are required prior to opening US Checking
             and Named EUR SEPA IBAN accounts.
           </p>

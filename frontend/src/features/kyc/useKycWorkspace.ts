@@ -1,11 +1,11 @@
 /* ============================================================
-   useKycWorkspace — state, cache hydration, auto-sync, return-tab
+   useKycWorkspace — state, cache hydration, return-tab
    refresh, and onboarding/verification/rail actions for KycPage.
    ============================================================ */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Notice } from '../../components/ui'
-import { useAutoSync } from '../../hooks/useAutoSync'
+import { useRefresh } from '../../hooks/useRefresh'
 import {
   ApiError,
   createOnboardingAccount,
@@ -37,7 +37,7 @@ import type {
 } from '../../types/money'
 import type { AccountType, UserProfile } from '../../types/user'
 import { bankRailInfo } from '../../utils/accounts'
-import { isBlockedProfile, isEndorsementPending } from '../../utils/status'
+import { isBlockedProfile } from '../../utils/status'
 import { openExternalUrl } from '../../utils/url'
 
 type KycCache = {
@@ -101,43 +101,39 @@ export function useKycWorkspace(userId: string) {
     }
   }, [])
 
-  const fetchSnapshot = useCallback(
-    async (sync: boolean) => {
-      if (!hydratedRef.current) {
-        const cached = readCache<KycCache>(userId, 'kyc')
-        if (cached) {
-          hydratedRef.current = true
-          applySnapshot(cached)
-        }
+  const fetchSnapshot = useCallback(async () => {
+    if (!hydratedRef.current) {
+      const cached = readCache<KycCache>(userId, 'kyc')
+      if (cached) {
+        hydratedRef.current = true
+        applySnapshot(cached)
       }
+    }
 
-      try {
-        const p = await fetchProfile(userId)
-        if (isBlockedProfile(p)) {
-          setProfile(p)
-          setLoadFailed(false)
-          return
-        }
-        const [st, cfg] = await Promise.all([
-          getOnboardingStatus(sync),
-          getRuntimeConfig(),
-        ])
-        const comp = st.due_account_id
-          ? await getComplianceTasks(sync)
-          : { tasks: [], endorsements: [] }
+    try {
+      const p = await fetchProfile(userId)
+      if (isBlockedProfile(p)) {
+        setProfile(p)
+        setLoadFailed(false)
+        return
+      }
+      const [st, cfg] = await Promise.all([getOnboardingStatus(), getRuntimeConfig()])
+      const comp = st.due_account_id
+        ? await getComplianceTasks()
+        : { tasks: [], endorsements: [] }
 
-        const isReady = st.kyc_status === 'approved' && st.tos_status === 'accepted'
-        const [nextWallets, nextAccounts, nextRails] = isReady
-          ? await Promise.all([
-              listWallets(sync),
-              listVirtualAccounts(sync),
-              getAvailableBankChannels(
-                st.account_type ?? p?.account_type,
-                false,
-                cfg.default_settlement_currency,
-              ).catch(() => null),
-            ])
-          : [[], [], []]
+      const isReady = st.kyc_status === 'approved' && st.tos_status === 'accepted'
+      const [nextWallets, nextAccounts, nextRails] = isReady
+        ? await Promise.all([
+            listWallets(),
+            listVirtualAccounts(),
+            getAvailableBankChannels(
+              st.account_type ?? p?.account_type,
+              false,
+              cfg.default_settlement_currency,
+            ).catch(() => null),
+          ])
+        : [[], [], []]
 
         const resolvedRails = nextRails ?? availableRailsRef.current
         const snapshot: KycCache = {
@@ -169,38 +165,13 @@ export function useKycWorkspace(userId: string) {
   const hasDueAccount = Boolean(status?.due_account_id ?? profile?.due_account_id)
   const kycApproved = kyc === 'approved'
   const verified = kycApproved && tosAccepted
-  const hasPendingRail =
-    endorsements.some((e) => isEndorsementPending(e.status)) ||
-    accounts.some((a) => a.status === 'pending') ||
-    tasks.length > 0
+  const reload = fetchSnapshot
 
-  const { run: reload } = useAutoSync(fetchSnapshot, {
-    hasCache: Boolean(initialCache),
-    intervalMs: 60_000,
-    pollEnabled: hasDueAccount && (!verified || hasPendingRail),
+  useRefresh(fetchSnapshot, {
+    awaitingReturnRef,
+    onReturnParam: 'returned',
+    replacePath: '/kyc',
   })
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    if (params.has('returned')) {
-      window.history.replaceState({}, '', '/kyc')
-      void reload(true, true)
-    }
-
-    const syncOnReturn = () => {
-      if (document.visibilityState === 'visible' && awaitingReturnRef.current) {
-        awaitingReturnRef.current = false
-        void reload(true, true)
-      }
-    }
-
-    window.addEventListener('focus', syncOnReturn)
-    document.addEventListener('visibilitychange', syncOnReturn)
-    return () => {
-      window.removeEventListener('focus', syncOnReturn)
-      document.removeEventListener('visibilitychange', syncOnReturn)
-    }
-  }, [reload])
 
   async function runAction(key: string, fn: () => Promise<void>, fallbackError: string) {
     setNotice(null)
@@ -233,7 +204,7 @@ export function useKycWorkspace(userId: string) {
           message: 'Verification link could not be opened — allow popups and try again.',
         })
       }
-      await reload(true, true)
+      await reload()
       return
     }
     if (res.status === 'approved') {
@@ -241,11 +212,11 @@ export function useKycWorkspace(userId: string) {
         await options.onApproved()
       }
       setNotice({ kind: 'success', message: options.approvedMessage })
-      await reload(true, true)
+      await reload()
       return
     }
     setNotice({ kind: 'success', message: options.requestedMessage })
-    await reload(true, true)
+    await reload()
   }
 
   async function handleStartOnboarding(payload: {
@@ -271,7 +242,7 @@ export function useKycWorkspace(userId: string) {
           kind: 'success',
           message: 'Account created — complete Terms of Service and identity check.',
         })
-        await reload(true, true)
+        await reload()
       },
       'Failed to start onboarding.',
     )
@@ -333,7 +304,7 @@ export function useKycWorkspace(userId: string) {
         } catch (err) {
           if (err instanceof ApiError && err.code === 'submission_not_open') {
             setNotice({ kind: 'info', message: err.message })
-            await reload(true, true)
+            await reload()
             return
           }
           throw err
@@ -349,7 +320,7 @@ export function useKycWorkspace(userId: string) {
       async () => {
         await sandboxApproveKyc()
         setNotice({ kind: 'success', message: 'Sandbox KYC approved — status synced.' })
-        await reload(true, true)
+        await reload()
       },
       'Sandbox approval failed.',
     )
@@ -392,7 +363,7 @@ export function useKycWorkspace(userId: string) {
       async () => {
         await linkExternalWallet({ ...payload, address: addr })
         setNotice({ kind: 'success', message: 'External wallet linked.' })
-        await reload(true, true)
+        await reload()
         ok = true
       },
       'Failed to link wallet.',
@@ -472,7 +443,7 @@ export function useKycWorkspace(userId: string) {
         currency_out: rail.currency_out,
       })
       setNotice({ kind: 'success', message: `${meta.title} opened.` })
-      await reload(true, true)
+      await reload()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'endorsement_required') {
         const missing = (err.fields?.missing_endorsements as string[] | undefined) ?? []

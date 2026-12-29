@@ -98,9 +98,9 @@ export function KycPage({ session }: { session: AuthSession }) {
                 <div
                   className={`flex w-full items-center gap-2 rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap sm:w-auto ${
                     step.done
-                      ? 'bg-[#D6F5C0] text-[#2E5B12]'
+                      ? 'bg-[#D6F5C0] text-[#2E5B12] dark:border dark:border-lime/30 dark:bg-lime/15 dark:text-lime'
                       : step.current
-                        ? 'bg-[#163300] text-[#9FE870]'
+                        ? 'bg-[#163300] text-[#9FE870] dark:bg-lime dark:text-on-lime'
                         : 'border border-line bg-fog text-muted'
                   }`}
                 >
@@ -120,7 +120,7 @@ export function KycPage({ session }: { session: AuthSession }) {
             Couldn&apos;t load your onboarding state.
             <button
               type="button"
-              onClick={() => void reload(true, true)}
+              onClick={() => void reload()}
               className="font-bold text-moss underline underline-offset-2 dark:text-lime"
             >
               Retry
@@ -131,7 +131,7 @@ export function KycPage({ session }: { session: AuthSession }) {
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <div className="min-w-0 space-y-6">
             {loading ? (
-              <div className="rounded-3xl border border-line bg-paper p-6">
+              <div className="rounded-2xl border border-line bg-paper p-6">
                 <div className="h-5 w-48 animate-pulse rounded-full bg-fog" />
                 <div className="mt-3 h-4 w-72 animate-pulse rounded-full bg-fog" />
                 <div className="mt-6 h-11 w-full animate-pulse rounded-2xl bg-fog" />

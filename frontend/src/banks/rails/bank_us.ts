@@ -18,7 +18,7 @@ export const bankUsRail: BankRailDefinition = {
     shortTitle: 'US Checking',
     title: 'US Checking (USD)',
     railLabel: 'ACH · Wire',
-    subtitle: 'ACH & Wire · settles to Base USDC',
+    subtitle: 'ACH & Wire · settles to your wallet',
     rails: ['ACH', 'Wire'],
   },
   recipientFields: [

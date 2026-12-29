@@ -16,15 +16,15 @@ const CORRIDORS = [
     from: 'EUR',
     to: 'USDC',
     amount: '$10,852.00',
-    rail: 'Named EUR IBAN → Base',
+    rail: 'Named EUR IBAN → Wallet',
   },
   {
-    id: 'usd-base',
-    label: 'USD → Base',
+    id: 'usd-wallet',
+    label: 'USD → USDC',
     from: 'USD',
-    to: 'Base',
+    to: 'USDC',
     amount: '$25,000.00',
-    rail: 'US Checking → 0x MPC Vault',
+    rail: 'US Checking → Self-Custody Wallet',
   },
 ] as const
 
@@ -109,7 +109,7 @@ export function CorridorGlobe() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#C9E3AE] sm:text-base">
               Collect locally via ACH, Fedwire, and SEPA Instant in your legal name, then settle
-              into Base USDC, EURC, or vendor payouts.
+              into USDC, USDT, or vendor payouts.
             </p>
           </div>
 

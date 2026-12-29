@@ -6,8 +6,8 @@ import type { OnboardingAccountResponse, OnboardingStatus } from '../../types/mo
 import type { AccountType } from '../../types/user'
 import { apiRequest } from './client'
 
-export async function getOnboardingStatus(sync = false): Promise<OnboardingStatus> {
-  return apiRequest<OnboardingStatus>(`/api/onboarding/status?sync=${sync}`)
+export async function getOnboardingStatus(): Promise<OnboardingStatus> {
+  return apiRequest<OnboardingStatus>('/api/onboarding/status')
 }
 
 export async function createOnboardingAccount(payload: {

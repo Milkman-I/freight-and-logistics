@@ -38,12 +38,12 @@ type BalanceEntry = {
   amount?: string | number
 }
 
-export async function fetchDashboardMoney(sync = false): Promise<DashboardMoney> {
+export async function fetchDashboardMoney(): Promise<DashboardMoney> {
   const [wallets, accounts, transfers, recipients] = await Promise.all([
-    listWallets(sync).catch(swallowOnboardingPending<WalletRow[]>([])),
-    listVirtualAccounts(sync).catch(swallowOnboardingPending<VirtualAccountRow[]>([])),
-    listTransfers(sync).catch(swallowOnboardingPending<TransferRow[]>([])),
-    listRecipients(sync).catch(swallowOnboardingPending<RecipientRow[]>([])),
+    listWallets().catch(swallowOnboardingPending<WalletRow[]>([])),
+    listVirtualAccounts().catch(swallowOnboardingPending<VirtualAccountRow[]>([])),
+    listTransfers().catch(swallowOnboardingPending<TransferRow[]>([])),
+    listRecipients().catch(swallowOnboardingPending<RecipientRow[]>([])),
   ])
 
   const balanceMap: Record<string, number> = {}

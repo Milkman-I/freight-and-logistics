@@ -51,6 +51,7 @@ export function AccountDetails({
   onToggle,
   onOpenKyc,
   onRefresh,
+  refreshingAccountId,
   onCheckMicroDeposits,
 }: {
   accounts: VirtualAccountRow[]
@@ -59,6 +60,7 @@ export function AccountDetails({
   onToggle: () => void
   onOpenKyc: () => void
   onRefresh?: (accountId: string) => void
+  refreshingAccountId?: string | null
   onCheckMicroDeposits?: (accountId: string) => void
 }) {
   const visibleAccounts = accounts.filter((a) => a.status !== 'deactivated' && a.status !== 'failed')
@@ -131,10 +133,11 @@ export function AccountDetails({
                     {acc.status === 'pending' && onRefresh && (
                       <button
                         type="button"
+                        disabled={refreshingAccountId === acc.id}
                         onClick={() => onRefresh(acc.id)}
-                        className="text-[11px] font-bold text-moss underline underline-offset-2 dark:text-lime"
+                        className="text-[11px] font-bold text-moss underline underline-offset-2 disabled:opacity-50 dark:text-lime"
                       >
-                        Refresh
+                        {refreshingAccountId === acc.id ? 'Checking…' : 'Check status'}
                       </button>
                     )}
                     {showDetails && acc.status === 'active' && onCheckMicroDeposits && (

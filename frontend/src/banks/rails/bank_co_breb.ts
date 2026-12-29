@@ -16,7 +16,7 @@ export const bankCoBrebRail: BankRailDefinition = {
     shortTitle: 'Colombia',
     title: 'Colombia Account (COP)',
     railLabel: 'Bre-B',
-    subtitle: 'Bre-B local rail · settles to Base USDC',
+    subtitle: 'Bre-B local rail · settles to your wallet',
     rails: ['Bre-B'],
   },
   recipientFields: [{ key: 'account', placeholder: 'Bre-B key' }],

@@ -17,7 +17,7 @@ export const bankMexicoRail: BankRailDefinition = {
     shortTitle: 'Mexico',
     title: 'Mexico Account (MXN)',
     railLabel: 'SPEI',
-    subtitle: 'SPEI CLABE · settles to Base USDC',
+    subtitle: 'SPEI CLABE · settles to your wallet',
     rails: ['SPEI'],
   },
   recipientFields: [{ key: 'account', placeholder: 'SPEI CLABE (18 digits)' }],

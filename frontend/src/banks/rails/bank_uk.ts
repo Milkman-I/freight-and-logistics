@@ -17,7 +17,7 @@ export const bankUkRail: BankRailDefinition = {
     shortTitle: 'UK Account',
     title: 'UK Account (GBP)',
     railLabel: 'Faster Payments',
-    subtitle: 'Faster Payments · settles to Base USDC',
+    subtitle: 'Faster Payments · settles to your wallet',
     rails: ['Faster Payments'],
   },
   recipientFields: [

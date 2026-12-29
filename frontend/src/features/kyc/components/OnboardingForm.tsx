@@ -3,7 +3,14 @@
    ============================================================ */
 
 import { useEffect, useState } from 'react'
-import { FieldLabel, PillButton, SectionCard, Select, TextInput } from '../../../components/ui'
+import {
+  FieldLabel,
+  PillButton,
+  SectionCard,
+  Select,
+  SlidingPill,
+  TextInput,
+} from '../../../components/ui'
 import { getCategories, getCountries } from '../../../services/api'
 import { readCache, writeCache } from '../../../services/cache'
 import type { MetaCategory, MetaCountry } from '../../../types/money'
@@ -109,22 +116,23 @@ export function OnboardingForm({
       title="Create verification profile"
       subtitle="Choose personal KYC or company KYB onboarding."
       action={
-        <div className="inline-flex rounded-full bg-[#163300] p-1">
-          {(['individual', 'business'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => handleTypeChange(t)}
-              className={`rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
-                accountType === t
-                  ? 'bg-[#9FE870] text-[#163300]'
-                  : 'text-[#E9F5DF] hover:text-[#9FE870]'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        <SlidingPill
+          activeId={accountType}
+          ariaLabel="Verification type"
+          itemClassName="!py-1.5"
+          items={[
+            {
+              id: 'individual',
+              label: 'individual',
+              onClick: () => handleTypeChange('individual'),
+            },
+            {
+              id: 'business',
+              label: 'business',
+              onClick: () => handleTypeChange('business'),
+            },
+          ]}
+        />
       }
     >
       <form

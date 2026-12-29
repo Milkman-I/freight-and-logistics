@@ -6,16 +6,10 @@
 import { useEffect, useState } from 'react'
 import { Icon, ICONS } from '../../../components/icons'
 import { NoticeBanner } from '../../../components/ui'
+import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import { getTransferFundingAddress } from '../../../services/api'
 import type { CreateTransferResponse, TransferRow } from '../../../types/money'
 import { SendResultView } from './SendResultView'
-
-export function canShowFundingInstructions(t: TransferRow): boolean {
-  if (t.status !== 'awaiting_funds' || t.direction !== 'out') return false
-  if (!t.expires_at) return true
-  const expiresMs = Date.parse(t.expires_at)
-  return Number.isNaN(expiresMs) || expiresMs > Date.now()
-}
 
 export function TransferInstructionsModal({
   transfer,
@@ -24,43 +18,44 @@ export function TransferInstructionsModal({
   transfer: TransferRow
   onClose: () => void
 }) {
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [fundingAddress, setFundingAddress] = useState<{
-    address?: string
-    details?: { address?: string; schema?: string }
-    source_amount?: string | null
-    destination_amount?: string | null
-  } | null>(null)
+  const [state, setState] = useState<{
+    transferId: string | null
+    error: string | null
+    fundingAddress: {
+      address?: string
+      details?: { address?: string; schema?: string }
+      source_amount?: string | null
+      destination_amount?: string | null
+    } | null
+  }>({ transferId: null, error: null, fundingAddress: null })
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  useEscapeKey(onClose)
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
     getTransferFundingAddress(transfer.id)
       .then((res) => {
-        if (!cancelled) setFundingAddress(res)
+        if (!cancelled) {
+          setState({ transferId: transfer.id, error: null, fundingAddress: res })
+        }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Could not load payment instructions.')
+          setState({
+            transferId: transfer.id,
+            error: err instanceof Error ? err.message : 'Could not load payment instructions.',
+            fundingAddress: null,
+          })
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
       })
     return () => {
       cancelled = true
     }
   }, [transfer.id])
+
+  const loading = state.transferId !== transfer.id
+  const error = loading ? null : state.error
+  const fundingAddress = loading ? null : state.fundingAddress
 
   const result: CreateTransferResponse = {
     transfer,
@@ -76,15 +71,12 @@ export function TransferInstructionsModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-line bg-paper p-6 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-paper p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight text-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-moss dark:bg-lime" />
-              Payment instructions
-            </h2>
+            <h2 className="text-lg font-black tracking-tight text-ink">Payment instructions</h2>
             <p className="mt-0.5 text-xs text-muted">
               Transfer ID: <span className="font-mono">{transfer.due_transfer_id}</span>
             </p>

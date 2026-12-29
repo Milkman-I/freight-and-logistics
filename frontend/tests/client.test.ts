@@ -4,15 +4,15 @@ import {
   setAuthSession,
   syncAuthSessionFromStorage,
   type AuthSession,
-} from '../auth'
-import type { UserProfile } from '../../types/user'
+} from '../src/services/auth'
+import type { UserProfile } from '../src/types/user'
 import {
   ApiError,
   apiRequest,
   extractList,
   isOnboardingNotStartedError,
   parseApiError,
-} from './client'
+} from '../src/services/api/client'
 
 const mockUser: UserProfile = {
   id: 'u-1',

@@ -5,8 +5,8 @@
 import type { WalletRow } from '../../types/money'
 import { apiRequest } from './client'
 
-export async function listWallets(sync = false): Promise<WalletRow[]> {
-  const res = await apiRequest<{ wallets: WalletRow[] }>(`/api/wallets?sync=${sync}`)
+export async function listWallets(): Promise<WalletRow[]> {
+  const res = await apiRequest<{ wallets: WalletRow[] }>('/api/wallets')
   return res.wallets ?? []
 }
 

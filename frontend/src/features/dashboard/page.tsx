@@ -1,6 +1,6 @@
 /*
   features/dashboard — treasury workspace wired to FastAPI Auth & API
-  with instant cache hydration and background auto-sync.
+  with instant cache hydration.
 */
 
 import { useEffect, useState } from 'react'
@@ -9,10 +9,7 @@ import { Icon, ICONS } from '../../components/icons'
 import { AppRail } from '../../components/layout/AppRail'
 import {
   BlockedAccountCard,
-  InlinePageLoader,
   Kicker,
-  LivePill,
-  PillButton,
   useNoticeToast,
 } from '../../components/ui'
 import type { AuthSession } from '../../services/auth'
@@ -45,7 +42,7 @@ export function Dashboard({ session }: { session: AuthSession }) {
     txns,
     recipients,
     loading,
-    syncing,
+    refreshingAccountId,
     notice,
     setNotice,
     reload,
@@ -93,7 +90,23 @@ export function Dashboard({ session }: { session: AuthSession }) {
     return (
       <div className="min-h-screen bg-paper pb-24 text-ink md:pb-14">
         <AppRail active="home" />
-        <InlinePageLoader />
+        <div className="mx-auto max-w-7xl px-5 pt-8 md:px-8">
+          <div className="border-b border-line pb-7">
+            <div className="h-5 w-32 animate-pulse rounded-full bg-fog" />
+            <div className="mt-3 h-9 w-56 animate-pulse rounded-xl bg-fog" />
+            <div className="mt-2 h-4 w-72 animate-pulse rounded-full bg-fog" />
+          </div>
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_390px]">
+            <div className="space-y-5">
+              <div className="h-44 animate-pulse rounded-2xl border border-line bg-fog/60" />
+              <div className="h-56 animate-pulse rounded-2xl border border-line bg-fog/60" />
+            </div>
+            <div className="space-y-5">
+              <div className="h-64 animate-pulse rounded-2xl border border-line bg-fog/60" />
+              <div className="h-40 animate-pulse rounded-2xl border border-line bg-fog/60" />
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -120,8 +133,6 @@ export function Dashboard({ session }: { session: AuthSession }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <LivePill syncing={syncing} />
-
             <div className="relative hidden sm:block">
               <Icon
                 d={ICONS.search}
@@ -135,8 +146,6 @@ export function Dashboard({ session }: { session: AuthSession }) {
                 className="h-11 w-56 rounded-full border border-line bg-fog pl-10 pr-4 text-sm text-ink outline-none placeholder:text-muted focus:border-moss focus:bg-paper"
               />
             </div>
-
-            {isVerified && <PillButton onClick={() => setShowSend(true)}>Send money</PillButton>}
           </div>
         </div>
 
@@ -202,6 +211,7 @@ export function Dashboard({ session }: { session: AuthSession }) {
               onToggle={() => setShowDetails(!showDetails)}
               onOpenKyc={openKyc}
               onRefresh={(id) => void handleRefreshAccount(id)}
+              refreshingAccountId={refreshingAccountId}
               onCheckMicroDeposits={(id) => void handleCheckMicroDeposits(id)}
             />
 
@@ -217,7 +227,7 @@ export function Dashboard({ session }: { session: AuthSession }) {
           settlementRail={payoutRail}
           settlementCurrency={payoutCurrency}
           onClose={() => setShowSend(false)}
-          onCreated={() => reload(true, true)}
+          onCreated={reload}
         />
       )}
     </div>

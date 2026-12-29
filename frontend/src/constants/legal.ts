@@ -37,14 +37,14 @@ export const TERMS: LegalDoc = {
     {
       title: '4. Your account',
       body: [
-        'You are responsible for maintaining the confidentiality of your sign-in credentials and passkeys, and for all activity that occurs under your account. Notify us immediately at mohamed@freightandlogistics.online if you suspect unauthorized access.',
+        'You are responsible for maintaining the confidentiality of your sign-in credentials, and for all activity that occurs under your account. Notify us immediately at mohamed@freightandlogistics.online if you suspect unauthorized access.',
         'Dedicated US routing/account numbers and European IBANs issued to you remain the property of the issuing partner institution. You may not use the account details for unlawful activity, gambling where prohibited, or processing payments on behalf of third parties.',
       ],
     },
     {
       title: '5. Receiving money',
       body: [
-        'Incoming funds (ACH, Wire, and SEPA) are converted into stablecoins through our payments provider and settled to your Base MPC Vault or designated external wallet — usually within minutes of confirmation on the applicable rail, subject to networks outside our reasonable control.',
+        'Incoming funds (ACH, Wire, and SEPA) are converted into stablecoins through our payments provider and settled to your designated external wallet — usually within minutes of confirmation on the applicable rail, subject to networks outside our reasonable control.',
         'You must ensure the wallet address you designate is correct and belongs to you. Once funds have been swept to that address, recovery of funds sent to an incorrect or foreign destination cannot be guaranteed.',
       ],
     },

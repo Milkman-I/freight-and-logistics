@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { isBlockedProfile, isEndorsementFailed, isEndorsementPending, statusTone } from './status'
-import type { UserProfile } from '../types/user'
+import {
+  isBlockedProfile,
+  isEndorsementFailed,
+  isEndorsementPending,
+  statusTone,
+} from '../src/utils/status'
+import type { UserProfile } from '../src/types/user'
 
 const makeProfile = (status: UserProfile['status']): UserProfile => ({
   id: 'u-1',

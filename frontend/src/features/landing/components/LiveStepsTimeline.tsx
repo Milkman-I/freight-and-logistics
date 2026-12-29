@@ -9,17 +9,17 @@ export function LiveStepsTimeline() {
   return (
     <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
       <div className="text-center">
-        <h2 className="text-3xl font-bold tracking-tight text-[#163300] sm:text-5xl">
+        <h2 className="text-3xl font-bold tracking-tight text-ink sm:text-5xl">
           Live in four steps
         </h2>
-        <p className="mx-auto mt-3 max-w-md text-sm text-[#45553B] sm:text-base">
+        <p className="mx-auto mt-3 max-w-md text-sm text-muted sm:text-base">
           What happens between creating your account and your first settled payment.
         </p>
       </div>
 
       {/* Floating step preview card */}
       <div className="mx-auto mt-12 flex max-w-md flex-col items-center">
-        <div className="w-full rounded-3xl border border-[#33461F] bg-[#12260A] p-5 text-left text-[#F4FAEB] shadow-xl">
+        <div className="w-full rounded-2xl border border-[#33461F] bg-[#12260A] p-5 text-left text-[#F4FAEB] shadow-xl">
           <div className="flex items-center justify-between text-xs text-[#A9BCA0]">
             <div className="flex gap-1.5">
               <span className="h-2 w-2 rounded-full bg-[#33461F]" />
@@ -46,7 +46,7 @@ export function LiveStepsTimeline() {
       <div className="relative mt-14 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
         <div
           aria-hidden
-          className="absolute left-0 right-0 top-2.5 hidden h-0.5 bg-[#E6EAE4] lg:block"
+          className="absolute left-0 right-0 top-2.5 hidden h-0.5 bg-line lg:block"
         />
         {LIVE_STEPS.map((step, idx) => {
           const active = idx === activeStepIdx
@@ -61,27 +61,27 @@ export function LiveStepsTimeline() {
               <span
                 className={`relative z-10 flex h-5 w-5 items-center justify-center rounded-full border-2 transition-colors ${
                   active
-                    ? 'scale-110 border-[#5B8A1E] bg-[#9FE870]'
+                    ? 'scale-110 border-moss bg-lime'
                     : completed
-                      ? 'border-[#5B8A1E] bg-[#163300]'
-                      : 'border-[#E6EAE4] bg-[#FDFDFC]'
+                      ? 'border-moss bg-[#163300] dark:border-lime dark:bg-lime'
+                      : 'border-line bg-paper'
                 }`}
               >
                 {completed && !active && (
-                  <Icon d={ICONS.check} className="h-3 w-3 text-[#9FE870]" />
+                  <Icon d={ICONS.check} className="h-3 w-3 text-[#9FE870] dark:text-on-lime" />
                 )}
               </span>
-              <span className="mt-4 font-mono text-xs font-bold text-[#5B8A1E]">{step.step}</span>
+              <span className="mt-4 font-mono text-xs font-bold text-moss dark:text-lime">
+                {step.step}
+              </span>
               <h3
                 className={`mt-1 text-base font-bold tracking-tight ${
-                  active ? 'text-[#163300]' : 'text-[#45553B]'
+                  active ? 'text-ink' : 'text-muted'
                 }`}
               >
                 {step.title}
               </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#45553B] sm:text-sm">
-                {step.body}
-              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted sm:text-sm">{step.body}</p>
             </button>
           )
         })}

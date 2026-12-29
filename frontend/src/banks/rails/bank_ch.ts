@@ -17,7 +17,7 @@ export const bankChRail: BankRailDefinition = {
     shortTitle: 'Switzerland',
     title: 'Swiss Account (CHF)',
     railLabel: 'SIC',
-    subtitle: 'Swiss SIC · settles to Base USDC',
+    subtitle: 'Swiss SIC · settles to your wallet',
     rails: ['SIC'],
   },
   recipientFields: [{ key: 'iban', placeholder: 'Swiss IBAN (e.g. CH93...)' }],
