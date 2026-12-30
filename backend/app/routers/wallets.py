@@ -39,3 +39,23 @@ async def get_wallet_balance(
 ) -> JsonValue:
     """Fetch balances for a linked wallet."""
     return await svc.get_wallet_balance(user, wallet_id)
+
+
+@router.patch("/{wallet_id:uuid}/primary", response_model=WalletResponse)
+async def set_primary_wallet(
+    wallet_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[WalletService, Depends(get_wallet_service)],
+) -> WalletResponse:
+    """Promote an existing owned wallet to primary."""
+    return await svc.set_primary_wallet(user, wallet_id)
+
+
+@router.delete("/{wallet_id:uuid}", response_model=WalletResponse)
+async def delete_wallet(
+    wallet_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[WalletService, Depends(get_wallet_service)],
+) -> WalletResponse:
+    """Delete a stored wallet from the user's account."""
+    return await svc.delete_wallet(user, wallet_id)

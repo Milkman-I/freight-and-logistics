@@ -1,7 +1,12 @@
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 from uuid import UUID
+from weakref import WeakValueDictionary
+
+import httpx
 
 from app.clients.due import DueClient, extract_items, get_due_client, require_field
 from app.config import Settings, get_settings
@@ -14,19 +19,18 @@ from app.core.enums import (
     TransferStatus,
     WalletKind,
 )
-from app.core.errors import ConflictError, NotFoundError, TransferLimitError
+from app.core.errors import AppError, ConflictError, NotFoundError, TransferLimitError
 from app.db.models import Recipient, Transfer, Wallet
 from app.db.recipients import get_user_recipient
 from app.db.transfers import (
     get_user_transfer,
     get_user_transfer_by_external_id,
-    list_user_limit_rejected_due_ids,
-    list_user_outbound_transfers_since,
+    is_transfer_limit_rejected,
+    list_user_active_outbound_amounts_since,
     list_user_transfers,
     save_transfer,
 )
-from app.db.virtual_accounts import list_user_virtual_accounts
-from app.db.wallets import list_user_wallets
+from app.db.virtual_accounts import get_va_wallet_sweep_info
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.transfers import (
@@ -42,12 +46,26 @@ from app.services.pricing import (
     build_quote_body,
     compute_usd_amount,
     decode_quote_claims,
-    get_user_fee,
 )
 from app.services.wallets import WalletService
 from app.utils.datetime import parse_iso_datetime
 from app.utils.money import get_transfer_fee, parse_amount
 
+logger = logging.getLogger(__name__)
+
+_USER_TRANSFER_LOCKS: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
+
+
+def _get_user_transfer_lock(user_id: UUID) -> asyncio.Lock:
+    """Return a per-user async lock that auto-evicts from memory when idle."""
+    lock = _USER_TRANSFER_LOCKS.get(user_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _USER_TRANSFER_LOCKS[user_id] = lock
+    return lock
+
+
+_USD_EQUIVALENT_CURRENCIES: frozenset[str] = frozenset({"USD", "USDC", "USDT"})
 _EXCLUDED_LIMIT_STATUSES: frozenset[str] = frozenset(
     {
         TransferStatus.FAILED,
@@ -141,19 +159,21 @@ class TransferService:
             return
 
         since = datetime.now(UTC) - timedelta(hours=24)
-        rows = await list_user_outbound_transfers_since(
+        rows = await list_user_active_outbound_amounts_since(
             user_id,
             since,
+            excluded_statuses=_EXCLUDED_LIMIT_STATUSES,
             exclude_transfer_id=exclude_transfer_id,
         )
-        used_usd = sum(
-            (
-                r.usd_equivalent
-                for r in rows
-                if r.status not in _EXCLUDED_LIMIT_STATUSES and r.usd_equivalent is not None
-            ),
-            Decimal(0),
-        )
+        used_usd = Decimal(0)
+        for amount, currency, usd_eq in rows:
+            if usd_eq is not None:
+                used_usd += usd_eq
+            elif currency.upper() in _USD_EQUIVALENT_CURRENCIES:
+                used_usd += amount
+            elif amount > 0:
+                used_usd += await compute_usd_amount(amount, currency, self._due)
+
         if used_usd + usd_amount > self._settings.daily_transfer_limit_usd:
             raise TransferLimitError(
                 429,
@@ -182,21 +202,6 @@ class TransferService:
                 await self._check_transfer_limits(user_id, usd_amount)
                 return usd_amount
         return None
-
-    async def _load_va_sweep_map(self, user_id: UUID) -> dict[str, tuple[UUID, str]]:
-        """Build a lookup of due_va_id -> (wallet_id, category) for user inbound sweeps."""
-        vas = await list_user_virtual_accounts(user_id)
-        wallets = await list_user_wallets(user_id)
-        wallet_kinds = {w.id: w.kind for w in wallets}
-        sweep_map: dict[str, tuple[UUID, str]] = {}
-        for va in vas:
-            if not va.due_va_id or va.wallet_id is None:
-                continue
-            category = (
-                "external_sweep" if wallet_kinds.get(va.wallet_id) == WalletKind.EXTERNAL else ""
-            )
-            sweep_map[va.due_va_id] = (va.wallet_id, category)
-        return sweep_map
 
     async def upsert_transfer(
         self,
@@ -258,8 +263,9 @@ class TransferService:
     ) -> Transfer:
         """Upsert a transfer from a Due webhook, preserving LIMIT_REJECTED and VA sweeps."""
         due_id = str(require_field(transfer, "id", context="webhook transfer"))
-        rejected_due_ids = await list_user_limit_rejected_due_ids(user_id)
-        if due_id in rejected_due_ids and transfer.get("status") == TransferStatus.AWAITING_FUNDS:
+        if transfer.get("status") == TransferStatus.AWAITING_FUNDS and (
+            await is_transfer_limit_rejected(user_id, due_id)
+        ):
             transfer = {**transfer, "status": TransferStatus.LIMIT_REJECTED}
 
         raw_src = transfer.get("source")
@@ -271,14 +277,33 @@ class TransferService:
         wallet_id: UUID | None = None
         category = ""
         if va_id:
-            sweep_map = await self._load_va_sweep_map(user_id)
-            wallet_id, category = sweep_map.get(str(va_id), (None, ""))
+            sweep_info = await get_va_wallet_sweep_info(user_id, str(va_id))
+            if sweep_info is not None:
+                wallet_id, wallet_kind = sweep_info
+                category = "external_sweep" if wallet_kind == WalletKind.EXTERNAL else ""
+
+        usd_equivalent: Decimal | None = None
+        status = str(transfer.get("status") or TransferStatus.AWAITING_FUNDS)
+        if direction == TransferDirection.OUT and status not in _EXCLUDED_LIMIT_STATUSES:
+            currency, amount = self._pick_transfer_amount(src, dst)
+            if currency in _USD_EQUIVALENT_CURRENCIES and amount > 0:
+                usd_equivalent = amount
+            elif amount > 0:
+                try:
+                    usd_equivalent = await self._resolve_transfer_usd(transfer)
+                except (AppError, httpx.HTTPError) as exc:
+                    logger.warning(
+                        "Could not compute USD equivalent for webhook transfer %s: %s",
+                        due_id,
+                        exc,
+                    )
 
         return await self.upsert_transfer(
             user_id,
             transfer,
             direction=direction,
             wallet_id=wallet_id,
+            usd_equivalent=usd_equivalent,
             category=category or None,
             source_updated_at=source_updated_at,
         )
@@ -294,11 +319,10 @@ class TransferService:
         require_verified: bool,
     ) -> JsonValue:
         if require_verified:
-            _, due_account_id = await require_verified_user(user, due=self._due)
+            profile, due_account_id = await require_verified_user(user, due=self._due)
         else:
-            _, due_account_id = await require_due_account(user)
-        fee_bps = await get_user_fee(user.id, self._settings)
-        body = build_quote_body(payload, self._settings, fee_bps=fee_bps)
+            profile, due_account_id = await require_due_account(user)
+        body = build_quote_body(payload, self._settings, fee_bps=profile.app_fee_bps)
         if is_quote:
             return await self._due.transfers.quote(due_account_id, body)
         return await self._due.transfers.estimate(due_account_id, body)
@@ -572,36 +596,48 @@ class TransferService:
             else None
         )
 
-        existing_tx = await get_user_transfer_by_external_id(user.id, payload.external_id)
-        if existing_tx is not None:
-            return await self._replay_existing_transfer(
+        async with _get_user_transfer_lock(user.id):
+            existing_tx = await get_user_transfer_by_external_id(user.id, payload.external_id)
+            if existing_tx is not None:
+                return await self._replay_existing_transfer(
+                    user_id=user.id,
+                    due_account_id=due_account_id,
+                    existing_tx=existing_tx,
+                    wallet=wallet,
+                    fallback_recipient_id=payload.recipient_id,
+                    external_id=payload.external_id,
+                )
+
+            recipient = await get_user_recipient(user.id, payload.recipient_id, active_only=True)
+            if recipient is None:
+                raise NotFoundError("recipient_not_found", "Recipient not found or inactive.")
+
+            return await self._create_and_persist_transfer(
                 user_id=user.id,
+                payload=payload,
                 due_account_id=due_account_id,
-                existing_tx=existing_tx,
                 wallet=wallet,
-                fallback_recipient_id=payload.recipient_id,
-                external_id=payload.external_id,
+                recipient=recipient,
             )
-
-        recipient = await get_user_recipient(user.id, payload.recipient_id, active_only=True)
-        if recipient is None:
-            raise NotFoundError("recipient_not_found", "Recipient not found or inactive.")
-
-        return await self._create_and_persist_transfer(
-            user_id=user.id,
-            payload=payload,
-            due_account_id=due_account_id,
-            wallet=wallet,
-            recipient=recipient,
-        )
 
     async def list_transfers(
         self,
         user: CurrentUser,
+        *,
+        limit: int = 200,
+        offset: int = 0,
+        direction: TransferDirection | None = None,
+        status: str | None = None,
     ) -> list[TransferResponse]:
-        """List stored transfers for the user from PostgreSQL."""
+        """List stored transfers for the user from PostgreSQL with optional filters."""
         await require_due_account(user)
-        rows = await list_user_transfers(user.id)
+        rows = await list_user_transfers(
+            user.id,
+            limit=limit,
+            offset=offset,
+            direction=direction.value if direction is not None else None,
+            status=status.strip() if status and status.strip() else None,
+        )
         return [TransferResponse.model_validate(r) for r in rows]
 
     async def get_transfer(

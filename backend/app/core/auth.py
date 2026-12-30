@@ -1,4 +1,5 @@
 import hmac
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -17,7 +18,7 @@ from app.core.errors import (
 )
 from app.core.security import decode_access_token
 from app.db.models import Profile
-from app.db.profiles import get_profile, update_profile
+from app.db.profiles import get_profile, update_profile, update_profile_if_newer
 from app.schemas.auth import CurrentUser
 from app.utils.datetime import parse_iso_datetime
 
@@ -96,6 +97,14 @@ async def get_user_profile(user_id: UUID) -> Profile:
     return profile
 
 
+async def require_active_user(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> CurrentUser:
+    """Ensure the authenticated JWT maps to an active (non-deactivated) profile."""
+    await get_user_profile(user.id)
+    return user
+
+
 async def get_optional_due_account_id(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> str | None:
@@ -127,18 +136,43 @@ async def sync_profile_from_due(
     *,
     due: DueClient | None = None,
 ) -> Profile:
-    """Fetch latest account state from Due, persist profile updates, and enforce active status."""
+    """Fetch latest account state from Due, persist newer updates, and enforce active status."""
+    fetch_started_at = datetime.now(UTC)
     account = await (due or get_due_client()).accounts.get(due_account_id)
     updates = extract_account_updates(account)
 
     if updates:
-        updated = await update_profile(user_id, **updates)
-        if updated is None:
+        kyc_updates = {k: v for k, v in updates.items() if k == "kyc_status"}
+        tos_updates = {
+            k: v
+            for k, v in updates.items()
+            if k in {"tos_status", "tos_token", "tos_link", "tos_accepted_at"}
+        }
+        other_updates = {
+            k: v for k, v in updates.items() if k not in kyc_updates and k not in tos_updates
+        }
+        profile: Profile | None = None
+        if kyc_updates:
+            profile = await update_profile_if_newer(
+                user_id,
+                event_field="last_kyc_event_at",
+                event_at=fetch_started_at,
+                **kyc_updates,
+            )
+        if tos_updates:
+            profile = await update_profile_if_newer(
+                user_id,
+                event_field="last_tos_event_at",
+                event_at=fetch_started_at,
+                **tos_updates,
+            )
+        if other_updates:
+            profile = await update_profile(user_id, **other_updates)
+        if profile is None:
             raise NotFoundError(
                 "profile_not_found",
                 "User profile does not exist.",
             )
-        profile = updated
     else:
         profile = await get_user_profile(user_id)
 

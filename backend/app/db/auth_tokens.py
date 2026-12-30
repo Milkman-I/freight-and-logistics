@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, delete, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import PasswordResetToken, Profile, RefreshToken
@@ -114,28 +115,59 @@ async def revoke_refresh_family(family_id: UUID) -> int:
     try:
         async with session_scope() as session:
             now = datetime.now(UTC)
-            revoked_ids = (
-                (
-                    await session.execute(
-                        update(RefreshToken)
-                        .where(
-                            RefreshToken.family_id == family_id,
-                            RefreshToken.revoked_at.is_(None),
-                        )
-                        .values(revoked_at=now)
-                        .returning(RefreshToken.id)
-                    )
+            result = await session.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.family_id == family_id,
+                    RefreshToken.revoked_at.is_(None),
                 )
-                .scalars()
-                .all()
+                .values(revoked_at=now)
             )
             await session.commit()
-            return len(revoked_ids)
+            return int(cast(CursorResult[Any], result).rowcount or 0)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def revoke_all_user_refresh_tokens(user_id: UUID) -> int:
+    """Revoke every active refresh token owned by user_id and return count revoked."""
+    try:
+        async with session_scope() as session:
+            now = datetime.now(UTC)
+            result = await session.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.user_id == user_id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await session.commit()
+            return int(cast(CursorResult[Any], result).rowcount or 0)
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
 
 
 # --- Password Reset Tokens ---
+
+
+async def invalidate_user_password_reset_tokens(user_id: UUID) -> int:
+    """Mark all unused password reset tokens for user_id as used."""
+    try:
+        async with session_scope() as session:
+            now = datetime.now(UTC)
+            result = await session.execute(
+                update(PasswordResetToken)
+                .where(
+                    PasswordResetToken.user_id == user_id,
+                    PasswordResetToken.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+            await session.commit()
+            return int(cast(CursorResult[Any], result).rowcount or 0)
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
 async def create_password_reset_token(
@@ -224,5 +256,67 @@ async def consume_password_reset_and_set_password(
             await session.commit()
             await session.refresh(profile)
             return profile
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def update_password_and_revoke_sessions(
+    user_id: UUID,
+    *,
+    new_password_hash: str,
+) -> Profile | None:
+    """Atomically update a user's password hash and revoke all existing refresh tokens."""
+    try:
+        async with session_scope() as session:
+            profile = await session.get(Profile, user_id)
+            if profile is None:
+                return None
+            now = datetime.now(UTC)
+            profile.password_hash = new_password_hash
+            profile.must_reset_password = False
+            profile.updated_at = now
+            await session.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.user_id == user_id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await session.commit()
+            await session.refresh(profile)
+            return profile
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+# --- Retention Cleanup ---
+
+
+async def prune_expired_auth_tokens(older_than: datetime) -> int:
+    """Delete expired or revoked refresh and password-reset tokens older than cutoff."""
+    cutoff = ensure_utc(older_than)
+    try:
+        async with session_scope() as session:
+            res_refresh = await session.execute(
+                delete(RefreshToken).where(
+                    or_(
+                        RefreshToken.expires_at < cutoff,
+                        RefreshToken.revoked_at < cutoff,
+                    )
+                )
+            )
+            res_reset = await session.execute(
+                delete(PasswordResetToken).where(
+                    or_(
+                        PasswordResetToken.expires_at < cutoff,
+                        PasswordResetToken.used_at < cutoff,
+                    )
+                )
+            )
+            await session.commit()
+            return int(cast(CursorResult[Any], res_refresh).rowcount or 0) + int(
+                cast(CursorResult[Any], res_reset).rowcount or 0
+            )
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc

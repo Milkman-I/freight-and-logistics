@@ -2,16 +2,14 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-import httpx
-
 from app.config import Settings, get_settings
 from app.core.auth import map_due_kyc_status
-from app.core.enums import EndorsementStatus, TosStatus, UserStatus
+from app.core.enums import TosStatus, TransferDirection, UserStatus
 from app.core.errors import (
-    AppError,
     AuthenticationError,
     DueUpstreamError,
     InvalidInputError,
@@ -19,12 +17,17 @@ from app.core.errors import (
 )
 from app.core.security import verify_due_webhook_signature
 from app.db.compliance import save_endorsement
-from app.db.profiles import get_profile, get_profile_by_due_account, update_profile
-from app.db.webhooks import get_webhook_event, save_webhook_event
+from app.db.profiles import (
+    get_profile_by_due_account,
+    update_profile_if_newer,
+)
+from app.db.wallets import get_user_wallet_by_due_id
+from app.db.webhooks import claim_webhook_event, save_webhook_event
 from app.services.compliance import ComplianceService
 from app.services.transfers import TransferService
 from app.services.virtual_accounts import VirtualAccountService
-from app.utils.datetime import is_older_event, parse_iso_datetime
+from app.utils.datetime import parse_iso_datetime
+from app.utils.money import parse_amount
 
 logger = logging.getLogger(__name__)
 
@@ -87,9 +90,6 @@ class WebhookService:
         user_id = await self._resolve_user_id(data.get("id"))
         if user_id is None:
             return
-        existing = await get_profile(user_id)
-        if existing is not None and is_older_event(occurred_at, existing.last_tos_event_at):
-            return
         raw_tos = data.get("tos")
         tos_obj: dict[str, Any] = raw_tos if isinstance(raw_tos, dict) else {}
         updates: dict[str, Any] = {
@@ -97,15 +97,22 @@ class WebhookService:
             if tos_obj.get("status") != TosStatus.PENDING
             else TosStatus.PENDING.value,
         }
+        if tos_obj.get("token"):
+            updates["tos_token"] = str(tos_obj["token"])
+        if tos_obj.get("link"):
+            updates["tos_link"] = str(tos_obj["link"])
         accepted_at = parse_iso_datetime(tos_obj.get("acceptedAt"))
         if accepted_at is not None:
             updates["tos_accepted_at"] = accepted_at
-        if occurred_at is not None:
-            updates["last_tos_event_at"] = occurred_at
         acct_status = self._extract_account_status(data)
         if acct_status is not None:
             updates["status"] = acct_status
-        await update_profile(user_id, **updates)
+        await update_profile_if_newer(
+            user_id,
+            event_field="last_tos_event_at",
+            event_at=occurred_at,
+            **updates,
+        )
 
     async def _handle_kyc_status_changed(
         self, data: dict[str, Any], occurred_at: datetime | None
@@ -113,22 +120,22 @@ class WebhookService:
         user_id = await self._resolve_user_id(data.get("id"))
         if user_id is None:
             return
-        existing = await get_profile(user_id)
-        if existing is not None and is_older_event(occurred_at, existing.last_kyc_event_at):
-            return
         updates: dict[str, Any] = {}
         raw_kyc_obj = data.get("kyc")
         kyc_obj: dict[str, Any] = raw_kyc_obj if isinstance(raw_kyc_obj, dict) else {}
         raw_kyc = kyc_obj.get("status")
         if raw_kyc:
             updates["kyc_status"] = map_due_kyc_status(str(raw_kyc)).value
-        if occurred_at is not None:
-            updates["last_kyc_event_at"] = occurred_at
         acct_status = self._extract_account_status(data)
         if acct_status is not None:
             updates["status"] = acct_status
         if updates:
-            await update_profile(user_id, **updates)
+            await update_profile_if_newer(
+                user_id,
+                event_field="last_kyc_event_at",
+                event_at=occurred_at,
+                **updates,
+            )
 
     async def _handle_submission_event(
         self, data: dict[str, Any], occurred_at: datetime | None
@@ -152,11 +159,7 @@ class WebhookService:
         user_id = await self._resolve_user_id(endorsement.get("ownerId") or data.get("ownerId"))
         if not (user_id and code and raw_status):
             return
-        valid_statuses = {member.value for member in EndorsementStatus}
-        status_str = str(raw_status).strip().lower()
-        normalized = (
-            status_str if status_str in valid_statuses else EndorsementStatus.PROCESSING.value
-        )
+        normalized = ComplianceService.normalize_endorsement_status(raw_status).value
         await save_endorsement(
             user_id=user_id,
             code=code,
@@ -186,7 +189,59 @@ class WebhookService:
     ) -> None:
         raw_transfer = data.get("transfer")
         if isinstance(raw_transfer, dict):
-            await self._handle_transfer_status_changed(raw_transfer, occurred_at)
+            transfer_data = dict(raw_transfer)
+            if not transfer_data.get("ownerId") and data.get("ownerId"):
+                transfer_data["ownerId"] = data["ownerId"]
+            await self._handle_transfer_status_changed(transfer_data, occurred_at)
+            return
+
+        # Standalone confirmed transaction (no parent transfer object or transferId).
+        if data.get("transferId"):
+            return
+        raw_txn_id = data.get("id")
+        user_id = await self._resolve_user_id(data.get("ownerId"))
+        if user_id is None or not raw_txn_id:
+            return
+
+        txn_id = str(raw_txn_id)
+        due_transfer_id = txn_id if txn_id.startswith("txn_") else f"txn_{txn_id}"
+        currency = str(data.get("currency") or data.get("currencyCode") or "USDC").upper()
+        amount = parse_amount(data.get("amount"))
+        rail = str(data.get("rail") or "") or None
+        status = str(data.get("status") or "completed")
+
+        wallet_id: UUID | None = None
+        raw_wallet_id = data.get("walletId") or data.get("destinationWalletId")
+        if raw_wallet_id:
+            wallet = await get_user_wallet_by_due_id(user_id, str(raw_wallet_id))
+            if wallet is not None:
+                wallet_id = wallet.id
+
+        synthetic_transfer: dict[str, Any] = {
+            "id": due_transfer_id,
+            "status": status,
+            "source": {
+                "currency": currency,
+                "amount": str(amount),
+                "rail": rail,
+                "memo": data.get("memo") or data.get("reference") or "",
+            },
+            "destination": {
+                "currency": currency,
+                "amount": str(amount),
+                "rail": rail,
+            },
+        }
+        usd_equivalent: Decimal | None = amount if currency in {"USD", "USDC", "USDT"} else None
+        await self._transfers.upsert_transfer(
+            user_id,
+            synthetic_transfer,
+            direction=TransferDirection.IN,
+            wallet_id=wallet_id,
+            usd_equivalent=usd_equivalent,
+            category="onchain_deposit",
+            source_updated_at=occurred_at,
+        )
 
     # --- Public Webhook API ---
 
@@ -195,7 +250,7 @@ class WebhookService:
         raw_body: bytes,
         signature_hex: str,
     ) -> dict[str, Any]:
-        """Verify Ed25519 signature, deduplicate event ID, and persist newer Due state."""
+        """Verify Ed25519 signature, atomically deduplicate event ID, and persist newer state."""
         pem = self._settings.due_webhook_public_key_pem
         if not pem.strip():
             raise ServiceUnavailableError(
@@ -234,8 +289,15 @@ class WebhookService:
         attempted_at = parse_iso_datetime(event.get("attemptedAt"))
 
         if event_id:
-            seen = await get_webhook_event(event_id)
-            if seen is not None and seen.processed:
+            claimed, is_duplicate = await claim_webhook_event(
+                provider_event_id=event_id,
+                kind=event_type,
+                payload=event,
+                occurred_at=occurred_at,
+                attempted_at=attempted_at,
+                inflight_stale_seconds=self._settings.webhook_inflight_stale_seconds,
+            )
+            if not claimed and is_duplicate:
                 return {"received": True, "duplicate": True}
 
         error_note: str | None = None
@@ -243,9 +305,15 @@ class WebhookService:
         if handler is not None:
             try:
                 await handler(data, occurred_at)
-            except (AppError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-                error_note = str(exc)
-                logger.warning("Webhook handler failed for %s (%s): %s", event_type, event_id, exc)
+            except Exception as exc:
+                error_note = f"{type(exc).__name__}: {exc}"
+                logger.warning(
+                    "Webhook handler failed for %s (%s): %s",
+                    event_type,
+                    event_id,
+                    error_note,
+                    exc_info=exc,
+                )
 
         await save_webhook_event(
             kind=event_type,
@@ -258,7 +326,11 @@ class WebhookService:
         )
 
         if error_note is not None:
-            raise DueUpstreamError(500, "webhook_processing_failed", error_note)
+            raise DueUpstreamError(
+                500,
+                "webhook_processing_failed",
+                "Failed to process webhook event.",
+            )
 
         return {"received": True}
 

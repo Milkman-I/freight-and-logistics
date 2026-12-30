@@ -28,9 +28,17 @@ class DueHttp:
     MAX_RETRY_DELAY_SECONDS = 5.0
     DEFAULT_MAX_PAGES = 20
 
-    def __init__(self, *, base_url: str, api_key: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str | None = None,
+        timeout_seconds: float = 30.0,
+        connect_timeout_seconds: float = 10.0,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
+        self._timeout = httpx.Timeout(timeout_seconds, connect=connect_timeout_seconds)
         self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> Self:
@@ -100,7 +108,7 @@ class DueHttp:
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=self.HTTP_TIMEOUT, limits=self.HTTP_LIMITS)
+            self._client = httpx.AsyncClient(timeout=self._timeout, limits=self.HTTP_LIMITS)
         return self._client
 
     def _headers(self, *, account_id: str | None = None) -> dict[str, str]:

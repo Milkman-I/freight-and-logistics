@@ -31,12 +31,12 @@ backend/
 
 ### Why `app/services/` Uses OOP Classes with FastAPI `Depends(...)`
 Each domain module exposes a `*Service` class (`AuthService`, `TransferService`, `WalletService`, etc.) and a `get_<domain>_service()` dependency provider:
-- **Dependencies live once on `self`**: `self._due`, `self._vault`, `self._settings`, `self._email` are set in `__init__` instead of repeated `*, due=None, settings=None` kwargs on every method.
+- **Dependencies live once on `self`**: `self._due`, `self._settings`, `self._email` are set in `__init__` instead of repeated `*, due=None, settings=None` kwargs on every method.
 - **Easy testing**: Instantiate `TransferService(due=fake_due, settings=test_settings)` or override `get_<domain>_service` in FastAPI.
 - **Pure helpers stay functions**: `app/utils/` (`datetime.py`, `money.py`, `validation.py`), `app/core/security.py`, `app/services/pricing.py`, and `app/routers/` stay clean functions.
 - **Other classes**:
-  - External I/O wrappers (`DueClient`, `EmailClient`) and `SlidingWindowRateLimiter`
-  - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`)
+  - External I/O wrappers (`DueClient`, `DueHttp`, `EmailClient`) and `SlidingWindowRateLimiter`
+  - ORM models (`Base`, `Profile`, `RefreshToken`, `PasswordResetToken`, `Wallet`, `Endorsement`, `InformationRequest`, `ComplianceSubmission`, `VirtualAccount`, `Recipient`, `Transfer`, `WebhookEvent`)
   - Configuration & data contracts (`Settings`, Pydantic `BaseModel` schemas, `CurrentUser`)
   - Exceptions (`AppError`, `InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`)
 
@@ -54,7 +54,7 @@ Each domain module exposes a `*Service` class (`AuthService`, `TransferService`,
 | Constants & lookup maps | `UPPER_SNAKE_CASE` | `DUE_KYC_STATUS_MAP`, `_SUBMISSION_STATUS_ORDER`, `BANK_REGISTRY` |
 | Schemas & ORM models | `PascalCase` (`*Request` / `*Response` for API schemas) | `CreateTransferRequest`, `OnboardingStatusResponse`, `Profile`, `Transfer` |
 | Clients & exceptions | `PascalCase` | `DueClient`, `EmailClient`, `AppError`, `DueUpstreamError` |
-| Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth.py`, `test_recipients_and_transfers.py`, `test_migration_script.py` |
+| Test files & functions | `test_<area>.py` / `test_<behavior>` | `test_auth.py`, `test_recipients_and_transfers.py`, `test_webhooks.py` |
 
 ---
 
@@ -94,9 +94,9 @@ async def create_transfer(
   - Raise a typed `AppError` subclass (`InvalidInputError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `RateLimitError`, `TransferLimitError`, `ServiceUnavailableError`, `DatabaseError`, `DueUpstreamError`) instead of plain-string `HTTPException`.
   - Catch `SQLAlchemyError` in repository/service boundaries and map it via `translate_db_error(exc)` ([app/db/session.py](app/db/session.py)) so raw SQL details never leak to API clients.
 - **Idempotency & Due ↔ PostgreSQL sync**:
-  - Use `DueClient.post_or_recover(...)` ([app/clients/due.py](app/clients/due.py)) when a Due `POST` can return `409 Conflict` on retry so the existing Due resource is recovered via `GET` and persisted locally.
-  - Use repository upsert helpers (`save_*` in `app/db/*.py`) for Due-backed records (`wallets`, `virtual_accounts`, `recipients`, `transfers`, `endorsements`, `information_requests`, `compliance_submissions`).
-- **Shared helpers**: Reuse `extract_items` and `require_field` ([app/clients/due.py](app/clients/due.py)), `canonicalize_email` ([app/utils/validation.py](app/utils/validation.py)), and auth guards (`get_current_user`, `require_due_account`, `require_verified_user`, `get_optional_due_account_id` in [app/core/auth.py](app/core/auth.py)).
+  - Use `DueClient.post_or_recover(...)` ([app/clients/due/http.py](app/clients/due/http.py)) when a Due `POST` can return `409 Conflict` on retry so the existing Due resource is recovered via `GET` and persisted locally.
+  - Use atomic `ON CONFLICT` repository upsert helpers (`save_*` in `app/db/*.py`) for Due-backed records (`wallets`, `virtual_accounts`, `recipients`, `transfers`, `endorsements`, `information_requests`, `compliance_submissions`, `webhook_events`).
+- **Shared helpers**: Reuse `extract_items` and `require_field` ([app/clients/due/http.py](app/clients/due/http.py)), `canonicalize_email` ([app/utils/validation.py](app/utils/validation.py)), and auth guards (`get_current_user`, `require_active_user`, `require_due_account`, `require_verified_user`, `get_optional_due_account_id` in [app/core/auth.py](app/core/auth.py)).
 
 ---
 
@@ -112,8 +112,8 @@ async def create_transfer(
 Run from `backend/` before committing:
 
 ```powershell
-.venv\Scripts\ruff.exe format --check app tests scripts
-.venv\Scripts\ruff.exe check app tests scripts
+.venv\Scripts\ruff.exe format --check app tests alembic
+.venv\Scripts\ruff.exe check app tests alembic
 .venv\Scripts\mypy.exe app
 .venv\Scripts\pytest.exe -q
 ```

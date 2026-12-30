@@ -12,14 +12,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 from app.clients.due import DueClient
 from app.config import Settings, get_settings
@@ -40,6 +39,7 @@ from app.db.models import (
 from app.db.session import close_db, configure_engine
 from app.main import app
 from app.schemas.auth import CurrentUser
+from app.services.meta import clear_meta_cache
 from app.utils.validation import canonicalize_email
 
 TEST_JWT_SECRET = "test-jwt-secret-key-at-least-32-bytes-long!"
@@ -80,12 +80,15 @@ _PATCHED_MODULES: tuple[str, ...] = (
 )
 
 
+DEFAULT_TEST_DATABASE_URL = "postgresql+asyncpg://fandl_app:password@127.0.0.1:5432/fandl_test"
+
+
 def make_test_settings(**overrides: Any) -> Settings:
     """Build an isolated Settings instance for tests (no .env file read)."""
     defaults: dict[str, Any] = {
         "_env_file": None,
         "app_env": "test",
-        "database_url": "sqlite+aiosqlite:///:memory:",
+        "database_url": os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL),
         "jwt_secret_key": TEST_JWT_SECRET,
         "jwt_access_token_ttl_minutes": 15,
         "jwt_refresh_token_ttl_days": 30,
@@ -125,21 +128,8 @@ def make_quote_jwt(
 
 
 def _create_test_engine(url: str) -> AsyncEngine:
-    if url.startswith("sqlite"):
-        engine = create_async_engine(
-            url,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-
-        @event.listens_for(engine.sync_engine, "connect")
-        def _enable_sqlite_fks(dbapi_conn: Any, _record: Any) -> None:
-            cursor = dbapi_conn.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
-
-        return engine
-    return create_async_engine(url, pool_pre_ping=True)
+    # NullPool avoids asyncpg "attached to a different loop" errors with Starlette TestClient.
+    return create_async_engine(url, poolclass=NullPool)
 
 
 @dataclass
@@ -434,8 +424,8 @@ class TestEnv:
 
 @pytest.fixture()
 async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
-    """Provide an isolated async SQLAlchemy database, Settings, and DueClient per test."""
-    db_url = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+    """Provide an isolated async PostgreSQL database, Settings, and DueClient per test."""
+    db_url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
     settings = make_test_settings(database_url=db_url)
     engine = _create_test_engine(db_url)
     async with engine.begin() as conn:
@@ -446,6 +436,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     due_client = DueClient(settings)
     reset_auth_rate_limiter()
+    clear_meta_cache()
 
     for mod_name in _PATCHED_MODULES:
         mod = __import__(mod_name, fromlist=["*"])
@@ -467,6 +458,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestEnv]:
     finally:
         app.dependency_overrides.clear()
         reset_auth_rate_limiter()
+        clear_meta_cache()
         await due_client.aclose()
         await close_db()
         await engine.dispose()

@@ -217,3 +217,27 @@ async def test_virtual_accounts_endorsements_revocation_refresh_and_409_recovery
 
     # Invalid UUID -> 422
     assert client.get("/api/virtual-accounts/not-a-uuid").status_code == 422
+
+
+async def test_wallet_promote_primary_and_delete_auto_promotes(
+    env: TestEnv, client: TestClient
+) -> None:
+    user = await env.seed_profile(email="wmgmt@example.com")
+    w1 = await env.seed_wallet(
+        user.id, due_wallet_id="wlt_m1", address="0x" + "a" * 40, is_primary=True
+    )
+    w2 = await env.seed_wallet(
+        user.id, due_wallet_id="wlt_m2", address="0x" + "b" * 40, is_primary=False
+    )
+    env.set_user(user.id, user.email)
+
+    promoted = client.patch(f"/api/wallets/{w2.id}/primary")
+    assert promoted.status_code == 200
+    assert promoted.json()["is_primary"] is True
+
+    deleted = client.delete(f"/api/wallets/{w2.id}")
+    assert deleted.status_code == 200
+    remaining = client.get("/api/wallets").json()["wallets"]
+    assert len(remaining) == 1
+    assert remaining[0]["id"] == str(w1.id)
+    assert remaining[0]["is_primary"] is True

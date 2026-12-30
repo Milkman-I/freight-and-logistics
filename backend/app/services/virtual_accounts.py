@@ -27,7 +27,6 @@ from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.virtual_accounts import CreateVirtualAccountRequest, VirtualAccountResponse
 from app.services.compliance import ComplianceService
-from app.services.pricing import get_user_fee
 from app.services.wallets import WalletService
 
 
@@ -375,7 +374,6 @@ class VirtualAccountService:
             currency_in,
         )
 
-        fee_bps = await get_user_fee(user.id, self._settings)
         body = bank_rail.build_va_payload(
             user.id,
             due_wallet_id,
@@ -384,7 +382,7 @@ class VirtualAccountService:
             currency_in=currency_in,
             currency_out=currency_out,
             settings=self._settings,
-            fee_bps=fee_bps,
+            fee_bps=profile.app_fee_bps,
         )
         virtual_account = await self._due.virtual_accounts.create_or_recover(
             due_account_id,

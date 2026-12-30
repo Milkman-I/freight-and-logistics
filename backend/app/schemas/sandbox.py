@@ -1,11 +1,14 @@
+import json
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from app.core.enums import SandboxRejectType
 from app.schemas.meta import JsonValue
 from app.utils.money import parse_decimal
+
+_MAX_SANDBOX_JSON_BYTES = 16_384
 
 # --- Request Schemas ---
 
@@ -27,6 +30,15 @@ class SandboxPayinRequest(BaseModel):
     sender: dict[str, Any] | None = None
     recipient: dict[str, Any] | None = None
     external_link: str | None = None
+
+    @field_validator("sender", "recipient")
+    @classmethod
+    def _validate_dict_size(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None and (
+            len(json.dumps(value, default=str).encode("utf-8")) > _MAX_SANDBOX_JSON_BYTES
+        ):
+            raise ValueError("Payload object is too large.")
+        return value
 
     @model_validator(mode="after")
     def validate_amount(self) -> Self:

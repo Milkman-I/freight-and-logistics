@@ -132,19 +132,31 @@ def generate_opaque_token() -> tuple[str, str]:
 # --- Webhook Signatures ---
 
 
+@lru_cache(maxsize=8)
+def _load_ed25519_public_key(public_key_pem: str) -> Ed25519PublicKey | None:
+    """Parse and cache an Ed25519 public key from PEM text."""
+    try:
+        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+    except (ValueError, TypeError):
+        return None
+    return key if isinstance(key, Ed25519PublicKey) else None
+
+
 def verify_due_webhook_signature(
     raw_body: bytes,
     signature_hex: str,
     public_key_pem: str,
 ) -> bool:
     """Verify Due's Ed25519 X-Webhook-Signature header over exact raw request bytes."""
-    if not signature_hex.strip() or not public_key_pem.strip():
+    sig_clean = signature_hex.strip()
+    pem_clean = public_key_pem.strip()
+    if not sig_clean or not pem_clean:
+        return False
+    key = _load_ed25519_public_key(pem_clean)
+    if key is None:
         return False
     try:
-        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
-        if not isinstance(key, Ed25519PublicKey):
-            return False
-        signature = bytes.fromhex(signature_hex.strip())
+        signature = bytes.fromhex(sig_clean)
         key.verify(signature, raw_body)
         return True
     except (ValueError, TypeError, InvalidSignature):

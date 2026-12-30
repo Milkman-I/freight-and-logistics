@@ -1,5 +1,5 @@
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from app.clients.due import DueClient, get_due_client, require_field
 from app.config import Settings, get_settings
@@ -10,7 +10,7 @@ from app.core.auth import (
     sync_profile_from_due,
 )
 from app.core.enums import AccountType, KycStatus, TosStatus
-from app.core.errors import ConflictError, PermissionDeniedError
+from app.core.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from app.db.models import Profile
 from app.db.profiles import update_profile
 from app.schemas.auth import CurrentUser
@@ -71,8 +71,28 @@ class OnboardingService:
         raw_link = session.get("link")
         return str(raw_link) if raw_link else None
 
+    @staticmethod
+    def _validate_redirect_origin(url: str | None, settings: Settings) -> str | None:
+        """In live mode, restrict redirect/return URLs to configured frontend/CORS origins."""
+        if not url:
+            return None
+        if not settings.is_live:
+            return url
+        allowed_hosts = {
+            urlsplit(origin).netloc.lower()
+            for origin in [*settings.cors_origins, settings.frontend_base_url]
+            if urlsplit(origin).netloc
+        }
+        target_host = urlsplit(url).netloc.lower()
+        if target_host not in allowed_hosts:
+            raise InvalidInputError(
+                "invalid_redirect_url",
+                "Redirect URL host is not in the allowed origins list.",
+            )
+        return url
+
     async def _find_due_account_by_external_id(self, user_id: str) -> dict[str, Any] | None:
-        for account in await self._due.accounts.list():
+        for account in await self._due.accounts.list(external_id=user_id):
             if account.get("externalId") == user_id:
                 return account
         return None
@@ -108,6 +128,7 @@ class OnboardingService:
         """Create or resume a user's Due onboarding account and return ToS/KYC links."""
         profile = await get_user_profile(user.id)
         self._require_kyc_not_rejected(profile)
+        return_url = self._validate_redirect_origin(payload.kyc_return_url, self._settings)
         due_account_id = profile.due_account_id
 
         if not due_account_id:
@@ -120,8 +141,8 @@ class OnboardingService:
                 "category": payload.category,
                 "externalId": user_id_str,
             }
-            if payload.kyc_return_url:
-                body["kycReturnUrl"] = payload.kyc_return_url
+            if return_url:
+                body["kycReturnUrl"] = return_url
 
             account = await self._due.accounts.create_or_recover(
                 body,
@@ -152,7 +173,7 @@ class OnboardingService:
             due_account_id=due_account_id,
             kyc_status=KycStatus(profile.kyc_status),
             tos_status=TosStatus(profile.tos_status),
-            tos_url=self._build_tos_url(profile.tos_link, self._settings, payload.kyc_return_url),
+            tos_url=self._build_tos_url(profile.tos_link, self._settings, return_url),
             kyc_url=kyc_url,
         )
 
@@ -163,13 +184,14 @@ class OnboardingService:
         redirect_url: str | None = None,
     ) -> TosLinkResponse:
         """Return the user's Terms of Service status and hosted acceptance URL."""
+        safe_redirect = self._validate_redirect_origin(redirect_url, self._settings)
         profile, due_account_id = await require_due_account(user)
         if not profile.tos_link:
             profile = await sync_profile_from_due(user.id, due_account_id, due=self._due)
 
         return TosLinkResponse(
             tos_status=TosStatus(profile.tos_status),
-            tos_url=self._build_tos_url(profile.tos_link, self._settings, redirect_url),
+            tos_url=self._build_tos_url(profile.tos_link, self._settings, safe_redirect),
         )
 
     async def create_kyc_link(

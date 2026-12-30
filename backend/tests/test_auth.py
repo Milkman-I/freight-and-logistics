@@ -238,13 +238,28 @@ async def test_me_profile_and_post_onboarding_lock(env: TestEnv, client: TestCli
 
 
 async def test_auth_rate_limiting_and_deactivated_login(env: TestEnv, client: TestClient) -> None:
-    await env.seed_profile(email="deact@example.com", status="deactivated")
+    user = await env.seed_profile(email="deact@example.com", status="deactivated")
+
+    # Wrong password on deactivated account returns 401 (never leaks account_blocked)
+    wrong_pw = client.post(
+        "/api/auth/login",
+        json={"email": "deact@example.com", "password": "WrongPassword!"},
+    )
+    assert wrong_pw.status_code == 401
+    assert wrong_pw.json()["detail"]["code"] == "invalid_credentials"
+
+    # Correct password on deactivated account returns 403 account_blocked
     deact = client.post(
         "/api/auth/login",
         json={"email": "deact@example.com", "password": DEFAULT_TEST_PASSWORD},
     )
     assert deact.status_code == 403
     assert deact.json()["detail"]["code"] == "account_blocked"
+
+    # Deactivated user with existing JWT is blocked on GET /api/wallets & /api/meta/schemas
+    headers = env.bearer_headers(user.id, user.email)
+    assert client.get("/api/wallets", headers=headers).status_code == 403
+    assert client.get("/api/meta/schemas", headers=headers).status_code == 403
 
     env.patch_settings(auth_rate_limit_enabled=True, auth_login_rate_limit=2)
     for _ in range(2):
@@ -259,6 +274,90 @@ async def test_auth_rate_limiting_and_deactivated_login(env: TestEnv, client: Te
     )
     assert throttled.status_code == 429
     assert throttled.json()["detail"]["code"] == "rate_limit_exceeded"
+
+
+async def test_change_password_logout_all_and_reset_token_invalidation(
+    env: TestEnv, client: TestClient
+) -> None:
+    signup = client.post(
+        "/api/auth/signup",
+        json={"email": "sec@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    assert signup.status_code == 201
+    access1 = signup.json()["access_token"]
+    refresh1 = signup.json()["refresh_token"]
+
+    # Second login creates a second session family
+    login2 = client.post(
+        "/api/auth/login",
+        json={"email": "sec@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    refresh2 = login2.json()["refresh_token"]
+
+    # logout-all revokes both refresh tokens
+    out_all = client.post(
+        "/api/auth/logout-all",
+        headers={"Authorization": f"Bearer {access1}"},
+    )
+    assert out_all.status_code == 200
+    assert client.post("/api/auth/refresh", json={"refresh_token": refresh1}).status_code == 401
+    assert client.post("/api/auth/refresh", json={"refresh_token": refresh2}).status_code == 401
+
+    # Fresh login, then change-password revokes old refresh & returns fresh tokens
+    login3 = client.post(
+        "/api/auth/login",
+        json={"email": "sec@example.com", "password": DEFAULT_TEST_PASSWORD},
+    )
+    access3 = login3.json()["access_token"]
+    refresh3 = login3.json()["refresh_token"]
+
+    bad_cur = client.post(
+        "/api/auth/change-password",
+        headers={"Authorization": f"Bearer {access3}"},
+        json={"current_password": "WrongPassword!", "new_password": "UpdatedPassword123!"},
+    )
+    assert bad_cur.status_code == 401
+
+    changed = client.post(
+        "/api/auth/change-password",
+        headers={"Authorization": f"Bearer {access3}"},
+        json={"current_password": DEFAULT_TEST_PASSWORD, "new_password": "UpdatedPassword123!"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["refresh_token"] != refresh3
+    assert client.post("/api/auth/refresh", json={"refresh_token": refresh3}).status_code == 401
+
+    # Requesting a second forgot-password invalidates the first reset token
+    captured_urls: list[str] = []
+
+    async def capture_email(_self: EmailClient, _email: str, reset_url: str) -> None:
+        captured_urls.append(reset_url)
+
+    env.monkeypatch.setattr(EmailClient, "send_password_reset", capture_email)
+    assert (
+        client.post("/api/auth/forgot-password", json={"email": "sec@example.com"}).status_code
+        == 200
+    )
+    assert (
+        client.post("/api/auth/forgot-password", json={"email": "sec@example.com"}).status_code
+        == 200
+    )
+    tok_old = captured_urls[0].split("token=", 1)[1]
+    tok_new = captured_urls[1].split("token=", 1)[1]
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": tok_old, "new_password": "AnotherPassword123!"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": tok_new, "new_password": "AnotherPassword123!"},
+        ).status_code
+        == 200
+    )
 
 
 @respx.mock

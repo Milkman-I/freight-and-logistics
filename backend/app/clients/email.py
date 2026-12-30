@@ -52,7 +52,7 @@ class EmailClient:
                     use_tls=use_implicit_tls,
                     start_tls=settings.smtp_use_tls and not use_implicit_tls,
                     tls_context=ssl.create_default_context(),
-                    timeout=15.0,
+                    timeout=settings.smtp_timeout_seconds,
                 )
             except (aiosmtplib.SMTPException, OSError) as exc:
                 logger.error(

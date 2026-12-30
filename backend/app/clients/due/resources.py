@@ -20,9 +20,19 @@ class AccountsApi(_Resource):
         """Fetch a Due sub-account by ID."""
         return await self._http.get_object(f"/v1/accounts/{account_id}")
 
-    async def list(self) -> list[dict[str, Any]]:
-        """Paginate all Due sub-accounts under this platform."""
-        return await self._http.paginate("/v1/accounts/paginate")
+    async def list(
+        self,
+        *,
+        external_id: str | None = None,
+        max_pages: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Paginate Due sub-accounts under this platform, optionally filtered by externalId."""
+        params = {"externalId": external_id} if external_id else None
+        return await self._http.paginate(
+            "/v1/accounts/paginate",
+            params=params,
+            max_pages=max_pages,
+        )
 
     async def create_or_recover(
         self,

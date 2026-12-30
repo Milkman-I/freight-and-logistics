@@ -399,3 +399,39 @@ async def test_webhook_deduplication_retry_and_unknown_event(
     assert unknown.status_code == 200
     assert unknown.json() == {"received": True}
     assert (await get_webhook_event("whe_unknown_1")) is not None
+
+    # Standalone transaction.confirmed (without nested transfer) creates txn_* inbound row
+    wallet = await env.seed_wallet(user.id, due_wallet_id="wlt_standalone")
+    standalone = _post_signed(
+        client,
+        private_key,
+        {
+            "id": "whe_txn_standalone",
+            "type": "transaction.confirmed",
+            "data": {
+                "id": "abc123",
+                "ownerId": "acct_dedup",
+                "walletId": "wlt_standalone",
+                "currency": "USDC",
+                "amount": "42.50",
+                "rail": "base-sepolia",
+                "status": "completed",
+            },
+            "occurredAt": "2026-12-01T13:00:00Z",
+        },
+    )
+    assert standalone.status_code == 200
+    tfs = {t.due_transfer_id: t for t in await list_user_transfers(user.id)}
+    assert "txn_abc123" in tfs
+    assert tfs["txn_abc123"].direction == "in"
+    assert tfs["txn_abc123"].wallet_id == wallet.id
+    assert tfs["txn_abc123"].category == "onchain_deposit"
+
+    # Oversized webhook payload (>1 MiB) is rejected with 413
+    oversized = client.post(
+        "/api/webhooks/due",
+        content=b"x" * (1_048_576 + 1),
+        headers={"Content-Type": "application/json", "X-Webhook-Signature": "00"},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["detail"]["code"] == "webhook_payload_too_large"

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -8,32 +9,36 @@ import httpx
 from app.clients.due import DueClient, get_due_client
 from app.config import Settings, get_settings
 from app.core.auth import extract_account_updates
-from app.core.enums import EndorsementStatus, SubmissionStatus, TransferStatus, WalletKind
+from app.core.enums import TransferStatus, WalletKind
 from app.core.errors import AppError, InvalidInputError
 from app.db.compliance import (
-    get_user_submission,
     list_user_endorsements,
     list_user_rfis,
+    list_user_submissions,
     save_endorsement,
 )
 from app.db.models import Profile
-from app.db.profiles import list_profiles_with_due_account, update_profile
+from app.db.profiles import (
+    list_profiles_with_due_account,
+    update_profile,
+    update_profile_if_newer,
+)
 from app.db.recipients import list_user_recipients, save_recipient
-from app.db.transfers import list_user_transfers
+from app.db.transfers import list_user_transfers_by_due_ids
 from app.db.virtual_accounts import list_user_virtual_accounts
 from app.db.wallets import list_user_wallets, save_wallet
-from app.services.compliance import ComplianceService
+from app.services.compliance import SUBMISSION_STATUS_ORDER, ComplianceService
 from app.services.transfers import TransferService
 from app.services.virtual_accounts import VirtualAccountService
+from app.utils.datetime import is_older_event, parse_iso_datetime
 from app.utils.validation import normalize_wallet_address
 
 logger = logging.getLogger(__name__)
 
-_SUBMISSION_ORDER: dict[SubmissionStatus, int] = {
-    SubmissionStatus.OPEN: 1,
-    SubmissionStatus.PROCESSING: 2,
-    SubmissionStatus.COMPLETED: 3,
-}
+
+def _source_ts(item: dict[str, Any], fallback: datetime) -> datetime:
+    """Resolve an item's upstream timestamp, falling back to fetch start time."""
+    return parse_iso_datetime(item.get("updatedAt") or item.get("createdAt")) or fallback
 
 
 class DriftCheckService:
@@ -60,39 +65,77 @@ class DriftCheckService:
     # --- Per-Entity Drift Checks ---
 
     async def _check_profile(self, profile: Profile, due_account_id: str) -> int:
+        fetch_started_at = datetime.now(UTC)
         account = await self._due.accounts.get(due_account_id)
         updates = extract_account_updates(account)
-        changed: dict[str, Any] = {}
+        if not updates:
+            return 0
+
+        kyc_updates: dict[str, Any] = {}
+        tos_updates: dict[str, Any] = {}
+        other_updates: dict[str, Any] = {}
+
         for field, new_val in updates.items():
             old_val = getattr(profile, field, None)
-            if old_val != new_val:
-                changed[field] = new_val
-                logger.warning(
-                    "Drift healed: user=%s entity=profile field=%s old=%r new=%r",
-                    profile.id,
-                    field,
-                    old_val,
-                    new_val,
-                )
-        if not changed:
+            if old_val == new_val:
+                continue
+            if field == "kyc_status":
+                if is_older_event(fetch_started_at, profile.last_kyc_event_at):
+                    continue
+                kyc_updates[field] = new_val
+            elif field in {"tos_status", "tos_token", "tos_link", "tos_accepted_at"}:
+                if is_older_event(fetch_started_at, profile.last_tos_event_at):
+                    continue
+                tos_updates[field] = new_val
+            else:
+                other_updates[field] = new_val
+
+        changed_all = {**kyc_updates, **tos_updates, **other_updates}
+        if not changed_all:
             return 0
-        await update_profile(profile.id, **changed)
-        return len(changed)
+
+        for field, new_val in changed_all.items():
+            logger.warning(
+                "Drift healed: user=%s entity=profile field=%s old=%r new=%r",
+                profile.id,
+                field,
+                getattr(profile, field, None),
+                new_val,
+            )
+
+        if kyc_updates:
+            await update_profile_if_newer(
+                profile.id,
+                event_field="last_kyc_event_at",
+                event_at=fetch_started_at,
+                **kyc_updates,
+            )
+        if tos_updates:
+            await update_profile_if_newer(
+                profile.id,
+                event_field="last_tos_event_at",
+                event_at=fetch_started_at,
+                **tos_updates,
+            )
+        if other_updates:
+            await update_profile(profile.id, **other_updates)
+        return len(changed_all)
 
     async def _check_endorsements(self, user_id: UUID, due_account_id: str) -> int:
-        local = {row.code: row.status for row in await list_user_endorsements(user_id)}
+        fetch_started_at = datetime.now(UTC)
+        local = {row.code: row for row in await list_user_endorsements(user_id)}
         remote_items = await self._due.kyc.list_endorsements(due_account_id)
         healed = 0
-        valid_statuses = {m.value for m in EndorsementStatus}
         for item in remote_items:
             code = str(item.get("code") or "").strip()
             if not code:
                 continue
-            raw_status = str(item.get("status") or "").strip()
-            normalized = (
-                raw_status if raw_status in valid_statuses else EndorsementStatus.PROCESSING.value
-            )
-            old_status = local.get(code)
+            normalized = ComplianceService.normalize_endorsement_status(item.get("status")).value
+            existing = local.get(code)
+            ts = _source_ts(item, fetch_started_at)
+            if existing is not None and is_older_event(ts, existing.source_updated_at):
+                continue
+            old_status = existing.status if existing is not None else None
             if old_status != normalized:
                 logger.warning(
                     "Drift healed: user=%s entity=endorsement code=%s old=%r new=%r",
@@ -101,11 +144,17 @@ class DriftCheckService:
                     old_status,
                     normalized,
                 )
-                await save_endorsement(user_id=user_id, code=code, status=normalized)
+                await save_endorsement(
+                    user_id=user_id,
+                    code=code,
+                    status=normalized,
+                    source_updated_at=ts,
+                )
                 healed += 1
         return healed
 
     async def _check_rfis(self, user_id: UUID, due_account_id: str) -> int:
+        fetch_started_at = datetime.now(UTC)
         local = {row.due_rfi_id: row for row in await list_user_rfis(user_id)}
         remote_items = await self._due.kyc.list_rfis(due_account_id)
         healed = 0
@@ -116,6 +165,9 @@ class DriftCheckService:
             rfi_id = str(raw_id)
             remote_status = str(rfi.get("status") or "requested")
             existing = local.get(rfi_id)
+            ts = _source_ts(rfi, fetch_started_at)
+            if existing is not None and is_older_event(ts, existing.source_updated_at):
+                continue
             if existing is None or existing.status != remote_status:
                 logger.warning(
                     "Drift healed: user=%s entity=information_request id=%s old=%r new=%r",
@@ -124,11 +176,13 @@ class DriftCheckService:
                     existing.status if existing is not None else None,
                     remote_status,
                 )
-                await self._compliance.upsert_rfi(user_id, rfi)
+                await self._compliance.upsert_rfi(user_id, rfi, source_updated_at=ts)
                 healed += 1
         return healed
 
     async def _check_submissions(self, user_id: UUID, due_account_id: str) -> int:
+        fetch_started_at = datetime.now(UTC)
+        local = {row.due_submission_id: row for row in await list_user_submissions(user_id)}
         remote_items = await self._due.kyc.list_submissions(due_account_id)
         healed = 0
         for sub in remote_items:
@@ -136,8 +190,9 @@ class DriftCheckService:
             if not raw_id:
                 continue
             sub_id = str(raw_id)
-            existing = await get_user_submission(user_id, sub_id)
-            remote_status = self._compliance._normalize_submission_status(sub.get("status"))
+            existing = local.get(sub_id)
+            remote_status = ComplianceService.normalize_submission_status(sub.get("status"))
+            ts = _source_ts(sub, fetch_started_at)
             if existing is None:
                 logger.warning(
                     "Drift healed: user=%s entity=compliance_submission id=%s old=None new=%r",
@@ -145,11 +200,13 @@ class DriftCheckService:
                     sub_id,
                     remote_status.value,
                 )
-                await self._compliance.upsert_submission(user_id, sub)
+                await self._compliance.upsert_submission(user_id, sub, source_updated_at=ts)
                 healed += 1
             else:
-                current_status = self._compliance._normalize_submission_status(existing.status)
-                if _SUBMISSION_ORDER[remote_status] > _SUBMISSION_ORDER[current_status]:
+                if is_older_event(ts, existing.source_updated_at):
+                    continue
+                current_status = ComplianceService.normalize_submission_status(existing.status)
+                if SUBMISSION_STATUS_ORDER[remote_status] > SUBMISSION_STATUS_ORDER[current_status]:
                     logger.warning(
                         "Drift healed: user=%s entity=compliance_submission id=%s old=%r new=%r",
                         user_id,
@@ -157,7 +214,7 @@ class DriftCheckService:
                         current_status.value,
                         remote_status.value,
                     )
-                    await self._compliance.upsert_submission(user_id, sub)
+                    await self._compliance.upsert_submission(user_id, sub, source_updated_at=ts)
                     healed += 1
         return healed
 
@@ -202,6 +259,7 @@ class DriftCheckService:
         return healed
 
     async def _check_virtual_accounts(self, user_id: UUID, due_account_id: str) -> int:
+        fetch_started_at = datetime.now(UTC)
         local = {row.due_va_key: row for row in await list_user_virtual_accounts(user_id)}
         remote_items = await self._due.virtual_accounts.list(due_account_id)
         healed = 0
@@ -212,6 +270,9 @@ class DriftCheckService:
             va_key = str(raw_key)
             fields = self._virtual_accounts.extract_va_fields(va)
             existing = local.get(va_key)
+            ts = _source_ts(va, fetch_started_at)
+            if existing is not None and is_older_event(ts, existing.source_updated_at):
+                continue
             needs_heal = (
                 existing is None
                 or existing.status != str(fields["status"])
@@ -227,7 +288,9 @@ class DriftCheckService:
                     existing.status if existing is not None else None,
                     str(fields["status"]),
                 )
-                await self._virtual_accounts.upsert_virtual_account(user_id, va)
+                await self._virtual_accounts.upsert_virtual_account(
+                    user_id, va, source_updated_at=ts
+                )
                 healed += 1
         return healed
 
@@ -272,8 +335,10 @@ class DriftCheckService:
         return healed
 
     async def _check_transfers(self, user_id: UUID, due_account_id: str) -> int:
-        local = {row.due_transfer_id: row for row in await list_user_transfers(user_id, limit=500)}
+        fetch_started_at = datetime.now(UTC)
         remote_items = await self._due.transfers.list(due_account_id)
+        remote_ids = [str(tf["id"]) for tf in remote_items if tf.get("id")]
+        local = await list_user_transfers_by_due_ids(user_id, remote_ids)
         healed = 0
         for tf in remote_items:
             raw_id = tf.get("id")
@@ -282,6 +347,9 @@ class DriftCheckService:
             due_tf_id = str(raw_id)
             remote_status = str(tf.get("status") or TransferStatus.AWAITING_FUNDS)
             existing = local.get(due_tf_id)
+            ts = _source_ts(tf, fetch_started_at)
+            if existing is not None and is_older_event(ts, existing.source_updated_at):
+                continue
             effective_status = (
                 TransferStatus.LIMIT_REJECTED.value
                 if existing is not None
@@ -297,7 +365,7 @@ class DriftCheckService:
                     existing.status if existing is not None else None,
                     effective_status,
                 )
-                await self._transfers.upsert_webhook_transfer(user_id, tf)
+                await self._transfers.upsert_webhook_transfer(user_id, tf, source_updated_at=ts)
                 healed += 1
         return healed
 
@@ -319,27 +387,45 @@ class DriftCheckService:
         healed += await self._check_transfers(profile.id, due_account_id)
         return healed
 
-    async def run_once(self, *, pace_seconds: float = 0.2) -> dict[str, int]:
-        """Scan all Due-linked profiles, heal any drift, and log a structured summary."""
-        profiles = await list_profiles_with_due_account()
+    async def run_once(
+        self,
+        *,
+        pace_seconds: float | None = None,
+        batch_size: int | None = None,
+    ) -> dict[str, int]:
+        """Scan Due-linked profiles in batches, heal drift, and log a structured summary."""
+        eff_pace = (
+            pace_seconds if pace_seconds is not None else self._settings.drift_check_pace_seconds
+        )
+        eff_batch = batch_size if batch_size is not None else self._settings.drift_check_batch_size
         accounts_checked = 0
         mismatches_healed = 0
         errors = 0
+        offset = 0
+        total_processed = 0
 
-        for idx, profile in enumerate(profiles):
-            if idx > 0 and pace_seconds > 0:
-                await asyncio.sleep(pace_seconds)
-            try:
-                mismatches_healed += await self.check_and_heal_user(profile)
-                accounts_checked += 1
-            except (AppError, httpx.HTTPError) as exc:
-                errors += 1
-                logger.warning(
-                    "Drift check failed for user=%s due_account_id=%s: %s",
-                    profile.id,
-                    profile.due_account_id,
-                    exc,
-                )
+        while True:
+            profiles = await list_profiles_with_due_account(limit=eff_batch, offset=offset)
+            if not profiles:
+                break
+            for profile in profiles:
+                if total_processed > 0 and eff_pace > 0:
+                    await asyncio.sleep(eff_pace)
+                total_processed += 1
+                try:
+                    mismatches_healed += await self.check_and_heal_user(profile)
+                    accounts_checked += 1
+                except (AppError, httpx.HTTPError) as exc:
+                    errors += 1
+                    logger.warning(
+                        "Drift check failed for user=%s due_account_id=%s: %s",
+                        profile.id,
+                        profile.due_account_id,
+                        exc,
+                    )
+            if len(profiles) < eff_batch:
+                break
+            offset += len(profiles)
 
         logger.info(
             "Drift check complete: accounts_checked=%d mismatches_healed=%d errors=%d",
@@ -354,12 +440,12 @@ class DriftCheckService:
         }
 
 
-async def run_drift_check_loop(interval_seconds: int, *, pace_seconds: float = 0.2) -> None:
+async def run_drift_check_loop(interval_seconds: int) -> None:
     """Periodically run DriftCheckService until cancelled."""
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            await DriftCheckService().run_once(pace_seconds=pace_seconds)
+            await DriftCheckService().run_once()
         except asyncio.CancelledError:
             raise
         except Exception:

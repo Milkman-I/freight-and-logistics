@@ -2,16 +2,18 @@ from typing import Any
 from uuid import UUID
 
 from app.clients.due import DueClient, get_due_client, require_field
-from app.core.auth import require_due_account, require_verified_user
+from app.core.auth import get_user_profile, require_due_account, require_verified_user
 from app.core.enums import WalletKind
 from app.core.errors import ConflictError, NotFoundError
 from app.db.models import Wallet
 from app.db.wallets import (
+    delete_user_wallet,
     get_user_wallet,
     get_user_wallet_by_address,
     list_user_wallets,
     promote_wallet_primary,
     save_wallet,
+    user_has_wallets,
 )
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
@@ -62,7 +64,8 @@ class WalletService:
         self,
         user: CurrentUser,
     ) -> list[WalletResponse]:
-        """List all stored wallets owned by the current user from PostgreSQL."""
+        """List all stored wallets owned by the current active user from PostgreSQL."""
+        await get_user_profile(user.id)
         return [WalletResponse.model_validate(w) for w in await list_user_wallets(user.id)]
 
     async def link_external_wallet(
@@ -86,8 +89,7 @@ class WalletService:
         linked = await self._link_wallet_on_due(due_account_id, prefixed)
         due_wallet_id = str(require_field(linked, "id", context="link external wallet"))
 
-        all_wallets = await list_user_wallets(user.id)
-        make_primary = payload.set_primary or len(all_wallets) == 0
+        make_primary = payload.set_primary or not await user_has_wallets(user.id)
 
         saved = await save_wallet(
             user_id=user.id,
@@ -106,6 +108,22 @@ class WalletService:
         if not wallet.due_wallet_id:
             raise ConflictError("wallet_not_linked", "Wallet is not linked to Due.")
         return await self._due.wallets.get_balance(due_account_id, wallet.due_wallet_id)
+
+    async def set_primary_wallet(self, user: CurrentUser, wallet_id: UUID) -> WalletResponse:
+        """Promote an existing owned wallet to the user's primary wallet."""
+        await get_user_profile(user.id)
+        promoted = await promote_wallet_primary(user.id, wallet_id)
+        if promoted is None:
+            raise NotFoundError("wallet_not_found", "Wallet not found.")
+        return WalletResponse.model_validate(promoted)
+
+    async def delete_wallet(self, user: CurrentUser, wallet_id: UUID) -> WalletResponse:
+        """Remove a stored wallet from the user's account, promoting another if primary."""
+        await get_user_profile(user.id)
+        deleted = await delete_user_wallet(user.id, wallet_id)
+        if deleted is None:
+            raise NotFoundError("wallet_not_found", "Wallet not found.")
+        return WalletResponse.model_validate(deleted)
 
 
 def get_wallet_service() -> WalletService:

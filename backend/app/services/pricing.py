@@ -3,11 +3,9 @@ import binascii
 import json
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
 
 from app.clients.due import DueClient, require_field
 from app.config import Settings
-from app.db.profiles import get_profile
 from app.schemas.transfers import QuoteSideInput, TransferQuoteRequest
 from app.utils.money import apply_application_fees, format_decimal, parse_amount, parse_decimal
 
@@ -25,14 +23,6 @@ def _build_quote_side(side: QuoteSideInput) -> dict[str, Any]:
     if side.channel_type:
         data["channelType"] = side.channel_type
     return data
-
-
-async def get_user_fee(user_id: UUID, settings: Settings) -> int:
-    """Return effective app_fee_bps for a user, falling back to the global default."""
-    profile = await get_profile(user_id)
-    if profile is None:
-        return settings.default_app_fee_bps
-    return profile.app_fee_bps
 
 
 def build_quote_body(

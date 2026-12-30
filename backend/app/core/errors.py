@@ -2,7 +2,9 @@ import logging
 from typing import Any
 
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -179,3 +181,45 @@ async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
             }
         },
     )
+
+
+async def validation_error_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Render FastAPI/Pydantic 422 validation errors in the unified API error shape."""
+    fields: dict[str, str] = {}
+    first_message = "Request validation failed."
+    for idx, err in enumerate(exc.errors()):
+        loc_parts = [
+            str(part) for part in err.get("loc", ()) if part not in {"body", "query", "path"}
+        ]
+        field_key = ".".join(loc_parts) or "request"
+        msg = str(err.get("msg") or "Invalid value")
+        if idx == 0:
+            first_message = msg
+        fields[field_key] = msg
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": {
+                "code": "validation_error",
+                "message": first_message,
+                "fields": fields or None,
+            }
+        },
+    )
+
+
+async def http_exception_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Render Starlette/FastAPI HTTPExceptions in the unified API error shape."""
+    if isinstance(exc.detail, dict) and {"code", "message"} <= exc.detail.keys():
+        content: dict[str, Any] = {"detail": exc.detail}
+    else:
+        message = str(exc.detail) if exc.detail else f"HTTP {exc.status_code}"
+        content = {
+            "detail": {
+                "code": f"http_{exc.status_code}",
+                "message": message,
+                "fields": None,
+            }
+        }
+    return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)

@@ -3,8 +3,9 @@ from uuid import UUID
 from app.config import Settings, get_settings
 from app.core.enums import AccountType, KycStatus, UserStatus
 from app.core.errors import InvalidInputError, NotFoundError
+from app.db.auth_tokens import revoke_all_user_refresh_tokens
 from app.db.models import Profile
-from app.db.profiles import get_profile, list_profiles, update_profile
+from app.db.profiles import list_profiles, update_profile
 from app.schemas.admin import (
     AdminFeeDefaults,
     AdminUserResponse,
@@ -47,9 +48,6 @@ class AdminService:
         user_id: UUID,
         updates: dict[str, object],
     ) -> AdminUserUpdateResponse:
-        existing = await get_profile(user_id)
-        if existing is None:
-            raise NotFoundError("user_not_found", f"User '{user_id}' does not exist.")
         updated = await update_profile(user_id, **updates)
         if updated is None:
             raise NotFoundError("user_not_found", f"User '{user_id}' does not exist.")
@@ -100,8 +98,11 @@ class AdminService:
         user_id: UUID,
         payload: UpdateUserStatusRequest,
     ) -> AdminUserUpdateResponse:
-        """Deactivate or reactivate a user account by updating profiles.status."""
-        return await self._update_user_profile(user_id, {"status": payload.status})
+        """Deactivate or reactivate a user account and revoke sessions on deactivation."""
+        result = await self._update_user_profile(user_id, {"status": payload.status})
+        if payload.status == UserStatus.DEACTIVATED:
+            await revoke_all_user_refresh_tokens(user_id)
+        return result
 
 
 def get_admin_service() -> AdminService:

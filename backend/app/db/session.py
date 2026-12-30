@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -45,7 +46,13 @@ def _get_engine(settings: Settings | None = None) -> AsyncEngine:
         )
 
     if _engine is None:
-        _engine = create_engine_from_url(database_url)
+        _engine = create_engine_from_url(
+            database_url,
+            pool_size=cfg.db_pool_size,
+            max_overflow=cfg.db_max_overflow,
+            pool_recycle=cfg.db_pool_recycle_seconds,
+            command_timeout=cfg.db_command_timeout_seconds,
+        )
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
 
@@ -60,15 +67,22 @@ def _get_session_factory() -> async_sessionmaker[AsyncSession]:
 # --- Engine & Session Lifecycle ---
 
 
-def create_engine_from_url(database_url: str) -> AsyncEngine:
+def create_engine_from_url(
+    database_url: str,
+    *,
+    pool_size: int = 10,
+    max_overflow: int = 10,
+    pool_recycle: int = 1800,
+    command_timeout: int = 30,
+) -> AsyncEngine:
     """Create a configured async PostgreSQL engine with connection pooling."""
     return create_async_engine(
         database_url.strip(),
-        pool_size=10,
-        max_overflow=10,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
         pool_pre_ping=True,
-        pool_recycle=1800,
-        connect_args={"command_timeout": 30},
+        pool_recycle=pool_recycle,
+        connect_args={"command_timeout": command_timeout},
     )
 
 
@@ -89,6 +103,17 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+
+
+async def check_db_ready() -> bool:
+    """Execute a lightweight SELECT 1 probe to verify database readiness."""
+    try:
+        async with session_scope() as session:
+            await session.execute(text("SELECT 1"))
+        return True
+    except (SQLAlchemyError, ServiceUnavailableError) as exc:
+        logger.warning("Database readiness probe failed: %s", type(exc).__name__)
+        return False
 
 
 async def close_db() -> None:

@@ -17,8 +17,8 @@ down_revision: str | None = "0001_initial_schema"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
-_BIGINT_PK_TYPE = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
+_JSON_TYPE = postgresql.JSONB()
+_BIGINT_PK_TYPE = sa.BigInteger()
 
 _SOURCE_TS_TABLES: tuple[str, ...] = (
     "endorsements",
@@ -52,9 +52,7 @@ def upgrade() -> None:
         sa.Column("payload", _JSON_TYPE, nullable=False),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("attempted_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column(
-            "processed", sa.Boolean(), nullable=False, server_default=sa.text("true")
-        ),
+        sa.Column("processed", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         sa.Column("processing_error", sa.Text(), nullable=True),
         sa.Column(
             "created_at",

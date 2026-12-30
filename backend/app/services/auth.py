@@ -31,9 +31,12 @@ from app.db.auth_tokens import (
     create_refresh_token,
     get_refresh_token_by_hash,
     get_valid_password_reset_token_by_hash,
+    invalidate_user_password_reset_tokens,
+    revoke_all_user_refresh_tokens,
     revoke_refresh_family,
     revoke_refresh_token_by_hash,
     rotate_refresh_token,
+    update_password_and_revoke_sessions,
 )
 from app.db.models import Profile
 from app.db.profiles import (
@@ -44,6 +47,7 @@ from app.db.profiles import (
 )
 from app.schemas.auth import (
     AuthTokenResponse,
+    ChangePasswordRequest,
     CurrentUser,
     ForgotPasswordRequest,
     LoginRequest,
@@ -140,7 +144,7 @@ class AuthService:
         return await self._issue_new_session(profile)
 
     async def login_user(self, payload: LoginRequest) -> AuthTokenResponse:
-        """Authenticate an existing user by email and Argon2id password."""
+        """Authenticate an existing user by email and Argon2id password without enumeration."""
         canonical = canonicalize_email(payload.email)
         enforce_email_rate_limit("login", canonical, self._settings)
 
@@ -153,14 +157,28 @@ class AuthService:
                 "Invalid email or password.",
             )
 
-        password_hash = self._require_active_unlocked_profile(profile)
+        # Migrated accounts without a password hash yet: keep constant-time check before 403/401.
+        if profile.password_hash is None:
+            dummy_hash = await asyncio.to_thread(get_dummy_password_hash)
+            await asyncio.to_thread(verify_password, payload.password, dummy_hash)
+            if profile.status != UserStatus.ACTIVE:
+                raise AuthenticationError(
+                    "invalid_credentials",
+                    "Invalid email or password.",
+                )
+            raise PermissionDeniedError(
+                "password_reset_required",
+                "Please reset your password to activate your account.",
+            )
 
-        if not await asyncio.to_thread(verify_password, payload.password, password_hash):
+        # Always verify password BEFORE revealing account status (blocked / reset required).
+        if not await asyncio.to_thread(verify_password, payload.password, profile.password_hash):
             raise AuthenticationError(
                 "invalid_credentials",
                 "Invalid email or password.",
             )
 
+        self._require_active_unlocked_profile(profile)
         return await self._issue_new_session(profile)
 
     async def refresh_session(self, payload: RefreshTokenRequest) -> AuthTokenResponse:
@@ -230,6 +248,35 @@ class AuthService:
         await revoke_refresh_token_by_hash(hash_opaque_token(payload.refresh_token))
         return MessageResponse(message="Signed out.")
 
+    @staticmethod
+    async def logout_all_sessions(user: CurrentUser) -> MessageResponse:
+        """Revoke every active refresh token owned by the authenticated user."""
+        await get_user_profile(user.id)
+        await revoke_all_user_refresh_tokens(user.id)
+        return MessageResponse(message="Signed out from all sessions.")
+
+    async def change_password(
+        self,
+        user: CurrentUser,
+        payload: ChangePasswordRequest,
+    ) -> AuthTokenResponse:
+        """Verify current password, update Argon2id hash, revoke old sessions, and issue new one."""
+        profile = await get_user_profile(user.id)
+        password_hash = self._require_active_unlocked_profile(profile)
+        if not await asyncio.to_thread(verify_password, payload.current_password, password_hash):
+            raise AuthenticationError(
+                "invalid_credentials",
+                "Current password is incorrect.",
+            )
+        new_hash = await asyncio.to_thread(hash_password, payload.new_password)
+        updated = await update_password_and_revoke_sessions(
+            profile.id,
+            new_password_hash=new_hash,
+        )
+        if updated is None:
+            raise NotFoundError("profile_not_found", "User profile does not exist.")
+        return await self._issue_new_session(updated)
+
     async def forgot_password(self, payload: ForgotPasswordRequest) -> MessageResponse:
         """Create and deliver a password reset link without enumerating users."""
         canonical = canonicalize_email(payload.email)
@@ -237,6 +284,7 @@ class AuthService:
 
         profile = await get_profile_by_canonical_email(canonical)
         if profile is not None and profile.status == UserStatus.ACTIVE:
+            await invalidate_user_password_reset_tokens(profile.id)
             raw_token, token_hash = generate_opaque_token()
             expires_at = datetime.now(UTC) + timedelta(
                 minutes=self._settings.password_reset_token_ttl_minutes

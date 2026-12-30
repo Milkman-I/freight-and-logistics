@@ -1,11 +1,11 @@
 # F&L Backend API Reference
 
-FastAPI backend powering **F&L** onboarding (Individual KYC & Business KYB), external wallets, USD & Named EUR virtual accounts, cross-border recipients/transfers, Ed25519 webhooks, background reconciliation & drift checking, and sandbox testing tools.
+FastAPI backend powering **F&L** authentication, onboarding (Individual KYC & Business KYB), external wallets, USD & Named EUR virtual accounts, cross-border recipients/transfers, Ed25519 webhooks, background reconciliation & drift checking, admin operations, and sandbox testing tools.
 
 - **Local Base URL:** `http://127.0.0.1:8000`
-- **Interactive Docs:** `GET /docs` (Swagger UI) and `GET /openapi.json` (OpenAPI schema)
-- **Database:** Native PostgreSQL 15+ (`backend/alembic/versions/`) with SQLAlchemy 2.0 asyncpg
-- **Total Routes:** **41**
+- **Interactive Docs (non-live only):** `GET /docs` (Swagger UI), `GET /redoc`, and `GET /openapi.json` (disabled when `APP_ENV=live`)
+- **Database:** Native PostgreSQL 15+ (`backend/alembic/versions/`) with SQLAlchemy 2.0 `asyncpg`
+- **Total Routes:** **59**
 
 ---
 
@@ -16,53 +16,57 @@ cd backend
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
 ```
 
-Run linter and automated tests from `backend/`:
+Run formatter, linter, type-checker, and automated tests from `backend/`:
 
 ```powershell
-.\.venv\Scripts\ruff.exe check app scripts tests
-.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\ruff.exe format --check app tests alembic
+.\.venv\Scripts\ruff.exe check app tests alembic
+.\.venv\Scripts\mypy.exe app
+.\.venv\Scripts\pytest.exe -q
 ```
 
-### Required Environment Variables (`backend/.env`)
+### Environment Variables (`backend/.env`)
 
 Never commit `backend/.env` or secrets to git.
 
 | Variable | Description | Example / Default |
 |---|---|---|
-| `APP_ENV` | Runtime environment | `development` |
-| `ALLOWED_ORIGINS` | Comma-separated CORS origins | `http://localhost:5173,http://localhost:4173` |
-| `DATABASE_URL` | Async PostgreSQL connection string (`asyncpg`) | `postgresql+asyncpg://fandl_app:...@127.0.0.1:5432/fandl` |
-| `JWT_SECRET_KEY` | HS256 signing secret (≥ 32 chars in live mode) | `<random-32+-char-secret>` |
-| `DUE_API_URL` | Due API base URL | `https://api.sandbox.due.network` |
-| `DUE_APP_URL` | Due hosted UI base URL (for ToS/KYC links) | `https://app.sandbox.due.network` |
-| `DUE_FX_URL` | Public Due FX rates base URL | `https://api.due.network/fx` |
-| `DUE_API_KEY` | Due platform API key | `<due-api-key>` |
-| `DUE_VAULT_CREDENTIAL_ID` | Approved Due MPC Vault key credential ID | `<vault-credential-id>` |
-| `DUE_VAULT_PRIVATE_KEY_PEM` | EC P-256 PKCS8 private key PEM (`\n`-escaped) | `"-----BEGIN PRIVATE KEY-----\n..."` |
-| `DUE_WEBHOOK_PUBLIC_KEY_PEM` | Due Ed25519 webhook verification public key | `"-----BEGIN PUBLIC KEY-----\n..."` |
-| `DUE_WEBHOOK_PUBLIC_URL` | Public HTTPS URL receiving `POST /api/webhooks/due` | `https://api.yourdomain.com/api/webhooks/due` |
-| `DEFAULT_SETTLEMENT_RAIL` | Default blockchain settlement rail | `base-sepolia` (sandbox) / `base` (prod) |
-| `DEFAULT_APP_FEE_BPS` | Default platform fee in basis points | `0` |
-| `DEFAULT_APP_FEE_AMOUNT` | Default flat platform fee | `0` |
-| `MAX_TRANSFER_USD` | Max USD-equivalent per outbound transfer (`0` disables) | `10000` |
-| `DAILY_TRANSFER_LIMIT_USD` | Rolling 24h outbound USD limit per user (`0` disables) | `25000` |
-| `ENABLE_SANDBOX_TOOLS` | Enables `/api/dev/*` (requires sandbox URL too) | `true` |
+| `APP_ENV` | Runtime environment (`dev`, `test`, `live`) | `dev` |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins (also redirect allowlist in live) | `http://localhost:5173,http://localhost:4173` |
+| `DATABASE_URL` | Async PostgreSQL connection string (`asyncpg`) — required in `live` | `postgresql+asyncpg://fandl_app:...@127.0.0.1:5432/fandl` |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | SQLAlchemy async pool size & overflow | `10` / `10` |
+| `DB_COMMAND_TIMEOUT_SECONDS` | `asyncpg` per-command timeout in seconds | `30` |
+| `JWT_SECRET_KEY` | HS256 signing secret (≥ 32 chars required in `live`) | `<random-32+-char-secret>` |
+| `JWT_ACCESS_TOKEN_TTL_MINUTES` | Access JWT lifetime | `15` |
+| `JWT_REFRESH_TOKEN_TTL_DAYS` | Rotating refresh token lifetime | `30` |
+| `PASSWORD_RESET_TOKEN_TTL_MINUTES` | Single-use reset token lifetime | `60` |
+| `FRONTEND_BASE_URL` | Base URL for password reset links | `http://localhost:5173` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` | Async SMTP settings for password resets | `smtp.example.com` / `587` |
+| `DUE_API_URL` / `DUE_APP_URL` / `DUE_FX_URL` | Due API, hosted UI, and public FX URLs | Auto-defaulted per `APP_ENV` |
+| `DUE_API_KEY` (`DUE_DEV_API_KEY` / `DUE_LIVE_API_KEY`) | Due platform API key — required in `live` | `dk_...` |
+| `DUE_WEBHOOK_PUBLIC_KEY_PEM` (`DUE_DEV_*` / `DUE_LIVE_*`) | Ed25519 public key PEM for webhook verification — required in `live` | `"-----BEGIN PUBLIC KEY-----\n..."` |
+| `DUE_WEBHOOK_ENDPOINT_ID` (`DUE_DEV_*` / `DUE_LIVE_*`) | Due webhook endpoint ID for failed-delivery retry catch-up | `whk_...` |
+| `RECONCILIATION_INTERVAL_SECONDS` | Background webhook-retry, expiry-sweep & pruning interval (`0` disables) | `300` (`0` in `test`) |
+| `DRIFT_CHECK_INTERVAL_SECONDS` | Background DB-vs-Due drift audit interval (`0` disables) | `1800` (`0` in `test`) |
+| `DEFAULT_SETTLEMENT_RAIL` / `DEFAULT_SETTLEMENT_CURRENCY` | Default VA settlement rail & token | `base-sepolia`/`USDC` (`avalanche`/`USDC` in live) |
+| `DEFAULT_PAYOUT_RAIL` / `DEFAULT_PAYOUT_CURRENCY` | Default outbound payout rail & token | `base-sepolia`/`USDC` (`bnb`/`USDT` in live) |
+| `DEFAULT_APP_FEE_BPS` | Default platform fee in basis points (`-1000..10000`) | `250` |
+| `MAX_TRANSFER_USD` | Max USD-equivalent per outbound transfer (`0` disables) | `0` |
+| `DAILY_TRANSFER_LIMIT_USD` | Rolling 24h outbound USD limit per user (`0` disables) | `0` |
+| `ENABLE_SANDBOX_TOOLS` | Enables `/api/dev/*` (forced `false` in `live`) | `false` |
+| `ADMIN_API_KEY` | Shared secret for `X-Admin-Key` (≥ 16 chars required in `live`) | `<admin-secret>` |
 
 ---
 
-## Authentication, Guards & Error Format
+## Authentication, Guards & Unified Error Format
 
 ### Authentication
-
-Protected endpoints require a FastAPI-issued HS256 Bearer JWT in the `Authorization` header:
-
-```http
-Authorization: Bearer <access_token>
-```
+- **User routes:** `Authorization: Bearer <access_token>` (HS256 JWT minted by `/api/auth/signup`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/change-password`).
+- **Admin routes:** `X-Admin-Key: <ADMIN_API_KEY>` (constant-time comparison).
+- **Webhooks:** `X-Webhook-Signature: <hex Ed25519 signature>` verified over raw request body bytes.
 
 ### Unified Error Payload
-
-All `DueAPIError` and auth guard errors return a consistent JSON shape:
+Every `AppError`, `SQLAlchemyError`, `RequestValidationError` (`422`), and `HTTPException` renders in the same JSON envelope:
 
 ```json
 {
@@ -74,544 +78,114 @@ All `DueAPIError` and auth guard errors return a consistent JSON shape:
 }
 ```
 
-### Guard & Platform Error Codes
+Every response also includes `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+
+### Common Error Codes
 
 | HTTP Status | `detail.code` | Cause |
 |---|---|---|
-| `401` | `missing_bearer_token` | Missing `Authorization: Bearer ...` header |
-| `401` | `invalid_token` | Expired, malformed, or invalid access JWT |
-| `401` | `invalid_webhook_signature` | Invalid `X-Webhook-Signature` on `/api/webhooks/due` |
-| `404` | `profile_not_found` | Auth user has no row in `public.profiles` |
-| `409` | `onboarding_not_started` | User has no `due_account_id` yet (`POST /api/onboarding/account` needed) |
-| `409` | `kyc_already_approved` | Requested a new KYC link when already `approved` |
-| `409` | `wallet_not_linked` | Local wallet row lacks `due_wallet_id` |
-| `409` | `vault_key_missing` | `due_vault` wallet lacks `due_vault_key_id` |
-| `403` | `kyc_not_approved` | Base KYC/KYB is not yet `approved` |
-| `403` | `tos_not_accepted` | Terms of Service are not yet `accepted` |
 | `400` | `endorsement_required` | Virtual account requires missing approved endorsement(s) (`detail.fields.missing_endorsements`) |
 | `400` | `transfer_exceeds_per_tx_limit` | Transfer exceeds `MAX_TRANSFER_USD` |
-| `429` | `daily_transfer_limit_exceeded` | Rolling 24h outbound volume + transfer exceeds `DAILY_TRANSFER_LIMIT_USD` |
-| `422` | *(FastAPI validation)* | Request schema validation failed |
-| `502` | `vault_challenge_malformed` | Due 403 challenge payload missing `challengeIdentifier` or `clientData` |
-| `503` | `due_not_configured` / `auth_not_configured` / `webhook_key_not_configured` | Missing server env secret |
+| `400` | `invalid_or_expired_reset_token` | Password reset token is invalid, used, or expired |
+| `401` | `missing_bearer_token` / `invalid_token` | Missing, expired, or invalid access JWT |
+| `401` | `invalid_credentials` / `invalid_refresh_token` | Invalid login credentials or revoked/expired refresh token |
+| `401` | `invalid_webhook_signature` | Invalid or missing `X-Webhook-Signature` on `/api/webhooks/due` |
+| `403` | `account_blocked` | User account status is `deactivated` |
+| `403` | `password_reset_required` | Migrated account must complete password reset before login/refresh |
+| `403` | `kyc_not_approved` / `tos_not_accepted` | Base KYC/KYB not approved or ToS not accepted |
+| `403` | `onboarding_profile_locked` | Attempted to change `account_type`/`country`/`category` after Due account creation |
+| `403` | `admin_required` | Invalid or missing `X-Admin-Key` |
+| `404` | `profile_not_found` / `*_not_found` | Resource does not exist or is not owned by the caller |
+| `409` | `email_already_registered` / `onboarding_not_started` / `kyc_already_approved` / `wallet_not_linked` | Resource conflict or prerequisite not met |
+| `413` | `webhook_payload_too_large` | Webhook body exceeds 1 MiB limit |
+| `422` | `validation_error` | Pydantic/FastAPI schema or bank rail validation failed |
+| `429` | `rate_limit_exceeded` / `daily_transfer_limit_exceeded` | Auth rate limit or rolling 24h outbound USD limit exceeded |
+| `503` | `database_unavailable` / `due_not_configured` / `auth_not_configured` / `webhook_key_not_configured` / `admin_not_configured` | Server dependency or secret unavailable |
 
 ---
 
-## Endpoint Reference (41 Routes)
-
-### 1. Health (`1` route)
-
-#### `GET /health`
-- **Auth:** Public
-- **Response `200`:** `{"status": "ok"}`
-
----
-
-### 2. Meta & Public FX (`8` routes)
-
-#### `GET /api/meta/categories`
-Proxy to Due `GET /v1/account_categories/` for onboarding category selection.
-- **Auth:** Public
-- **Query Params:**
-  - `account_type`: `"individual"` (default) or `"business"`
-  - `next`: optional pagination cursor
-- **Response `200`:** Due categories object/list.
-
-#### `GET /api/meta/countries`
-Proxy to Due `GET /v1/countries`.
-- **Auth:** Public
-- **Response `200`:** List of supported countries.
-
-#### `GET /api/meta/countries/{country}/subdivisions`
-Proxy to Due `GET /v1/countries/subdivisions/{COUNTRY}` (`country` is automatically uppercased).
-- **Auth:** Public
-- **Path Params:** `country` (ISO 3166-1 alpha-2, e.g., `US`)
-- **Response `200`:** List of country states/subdivisions.
-
-#### `GET /api/meta/channels`
-Proxy to Due `GET /v1/channels`.
-- **Auth:** Optional Bearer JWT. When a valid token is passed and the user has a `due_account_id`, injects `Due-Account-Id` and passes `?onlyAvailable=true` (when `only_available=true`). Invalid/missing tokens fall back gracefully to the unauthenticated catalog.
-- **Query Params:** `only_available` (`boolean`, default `true`)
-- **Response `200`:** List of Due payment channels (schemas, currency codes, required endorsements, rail settings).
-
-#### `GET /api/meta/schemas`
-Proxy to Due `GET /v1/schemas` (field schemas required to create recipients).
-- **Auth:** Bearer JWT
-- **Response `200`:** Supported recipient/payment schemas.
-
-#### `GET /api/meta/institutions/{country}/{schema}`
-Proxy to Due `GET /v1/financial_institutions/{COUNTRY}/{schema}` (`country` is uppercased).
-- **Auth:** Bearer JWT
-- **Path Params:** `country` (`US`, `GB`, ...), `schema` (`bank_us`, `bank_uk`, ...)
-- **Response `200`:** Supported banks/institutions.
-
-#### `GET /api/fx/markets`
-Proxy to public Due FX `GET /markets` (no Due Bearer auth).
-- **Auth:** Public
-- **Response `200`:** Supported currency pairs.
-
-#### `POST /api/fx/quote`
-Proxy to public Due FX `POST /quote`.
-- **Auth:** Public
-- **Request Body:**
-  ```json
-  {
-    "currency_in": "EUR",
-    "currency_out": "USD",
-    "amount_in": "100",
-    "amount_out": null
-  }
-  ```
-- **Response `200`:** Quoted FX rate and converted amounts.
-
----
-
-### 3. Onboarding — Individual KYC & Business KYB (`4` routes)
-
-#### `GET /api/onboarding/status`
-Return current profile onboarding, KYC/KYB, ToS status, hosted `tos_url`, and open compliance task count.
-- **Auth:** Bearer JWT
-- **Reads:** Pure PostgreSQL read (updated in real time via Due `bp.kyc.status_changed` and `bp.tos_accepted` webhooks).
-- **Response `200`:**
-  ```json
-  {
-    "due_account_id": "acct_...",
-    "account_type": "individual",
-    "country": "US",
-    "category": "employed",
-    "kyc_status": "not_started",
-    "tos_status": "pending",
-    "tos_url": "https://app.sandbox.due.network/tos/...",
-    "open_tasks_count": 0
-  }
-  ```
-
-#### `POST /api/onboarding/account`
-Idempotently create the user's Due account (`individual` or `business`) if not yet created, persist it to `public.profiles`, and mint a hosted Sumsub KYC/KYB link if KYC is not yet `approved`.
-- **Auth:** Bearer JWT
-- **Request Body:**
-  ```json
-  {
-    "type": "individual",
-    "name": "Jane Doe",
-    "country": "GB",
-    "category": "employed",
-    "kyc_return_url": "https://app.example.com/onboarding/done"
-  }
-  ```
-  (`type`: `"individual"` | `"business"`; `country`: 2-letter ISO code)
-- **Response `200`:**
-  ```json
-  {
-    "due_account_id": "acct_...",
-    "kyc_status": "not_started",
-    "tos_status": "pending",
-    "tos_url": "https://app.sandbox.due.network/tos/...",
-    "kyc_url": "https://app.sandbox.due.network/kyc/..."
-  }
-  ```
-
-#### `POST /api/onboarding/tos/link`
-Get the hosted Due Terms of Service URL (syncing from Due if `tos_link` is missing locally).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Request Body (optional):** `{"redirect_url": "https://app.example.com/dashboard"}`
-- **Response `200`:**
-  ```json
-  {
-    "tos_status": "pending",
-    "tos_url": "https://app.sandbox.due.network/tos/...?redirect=..."
-  }
-  ```
-
-#### `POST /api/onboarding/kyc/link`
-Mint a fresh hosted KYC/KYB verification link (`409 kyc_already_approved` if already approved).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Request Body (optional):** `{"force": false}`
-- **Response `200`:**
-  ```json
-  {
-    "kyc_status": "incomplete",
-    "kyc_url": "https://app.sandbox.due.network/kyc/..."
-  }
-  ```
-
----
-
-### 4. Compliance — Endorsements, Tasks, Submissions & RFIs (`5` routes)
-
-#### `GET /api/compliance/tasks`
-Return open compliance submissions/RFIs and current endorsements. Returns `tasks: []` when profile is `rejected` or `deactivated`.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Reads:** Pure PostgreSQL read (updated in real time via Due `information_request.updated`, `transfers.kyc.submission.status_changed`, and `endorsement.status_changed` webhooks).
-- **Response `200`:**
-  ```json
-  {
-    "tasks": [
-      {
-        "submission_id": "ksub_...",
-        "information_request_id": "ir_...",
-        "kind": "endorsement",
-        "preset_code": "usd_pr_bank_v1",
-        "subject_kind": "individual",
-        "is_video_id": false,
-        "attempt_number": 1,
-        "status": "open"
-      }
-    ],
-    "endorsements": [
-      {"code": "usd_pr_bank_v1", "status": "requested"}
-    ]
-  }
-  ```
-
-#### `GET /api/compliance/endorsements`
-List stored endorsement statuses for the account from PostgreSQL.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Response `200`:** `[{"code": "usd_pr_bank_v1", "status": "approved"}]`
-
-#### `POST /api/compliance/endorsements/{code}`
-Request a rail/currency endorsement (e.g. `usd_pr_bank_v1`, `eur_va_named_v1`) and immediately persist any returned RFIs and open submissions.
-- **Auth:** Bearer JWT (`require_due_account` + `kyc_status == "approved"`)
-- **Path Params:** `code` (endorsement code)
-- **Response `200`:**
-  ```json
-  {
-    "code": "usd_pr_bank_v1",
-    "status": "requested",
-    "open_submission_id": "ksub_...",
-    "raw": {}
-  }
-  ```
-
-#### `POST /api/compliance/submissions/{submission_id}/link`
-Generate a hosted completion URL for an owned compliance submission (routes to `sumsub_video_id` external check URL if required, otherwise mints a Due submission session token).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `submission_id` (`due_submission_id`)
-- **Response `200`:**
-  ```json
-  {
-    "url": "https://app.sandbox.due.network/kyc_submissions/ksub_...?token=...",
-    "kind": "hosted_submission"
-  }
-  ```
-  (`kind`: `"hosted_submission"` | `"sumsub_video_id"` | `"rfi_session"`)
-
-#### `POST /api/compliance/rfi/{rfi_id}/link`
-Generate a hosted session URL for an owned Information Request (RFI).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `rfi_id` (`due_rfi_id`)
-- **Response `200`:**
-  ```json
-  {
-    "url": "https://app.sandbox.due.network/kyc_submissions/ksub_...?token=...",
-    "kind": "rfi_session"
-  }
-  ```
-
----
-
-### 5. Wallets — MPC Vault & External (`4` routes)
-
-#### `GET /api/wallets`
-List the authenticated user's linked wallets ordered by `created_at`.
-- **Auth:** Bearer JWT
-- **Response `200`:**
-  ```json
-  {
-    "wallets": [
-      {
-        "id": "uuid",
-        "user_id": "uuid",
-        "kind": "due_vault",
-        "due_wallet_id": "wlt_...",
-        "due_vault_key_id": "key_...",
-        "address": "0x...",
-        "network_family": "evm",
-        "is_primary": true
-      }
-    ]
-  }
-  ```
-
-#### `POST /api/wallets/vault`
-Idempotently provision a server-managed Due MPC Vault (`Pattern 2` 403 challenge signed automatically) and link its `evm:0x...` address to the user's Due account.
-- **Auth:** Bearer JWT (`require_verified_user`: KYC `approved` + ToS `accepted`)
-- **Response `200`:** Wallet row object (`kind: "due_vault"`).
-
-#### `POST /api/wallets/external`
-Idempotently link a user-owned external EVM or Starknet address. Optionally demotes existing primary wallet and promotes this wallet when `set_primary=true`.
-- **Auth:** Bearer JWT (`require_verified_user`)
-- **Request Body:**
-  ```json
-  {
-    "address": "0x1111111111111111111111111111111111111111",
-    "network_family": "evm",
-    "set_primary": false
-  }
-  ```
-  (`address` accepts optional `evm:`/`starknet:` prefix and is normalized to lowercase; `network_family`: `"evm"` | `"starknet"`)
-- **Response `200`:** Wallet row object (`kind: "external"`).
-
-#### `GET /api/wallets/{wallet_id}/balance`
-Fetch live on-chain balances from Due `/v1/wallets/{due_wallet_id}/balance` for an owned wallet.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `wallet_id` (local `wallets.id` UUID)
-- **Response `200`:** Due balance payload (`404` if not owned, `409 wallet_not_linked` if unlinked).
-
----
-
-### 6. Virtual Accounts — USD & Named EUR Receive (`5` routes)
-
-#### `GET /api/virtual-accounts`
-List virtual accounts belonging to the authenticated user.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Reads:** Pure PostgreSQL read (updated via `virtual_account.updated` webhooks).
-- **Response `200`:**
-  ```json
-  {
-    "accounts": [
-      {
-        "id": "uuid",
-        "user_id": "uuid",
-        "wallet_id": "uuid",
-        "due_va_id": "va_...",
-        "due_va_key": "wlt_.../bank_us/USD/base-sepolia/USDC/primary",
-        "schema_in": "bank_us",
-        "currency_in": "USD",
-        "rail_out": "base-sepolia",
-        "currency_out": "USDC",
-        "routing_number": "021000021",
-        "account_number": "987654321",
-        "iban": null,
-        "bank_name": "Zenus Bank",
-        "beneficiary_name": "Jane Doe",
-        "details": {},
-        "is_named": true,
-        "status": "active"
-      }
-    ]
-  }
-  ```
-
-#### `POST /api/virtual-accounts`
-Idempotently create a virtual bank account linked to one of the user's wallets. Validates channel availability and checks required endorsements before calling Due (`400 endorsement_required` if missing). Initial async provisioning returns `status: "pending"` when `details` is `null`; updates to `"active"` via `virtual_account.updated` webhook or refresh.
-- **Auth:** Bearer JWT (`require_verified_user`)
-- **Request Body:**
-  ```json
-  {
-    "wallet_id": "uuid",
-    "schema_in": "bank_us",
-    "currency_in": "USD",
-    "rail_out": "base-sepolia",
-    "currency_out": "USDC",
-    "reference": "optional-ref",
-    "destination_purpose_code": null,
-    "destination_memo": null
-  }
-  ```
-  (`rail_out` defaults to `DEFAULT_SETTLEMENT_RAIL`; `currency_out` defaults to `"USDC"`)
-- **Response `200`:** Virtual account row object.
-
-#### `GET /api/virtual-accounts/{account_id}`
-Get a single owned virtual account from PostgreSQL.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `account_id` (local `virtual_accounts.id` UUID)
-- **Reads:** Pure PostgreSQL read.
-- **Response `200`:** Virtual account row object (`404` if not found/owned).
-
-#### `DELETE /api/virtual-accounts/{account_id}`
-Deactivate a virtual account in Due (`DELETE /v1/virtual_accounts/{due_va_key}`) and mark its local row `status: "failed"`.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `account_id`
-- **Response `200`:** Updated virtual account row object.
-
-#### `GET /api/virtual-accounts/{account_id}/micro-deposits`
-Retrieve micro-deposit verification transactions for the virtual account (`GET /v1/transactions?virtualAccountId=...`).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `account_id`
-- **Response `200`:** Due transactions list (`{"items": []}` if `due_va_id` is absent).
-
----
-
-### 7. Recipients (`4` routes)
-
-#### `GET /api/recipients`
-List active recipients (`is_active = true`) ordered newest-first.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Reads:** Pure PostgreSQL read.
-- **Response `200`:** `{"recipients": [...]}`
-
-#### `POST /api/recipients`
-Create a payout recipient in Due (`POST /v1/recipients`) and store locally.
-- **Auth:** Bearer JWT (`require_verified_user`)
-- **Request Body:**
-  ```json
-  {
-    "name": "Acme Freight Ltd",
-    "is_external": true,
-    "details": {
-      "schema": "bank_us",
-      "routingNumber": "021000021",
-      "accountNumber": "123456789"
-    }
-  }
-  ```
-- **Response `200`:** Recipient row object.
-
-#### `GET /api/recipients/{recipient_id}`
-Fetch an owned recipient from PostgreSQL.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `recipient_id` (local `recipients.id` UUID)
-- **Response `200`:** Recipient row object (`404` if not found/owned).
-
-#### `DELETE /api/recipients/{recipient_id}`
-Delete recipient in Due and soft-deactivate locally (`is_active = false`).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `recipient_id`
-- **Response `200`:** Updated recipient row object.
-
----
-
-### 8. Transfers — Estimate, Quote, Send & History (`6` routes)
-
-#### `POST /api/transfers/estimate`
-Non-binding transfer fee/rate estimate (`POST /v1/transfers/estimate`), injecting configured platform fees if non-zero.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Request Body:**
-  ```json
-  {
-    "source": {"rail": "base-sepolia", "currency": "USDC", "amount": "500.00", "channel_type": null},
-    "destination": {"rail": "ach", "currency": "USD", "amount": null, "channel_type": null}
-  }
-  ```
-- **Response `200`:** Due estimate payload.
-
-#### `POST /api/transfers/quote`
-Create a signed Due quote JWT (`POST /v1/transfers/quote`), injecting configured platform fees if non-zero.
-- **Auth:** Bearer JWT (`require_verified_user`)
-- **Request Body:** Same schema as `/api/transfers/estimate`.
-- **Response `200`:** Due quote payload including signed quote JWT (`token` / `quote`).
-
-#### `POST /api/transfers`
-Idempotently execute a transfer from a quote token (`external_id` deduplicated per user). Enforces `MAX_TRANSFER_USD` (`400`) and 24h rolling `DAILY_TRANSFER_LIMIT_USD` (`429`) using FX quotes for non-USD currencies. Execution mode depends on `source_wallet_id`:
-- `due_vault`: creates transfer intent, signs all `signables` via Vault Pattern 2, submits intent → `execution_mode: "vault_submitted"`
-- `external`: fetches funding deposit address → `execution_mode: "funding_address"`
-- omitted (`null`): returns fiat pay-in `transferInstructions` → `execution_mode: "fiat_instructions"`
-- replay on existing `external_id`: returns `execution_mode: "idempotent_replay"`
-- **Auth:** Bearer JWT (`require_verified_user`)
-- **Request Body:**
-  ```json
-  {
-    "quote_token": "<due-quote-jwt>",
-    "recipient_id": "uuid",
-    "source_wallet_id": "uuid",
-    "memo": "Invoice #104",
-    "purpose_code": null,
-    "external_id": "client-idempotency-key-1"
-  }
-  ```
-- **Response `201`:**
-  ```json
-  {
-    "transfer": {"id": "uuid", "due_transfer_id": "tf_...", "status": "payment_submitted"},
-    "execution_mode": "vault_submitted",
-    "funding_address": null,
-    "transfer_instructions": null
-  }
-  ```
-
-#### `GET /api/transfers`
-List up to 200 recent transfers for the user (`created_at` descending).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Reads:** Pure PostgreSQL read (updated via `transfer.status_changed` / `transaction.confirmed` webhooks and background expired-transfer reconciliation).
-- **Response `200`:** `{"transfers": [...]}`
-
-#### `GET /api/transfers/{transfer_id}`
-Fetch a single owned transfer from PostgreSQL.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `transfer_id` (local `transfers.id` UUID)
-- **Reads:** Pure PostgreSQL read.
-- **Response `200`:** Transfer row object (`404` if not found/owned).
-
-#### `POST /api/transfers/{transfer_id}/funding-address`
-Fetch or generate the crypto funding address (`POST /v1/transfers/{due_transfer_id}/funding_address`) for a transfer funded from an external wallet.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Path Params:** `transfer_id`
-- **Response `200`:** Due funding address object.
-
----
-
-### 9. Webhooks (`1` route)
-
-#### `POST /api/webhooks/due`
-Receives Due webhook envelopes, verifies `X-Webhook-Signature` (Ed25519 over exact raw body bytes using `DUE_WEBHOOK_PUBLIC_KEY_PEM`), deduplicates `event.id` via `webhook_events`, ignores stale out-of-order events (`occurredAt < last_event_at` / `source_updated_at`), and updates PostgreSQL state for all 8 official Due events (`bp.kyc.status_changed`, `bp.tos_accepted`, `transfers.kyc.submission.status_changed`, `information_request.updated`, `endorsement.status_changed`, `virtual_account.updated`, `transfer.status_changed`, `transaction.confirmed`).
-- **Auth:** Ed25519 signature header `X-Webhook-Signature`
-- **Handled Event Types:**
-  - `bp.tos_accepted` → updates `profiles.tos_status` / `tos_accepted_at`
-  - `bp.kyc.status_changed`, `transfers.kyc.sumsub.status_changed` → updates `profiles.kyc_status`
-  - `transfers.kyc.submission.created`, `transfers.kyc.submission.status_changed` → monotonic upsert in `compliance_submissions`
-  - `information_request.updated` → monotonic/ordered upsert in `information_requests` + nested submission
-  - `endorsement.status_changed` → ordered upsert in `endorsements`
-  - `virtual_account.updated` → upserts `virtual_accounts` (`details`, `iban`, `routing_number`, `status`)
-  - `transfer.status_changed` → ordered upsert in `transfers` (tags `category="external_sweep"` for VA deposits sweeping to an external wallet)
-  - `transaction.confirmed` → standalone on-chain deposits (`due_transfer_id = "txn_<id>"` when `transferId` is absent)
-- **Response `200`:** `{"received": true}` or `{"received": true, "duplicate": true}`
-
----
-
-### 10. Sandbox Dev Tools (`3` routes — Sandbox Only)
-
-All `/api/dev/*` routes return `404` unless **both** `ENABLE_SANDBOX_TOOLS=true` and `DUE_API_URL` contains `"sandbox"`.
-
-#### `POST /api/dev/kyc/approve`
-Simulate Sumsub KYC approval in Due Sandbox (`/dev/sumsub/applicants/{due_account_id}/approve`).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Response `200`:** `{"due_account_id": "acct_...", "result": {...}}`
-
-#### `POST /api/dev/kyc/reject`
-Simulate Sumsub KYC rejection in Due Sandbox (`/dev/sumsub/applicants/{due_account_id}/applicantReviewed/RED`).
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Request Body:** `{"reject_type": "FINAL"}` (`"FINAL"` or `"RETRY"`)
-- **Response `200`:** `{"due_account_id": "acct_...", "result": {...}}`
-
-#### `POST /api/dev/payin`
-Simulate a fiat bank pay-in in Due Sandbox (`/dev/payin`). If `virtual_account_id` is passed, resolves `recipient` details and `currency` from the user's owned `virtual_accounts` row automatically.
-- **Auth:** Bearer JWT (`require_due_account`)
-- **Request Body:**
-  ```json
-  {
-    "virtual_account_id": "uuid",
-    "currency": "EUR",
-    "rail": "sepa",
-    "amount": "100.00",
-    "reference": "INV-100",
-    "sender": null,
-    "recipient": null,
-    "external_link": null
-  }
-  ```
-- **Response `200`:** Due simulated pay-in payload.
-
----
-
-## Frontend Integration Flows
-
-### A. User Onboarding (KYC / KYB + ToS)
-1. Call `GET /api/meta/categories?account_type=individual` (or `business`) and `GET /api/meta/countries`.
-2. Call `POST /api/onboarding/account` → open returned `tos_url` and `kyc_url` in the browser for the user.
-3. Poll `GET /api/onboarding/status` (updated in real time by Due `bp.kyc.status_changed` / `bp.tos_accepted` webhooks) until `kyc_status == "approved"` and `tos_status == "accepted"`.
-4. Call `GET /api/compliance/tasks`; for any open task, call `POST /api/compliance/submissions/{id}/link` or `POST /api/compliance/rfi/{id}/link`.
-
-### B. Receive USD / Named EUR via Virtual Accounts
-1. Provision a wallet: `POST /api/wallets/vault` (and optionally `POST /api/wallets/external`).
-2. Check required endorsements via `GET /api/meta/channels`; if `usd_pr_bank_v1` or `eur_va_named_v1` is not approved, call `POST /api/compliance/endorsements/{code}` and complete any returned `open_submission_id` via `POST /api/compliance/submissions/{id}/link`.
-3. Call `POST /api/virtual-accounts` with `{wallet_id, schema_in, currency_in, currency_out}`.
-4. Wait for `virtual_account.updated` webhook and read `GET /api/virtual-accounts/{id}` until `status == "active"`, then display `iban` or `routing_number` + `account_number`.
-
-### C. Send Funds (1-Click Vault vs External Wallet vs Fiat)
-1. Create or pick a recipient (`GET /api/meta/schemas`, `POST /api/recipients`).
-2. Preview rates with `POST /api/transfers/estimate`, then lock a quote with `POST /api/transfers/quote`.
-3. Execute `POST /api/transfers` with `{quote_token, recipient_id, source_wallet_id, external_id}`:
-   - `vault_submitted` → backend already signed & submitted on-chain; track `GET /api/transfers/{id}?sync=true`.
-   - `funding_address` → prompt the user's browser wallet (`0x...`) to send tokens to `funding_address`.
-   - `fiat_instructions` → display bank wire/SEPA `transfer_instructions` to the user.
+## Endpoint Reference (59 Routes)
+
+### 1. Health & Readiness (`2` routes)
+- `GET /health` — Public liveness probe (`{"status": "ok"}`).
+- `GET /ready` — Public readiness probe verifying PostgreSQL connectivity via `SELECT 1` (`200 {"status": "ready"}` or `503`).
+
+### 2. Auth & Profile (`10` routes)
+- `POST /api/auth/signup` — Register user (Argon2id, canonical Gmail dedupe) and return `AuthTokenResponse` (`201`). Rate-limited.
+- `POST /api/auth/login` — Email/password login returning `AuthTokenResponse`. Password verified before revealing account status. Rate-limited.
+- `POST /api/auth/refresh` — Rotate refresh token; revokes entire token family on reuse detection. Rate-limited.
+- `POST /api/auth/logout` — Idempotently revoke a single refresh token. Rate-limited.
+- `POST /api/auth/logout-all` — Authenticated; revokes all active refresh tokens for the user.
+- `POST /api/auth/change-password` — Authenticated; verifies `current_password`, updates Argon2id hash, revokes all prior refresh tokens, and issues a fresh session. Rate-limited.
+- `POST /api/auth/forgot-password` — Invalidates prior unused reset tokens and sends a single-use reset link without enumerating users. Rate-limited.
+- `POST /api/auth/reset-password` — Consumes single-use reset token, updates password, and revokes all refresh tokens. Rate-limited.
+- `GET /api/auth/me` — Return active authenticated user's public profile.
+- `PATCH /api/auth/me` — Update `full_name` (and `account_type`/`country`/`category` prior to onboarding).
+
+### 3. Meta & Public FX (`11` routes)
+- `GET /api/meta/config` — Public runtime defaults (`default_settlement_*`, `default_payout_*`, `is_sandbox`, `enable_sandbox_tools`).
+- `GET /api/meta/categories` — Onboarding categories (`account_type=individual|business`, `next`). TTL-cached.
+- `GET /api/meta/countries` — Supported countries. TTL-cached.
+- `GET /api/meta/countries/{country}/subdivisions` — States/provinces for 2-letter ISO code. TTL-cached.
+- `GET /api/meta/channels` — Payment channels (`only_available=false` default; optional Bearer JWT injects `Due-Account-Id`; public catalog TTL-cached).
+- `GET /api/meta/schemas` — Supported recipient schemas (requires active authenticated user; TTL-cached).
+- `GET /api/meta/banks` — All 11 canonical bank rail specs & compliance notes.
+- `GET /api/meta/banks/{schema}` — Single bank rail spec by schema identifier.
+- `GET /api/meta/institutions/{country}/{schema}` — Financial institutions scoped to user's Due account (`require_due_account`).
+- `GET /api/fx/markets` — Public FX markets and ask rates. TTL-cached (30s).
+- `POST /api/fx/quote` — Create 30-second executable FX quote (`currency_in`, `currency_out`, exactly one of `amount_in` / `amount_out`).
+
+### 4. Onboarding — Individual KYC & Business KYB (`4` routes)
+- `GET /api/onboarding/status` — Pure PostgreSQL read of onboarding, KYC, ToS, `tos_url`, and open compliance task count.
+- `POST /api/onboarding/account` — Idempotently create/resume Due account (`externalId = user.id`), persist profile, and return `tos_url` + `kyc_url`. Redirect URLs validated against allowed origins in `live` mode.
+- `POST /api/onboarding/tos/link` — Return hosted ToS URL (syncing from Due if missing locally; redirect origin validated in `live` mode).
+- `POST /api/onboarding/kyc/link` — Mint a fresh hosted Sumsub KYC link (`409 kyc_already_approved` if approved).
+
+### 5. Compliance — Endorsements, Tasks, Submissions & RFIs (`5` routes)
+- `GET /api/compliance/tasks` — Pure PostgreSQL read of open compliance submissions/RFIs and endorsements.
+- `GET /api/compliance/endorsements` — Pure PostgreSQL read of stored endorsements.
+- `POST /api/compliance/endorsements/{code}` — Request a Due channel endorsement (requires approved base KYC) and persist returned RFIs/submissions.
+- `POST /api/compliance/submissions/{submission_id}/link` — Mint hosted submission or `sumsub_video_id` link for an owned submission.
+- `POST /api/compliance/rfi/{rfi_id}/link` — Mint hosted session link for an owned Information Request.
+
+### 6. Wallets — External Self-Custody (`5` routes)
+- `GET /api/wallets` — Pure PostgreSQL list of owned external wallets (enforces active profile).
+- `POST /api/wallets/external` — Idempotently link an EVM or Starknet wallet to Due (`require_verified_user`), optionally promoting to primary.
+- `GET /api/wallets/{wallet_id}/balance` — Live on-chain balances via Due `/v1/wallets/{due_wallet_id}/balance`.
+- `PATCH /api/wallets/{wallet_id}/primary` — Atomically promote an existing owned wallet to primary.
+- `DELETE /api/wallets/{wallet_id}` — Remove an owned wallet and auto-promote the oldest remaining wallet if it was primary.
+
+### 7. Virtual Accounts (`4` routes)
+- `GET /api/virtual-accounts` — Pure PostgreSQL list of user virtual accounts (`require_due_account`).
+- `POST /api/virtual-accounts` — Idempotently provision a static fiat virtual account linked to a wallet (`require_verified_user`), enforcing rail eligibility, channel availability, and endorsements.
+- `GET /api/virtual-accounts/{account_id}` — Pure PostgreSQL lookup of a single owned virtual account.
+- `GET /api/virtual-accounts/{account_id}/micro-deposits` — Live micro-deposit transactions via Due `/v1/transactions?virtualAccountId=...`.
+
+### 8. Recipients (`4` routes)
+- `GET /api/recipients` — Pure PostgreSQL list of active recipients.
+- `POST /api/recipients` — Validate bank rail fields, create recipient on Due, and persist locally (`require_verified_user`).
+- `GET /api/recipients/{recipient_id}` — Pure PostgreSQL lookup of an owned recipient.
+- `DELETE /api/recipients/{recipient_id}` — Delete recipient on Due and soft-deactivate (`is_active=false`) locally.
+
+### 9. Transfers (`7` routes)
+- `POST /api/transfers/estimate` — Non-binding fee/rate estimate (`require_due_account`, injects per-user `app_fee_bps`).
+- `POST /api/transfers/quote` — Executable signed quote JWT (`require_verified_user`, injects per-user `app_fee_bps`).
+- `POST /api/transfers` — Serialized per-user idempotent transfer execution (`external_id` deduplicated, `MAX_TRANSFER_USD` & 24h rolling `DAILY_TRANSFER_LIMIT_USD` enforced under advisory lock). Execution modes: `funding_address`, `fiat_instructions`, `idempotent_replay`. Returns `201`.
+- `GET /api/transfers` — Pure PostgreSQL list with optional query params: `limit` (`1..500`, default `200`), `offset` (`>=0`), `direction` (`in|out`), `status`.
+- `GET /api/transfers/{transfer_id}` — Pure PostgreSQL lookup of an owned transfer.
+- `POST /api/transfers/{transfer_id}/funding-address` — Fetch one-time crypto funding address (re-enforces limits).
+- `GET /api/transfers/{transfer_id}/information-requests` — Fetch and persist compliance RFIs attached to a transfer.
+
+### 10. Webhooks (`1` route)
+- `POST /api/webhooks/due` — Ed25519 verified over raw body (max 1 MiB), atomically deduplicated on `event.id` via `webhook_events`, newer-wins timestamp guards, handles all 8 official Due events (`bp.kyc.status_changed`, `bp.tos_accepted`, `transfers.kyc.submission.status_changed`, `information_request.updated`, `endorsement.status_changed`, `virtual_account.updated`, `transfer.status_changed`, `transaction.confirmed` including standalone `txn_*` deposits).
+
+### 11. Sandbox Tools (`3` routes — Non-live Sandbox Only)
+Returns `404` unless `ENABLE_SANDBOX_TOOLS=true` and `DUE_API_URL` points to sandbox (always disabled in `live`):
+- `POST /api/dev/kyc/approve`
+- `POST /api/dev/kyc/reject`
+- `POST /api/dev/payin`
+
+### 12. Admin (`3` routes — `X-Admin-Key`)
+- `GET /api/admin/users` — List/search users (`search`, `limit`, `offset`) with `defaults.app_fee_bps` and per-user `effective_app_fee_bps`.
+- `PATCH /api/admin/users/{user_id}/fees` — Set or reset (`null`) per-user `app_fee_bps`.
+- `PATCH /api/admin/users/{user_id}/status` — Set `status` to `active` or `deactivated` (revokes all active refresh tokens immediately on deactivation).

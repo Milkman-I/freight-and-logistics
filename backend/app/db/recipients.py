@@ -1,8 +1,9 @@
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Recipient
@@ -67,38 +68,46 @@ async def save_recipient(
     is_active: bool,
     details: dict[str, Any],
 ) -> Recipient:
-    """Upsert a recipient record on due_recipient_id."""
+    """Atomically upsert a recipient record on due_recipient_id."""
+    now = datetime.now(UTC)
     try:
         async with session_scope() as session:
+            insert_stmt = pg_insert(Recipient).values(
+                id=uuid4(),
+                user_id=user_id,
+                due_recipient_id=due_recipient_id,
+                label=label,
+                schema=schema,
+                is_external=is_external,
+                is_active=is_active,
+                details=details,
+                created_at=now,
+                updated_at=now,
+            )
+            upsert_stmt = insert_stmt.on_conflict_do_update(
+                index_elements=["due_recipient_id"],
+                set_={
+                    "label": insert_stmt.excluded.label,
+                    "schema": insert_stmt.excluded.schema,
+                    "is_external": insert_stmt.excluded.is_external,
+                    "is_active": insert_stmt.excluded.is_active,
+                    "details": insert_stmt.excluded.details,
+                    "updated_at": now,
+                },
+                where=(Recipient.user_id == user_id),
+            ).returning(Recipient)
+            recipient = await session.scalar(upsert_stmt)
+            await session.commit()
+            if recipient is not None:
+                return recipient
             existing = await session.scalar(
                 select(Recipient).where(
                     Recipient.user_id == user_id,
                     Recipient.due_recipient_id == due_recipient_id,
                 )
             )
-            if existing is not None:
-                existing.label = label
-                existing.schema = schema
-                existing.is_external = is_external
-                existing.is_active = is_active
-                existing.details = details
-                existing.updated_at = datetime.now(UTC)
-                recipient = existing
-            else:
-                recipient = Recipient(
-                    user_id=user_id,
-                    due_recipient_id=due_recipient_id,
-                    label=label,
-                    schema=schema,
-                    is_external=is_external,
-                    is_active=is_active,
-                    details=details,
-                )
-                session.add(recipient)
-
-            await session.commit()
-            await session.refresh(recipient)
-            return recipient
+            assert existing is not None
+            return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
 

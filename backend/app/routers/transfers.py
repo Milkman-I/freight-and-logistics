@@ -1,9 +1,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.auth import get_current_user
+from app.core.enums import TransferDirection
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue
 from app.schemas.transfers import (
@@ -59,9 +60,21 @@ async def create_transfer(
 async def list_transfers(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[TransferService, Depends(get_transfer_service)],
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    direction: Annotated[TransferDirection | None, Query()] = None,
+    transfer_status: Annotated[str | None, Query(alias="status", max_length=64)] = None,
 ) -> TransferListResponse:
-    """List transfers for the authenticated user."""
-    return TransferListResponse(transfers=await svc.list_transfers(user))
+    """List transfers for the authenticated user with optional pagination and filtering."""
+    return TransferListResponse(
+        transfers=await svc.list_transfers(
+            user,
+            limit=limit,
+            offset=offset,
+            direction=direction,
+            status=transfer_status,
+        )
+    )
 
 
 @router.get("/{transfer_id}", response_model=TransferResponse)

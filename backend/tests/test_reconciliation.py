@@ -116,3 +116,63 @@ async def test_retry_failed_webhook_deliveries_only_retries_failed_events(env: T
         result = await svc.run_once()
 
     assert result == {"retried_webhooks": 2, "swept_transfers": 0}
+
+
+async def test_reconciliation_retry_caps_and_retention_pruning(env: TestEnv) -> None:
+    from app.db.auth_tokens import create_password_reset_token, create_refresh_token
+    from app.db.webhooks import save_webhook_event
+
+    user = await env.seed_profile(email="prune@example.com")
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+    # Seed already-processed webhook event locally so reconciliation skips retrying it
+    await save_webhook_event(
+        kind="transfer.status_changed",
+        payload={"id": "whe_done"},
+        provider_event_id="whe_done",
+        processed=True,
+    )
+    env.patch_settings(due_webhook_endpoint_id="whk_cap")
+    with respx.mock(base_url=DUE_SANDBOX_URL, assert_all_called=True) as mock:
+        mock.get("/v1/webhook_endpoints/whk_cap/events").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"id": "whe_done", "status": "failed"},
+                        {"id": "whe_too_many", "status": "failed", "retryCount": 5},
+                        {
+                            "id": "whe_too_old",
+                            "status": "failed",
+                            "occurredAt": (now - timedelta(hours=30)).isoformat(),
+                        },
+                        {
+                            "id": "whe_eligible",
+                            "status": "failed",
+                            "retryCount": 2,
+                            "occurredAt": (now - timedelta(hours=1)).isoformat(),
+                        },
+                    ]
+                },
+            )
+        )
+        mock.post("/v1/webhook_endpoints/whk_cap/events/whe_eligible/retry").mock(
+            return_value=httpx.Response(200, json={"retried": True})
+        )
+        svc = ReconciliationService(due=env.due_client, settings=env.settings)
+        assert await svc.retry_failed_webhook_deliveries(now=now) == 1
+
+    # Retention pruning removes old expired tokens and old processed webhook events
+    await create_refresh_token(
+        user_id=user.id,
+        token_hash="old_refresh",
+        family_id=user.id,
+        expires_at=now - timedelta(days=10),
+    )
+    await create_password_reset_token(
+        user_id=user.id,
+        token_hash="old_reset",
+        expires_at=now - timedelta(days=10),
+    )
+    pruned = await svc.prune_expired_records(now=now)
+    assert pruned["pruned_auth_tokens"] == 2

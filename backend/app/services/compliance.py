@@ -45,7 +45,7 @@ from app.utils.validation import validate_schema_name
 
 logger = logging.getLogger(__name__)
 
-_SUBMISSION_STATUS_ORDER: dict[SubmissionStatus, int] = {
+SUBMISSION_STATUS_ORDER: dict[SubmissionStatus, int] = {
     SubmissionStatus.OPEN: 1,
     SubmissionStatus.PROCESSING: 2,
     SubmissionStatus.COMPLETED: 3,
@@ -78,7 +78,8 @@ class ComplianceService:
         return None
 
     @staticmethod
-    def _normalize_submission_status(raw: object) -> SubmissionStatus:
+    def normalize_submission_status(raw: object) -> SubmissionStatus:
+        """Normalize a Due compliance submission status into SubmissionStatus."""
         status = str(raw or "").strip()
         if not status:
             return SubmissionStatus.OPEN
@@ -88,8 +89,9 @@ class ComplianceService:
         return SubmissionStatus.PROCESSING
 
     @staticmethod
-    def _normalize_endorsement_status(raw: object) -> EndorsementStatus:
-        status = str(raw or "").strip()
+    def normalize_endorsement_status(raw: object) -> EndorsementStatus:
+        """Normalize a Due endorsement status into EndorsementStatus."""
+        status = str(raw or "").strip().lower()
         if not status:
             return EndorsementStatus.REQUESTED
         if status in EndorsementStatus:
@@ -224,18 +226,12 @@ class ComplianceService:
         due_rfi_id: str | None = None,
         source_updated_at: datetime | None = None,
     ) -> None:
-        """Upsert a compliance submission without regressing its status."""
+        """Upsert a compliance submission (monotonic status enforced atomically in SQL)."""
         raw_id = submission.get("id")
         if not raw_id:
             return
         submission_id = str(raw_id)
-
-        new_status = self._normalize_submission_status(submission.get("status"))
-        existing = await get_user_submission(user_id, submission_id)
-        if existing is not None:
-            current_status = self._normalize_submission_status(existing.status)
-            if _SUBMISSION_STATUS_ORDER[new_status] < _SUBMISSION_STATUS_ORDER[current_status]:
-                new_status = current_status
+        new_status = self.normalize_submission_status(submission.get("status"))
 
         subject = submission.get("subject")
         subject_dict = subject if isinstance(subject, dict) else {}
@@ -338,7 +334,7 @@ class ComplianceService:
         return [
             EndorsementSummary(
                 code=row.code,
-                status=self._normalize_endorsement_status(row.status),
+                status=self.normalize_endorsement_status(row.status),
             )
             for row in endorsement_rows
         ]
@@ -349,7 +345,14 @@ class ComplianceService:
     ) -> ComplianceTasksResponse:
         """Return open compliance tasks and endorsement statuses for the current user."""
         profile, _ = await require_due_account(user)
-        endorsements = await self.list_endorsements(user)
+        endorsement_rows = await list_user_endorsements(user.id)
+        endorsements = [
+            EndorsementSummary(
+                code=row.code,
+                status=self.normalize_endorsement_status(row.status),
+            )
+            for row in endorsement_rows
+        ]
         tasks = await self._load_open_tasks(user.id, profile)
         return ComplianceTasksResponse(tasks=tasks, endorsements=endorsements)
 
@@ -369,7 +372,7 @@ class ComplianceService:
             code = str(item.get("code") or "")
             if not code:
                 continue
-            endorsement_status = self._normalize_endorsement_status(item.get("status"))
+            endorsement_status = self.normalize_endorsement_status(item.get("status"))
             await save_endorsement(
                 user_id=user.id,
                 code=code,
@@ -399,7 +402,7 @@ class ComplianceService:
             raise self._map_endorsement_error(exc) from exc
 
         res_dict = res if isinstance(res, dict) else {}
-        endorsement_status = self._normalize_endorsement_status(res_dict.get("status"))
+        endorsement_status = self.normalize_endorsement_status(res_dict.get("status"))
         await save_endorsement(user_id=user.id, code=validated_code, status=endorsement_status)
         open_sub_id = await self._persist_endorsement_items(user.id, res_dict)
 

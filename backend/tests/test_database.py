@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -48,6 +48,7 @@ from app.db.models import (
 )
 from app.db.profiles import (
     create_profile,
+    get_due_account_ids_for_users,
     get_profile,
     get_profile_by_canonical_email,
     get_profile_by_due_account,
@@ -63,15 +64,16 @@ from app.db.recipients import (
 from app.db.transfers import (
     get_user_transfer,
     get_user_transfer_by_external_id,
+    is_transfer_limit_rejected,
     list_expired_awaiting_transfers,
-    list_user_limit_rejected_due_ids,
-    list_user_outbound_transfers_since,
+    list_user_active_outbound_amounts_since,
     list_user_transfers,
     save_transfer,
 )
 from app.db.virtual_accounts import (
     get_active_virtual_account,
     get_user_virtual_account,
+    get_va_wallet_sweep_info,
     list_user_virtual_accounts,
     save_virtual_account,
 )
@@ -82,9 +84,14 @@ from app.db.wallets import (
     list_user_wallets,
     promote_wallet_primary,
     save_wallet,
+    user_has_wallets,
 )
-from app.db.webhooks import get_webhook_event, save_webhook_event
-from tests.conftest import TestEnv
+from app.db.webhooks import (
+    get_processed_webhook_event_ids,
+    get_webhook_event,
+    save_webhook_event,
+)
+from tests.conftest import DEFAULT_TEST_DATABASE_URL, TestEnv
 
 
 async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> None:
@@ -210,10 +217,11 @@ async def test_wallet_partial_unique_indexes_and_cascade_delete(env: TestEnv) ->
 
 
 async def test_alembic_upgrade_downgrade_matches_orm_metadata(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    db_file = tmp_path / "alembic_parity.db"
-    db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+    import os
+
+    db_url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
     monkeypatch.setenv("DATABASE_URL", db_url)
     get_settings.cache_clear()
 
@@ -222,6 +230,14 @@ async def test_alembic_upgrade_downgrade_matches_orm_metadata(
     cfg.set_main_option("script_location", str(backend_root / "alembic"))
 
     try:
+        engine = create_async_engine(db_url)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.drop_all)
+                await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        finally:
+            await engine.dispose()
+
         await asyncio.to_thread(command.upgrade, cfg, "head")
         engine = create_async_engine(db_url)
         try:
@@ -243,6 +259,8 @@ async def test_alembic_upgrade_downgrade_matches_orm_metadata(
             assert not (Base.metadata.tables.keys() & remaining)
         finally:
             await engine.dispose()
+
+        await asyncio.to_thread(command.upgrade, cfg, "head")
     finally:
         get_settings.cache_clear()
 
@@ -364,6 +382,7 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     assert await promote_wallet_primary(user.id, uuid4()) is None
     assert (await get_user_wallet_by_address(user.id, w2.address)) is not None
     assert (await get_user_wallet_by_due_id(user.id, "wlt_2")) is not None
+    assert await user_has_wallets(user.id) is True
     assert len(await list_user_wallets(user.id)) == 2
 
     # Compliance upserts preserve due_rfi_id
@@ -395,6 +414,7 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     )
     va_upd = await save_virtual_account(
         user_id=user.id,
+        due_va_id="va_due_k1",
         due_va_key="va_k1",
         schema_in="bank_us",
         currency_in="USD",
@@ -403,6 +423,7 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
         status="active",
     )
     assert va_upd.wallet_id == w1.id
+    assert await get_va_wallet_sweep_info(user.id, "va_due_k1") == (w1.id, "external")
     assert await get_user_virtual_account(user.id, va.id) is not None
     assert (
         await get_active_virtual_account(
@@ -465,10 +486,25 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
     assert len(await list_user_transfers(user.id)) == 1
 
     since = datetime.now(UTC) - timedelta(hours=1)
-    assert len(await list_user_outbound_transfers_since(user.id, since)) == 1
-    assert await list_user_outbound_transfers_since(user.id, since, exclude_transfer_id=tf.id) == []
+    assert (
+        len(
+            await list_user_active_outbound_amounts_since(
+                user.id, since, excluded_statuses=frozenset({"limit_rejected"})
+            )
+        )
+        == 1
+    )
+    assert (
+        await list_user_active_outbound_amounts_since(
+            user.id,
+            since,
+            excluded_statuses=frozenset({"limit_rejected"}),
+            exclude_transfer_id=tf.id,
+        )
+        == []
+    )
 
-    # list_user_limit_rejected_due_ids returns only limit_rejected Due transfer IDs
+    # is_transfer_limit_rejected checks only the targeted Due transfer ID
     await save_transfer(
         user_id=user.id,
         due_transfer_id="tf_limit_rej",
@@ -479,7 +515,8 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
         fee=Decimal("0"),
         app_fee=Decimal("0"),
     )
-    assert await list_user_limit_rejected_due_ids(user.id) == {"tf_limit_rej"}
+    assert await is_transfer_limit_rejected(user.id, "tf_limit_rej") is True
+    assert await is_transfer_limit_rejected(user.id, "tf_1") is False
 
     # DB integrity conflict translates to ConflictError("db_conflict")
     with pytest.raises(ConflictError) as conflict:
@@ -488,7 +525,8 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
         )
     assert conflict.value.status_code == 409
     assert conflict.value.code == "db_conflict"
-    assert (await env.session_factory().scalars(select(PasswordResetToken))) is not None
+    async with env.session_factory() as session:
+        assert (await session.scalars(select(PasswordResetToken))).all() is not None
 
 
 async def test_webhook_events_newer_wins_and_expired_transfers_queries(env: TestEnv) -> None:
@@ -522,6 +560,8 @@ async def test_webhook_events_newer_wins_and_expired_transfers_queries(env: Test
     assert ev2.id == ev1.id
     fetched = await get_webhook_event("whe_1")
     assert fetched is not None and fetched.processed is True and fetched.processing_error is None
+    assert await get_processed_webhook_event_ids(["whe_1", "whe_missing"]) == {"whe_1"}
+    assert await get_due_account_ids_for_users([user.id]) == {user.id: "acct_wh_db"}
 
     # Newer-wins guard across synced entities
     await save_transfer(

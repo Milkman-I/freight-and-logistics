@@ -68,39 +68,46 @@ def test_settings_mode_defaults_and_live_validation() -> None:
     assert isinstance(dev.daily_transfer_limit_usd, Decimal)
     assert not hasattr(dev, "supabase_url")
 
-    live = Settings(
-        _env_file=None,
-        app_env="live",
-        jwt_secret_key="x" * 32,
-        database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
-        due_dev_api_key="dk_dev",
-        due_live_api_key="dk_live",
-        enable_sandbox_tools=True,
-    )
+    live_base = {
+        "app_env": "live",
+        "jwt_secret_key": "x" * 32,
+        "database_url": "postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
+        "due_dev_api_key": "dk_dev",
+        "due_live_api_key": "dk_live",
+        "due_live_webhook_public_key_pem": "LIVE_PEM",
+        "admin_api_key": "admin-live-secret-key",
+    }
+    live = Settings(_env_file=None, enable_sandbox_tools=True, **live_base)  # type: ignore[arg-type]
     assert live.is_live is True
     assert live.is_sandbox is False
     assert live.due_api_key == "dk_live"
     assert live.default_settlement_rail == "avalanche"
     assert live.default_settlement_currency == "USDC"
     assert live.enable_sandbox_tools is False
+    assert live.reconciliation_interval_seconds == 300
+    assert live.drift_check_interval_seconds == 1800
+    assert dev.reconciliation_interval_seconds == 300
+    assert make_test_settings().reconciliation_interval_seconds == 0
 
     for bad_secret in ("", "short-secret", " " * 40):
         with pytest.raises(ValidationError):
-            Settings(
-                _env_file=None,
-                app_env="live",
-                jwt_secret_key=bad_secret,
-                database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
-            )
+            Settings(_env_file=None, **{**live_base, "jwt_secret_key": bad_secret})  # type: ignore[arg-type]
 
     for bad_db_url in ("", "   "):
         with pytest.raises(ValidationError, match="DATABASE_URL"):
-            Settings(
-                _env_file=None,
-                app_env="live",
-                jwt_secret_key="x" * 32,
-                database_url=bad_db_url,
-            )
+            Settings(_env_file=None, **{**live_base, "database_url": bad_db_url})  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError, match="DUE_API_KEY"):
+        Settings(_env_file=None, **{**live_base, "due_live_api_key": ""})  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError, match="DUE_WEBHOOK_PUBLIC_KEY_PEM"):
+        Settings(
+            _env_file=None,
+            **{**live_base, "due_live_webhook_public_key_pem": ""},  # type: ignore[arg-type]
+        )
+
+    with pytest.raises(ValidationError, match="ADMIN_API_KEY"):
+        Settings(_env_file=None, **{**live_base, "admin_api_key": "short"})  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -270,6 +277,14 @@ def test_validation_helpers_and_schema_edge_cases() -> None:
     with pytest.raises(ValidationError):
         SandboxRejectRequest(reject_type="SOFT")  # type: ignore[arg-type]
 
+    from app.schemas.sandbox import SandboxPayinRequest
+    from app.schemas.transfers import CreateRecipientRequest
+
+    with pytest.raises(ValidationError, match="too large"):
+        CreateRecipientRequest(name="Big", details={"blob": "x" * 20_000})
+    with pytest.raises(ValidationError, match="too large"):
+        SandboxPayinRequest(recipient={"blob": "x" * 20_000})
+
 
 def test_due_webhook_ed25519_verification_and_scoped_settings() -> None:
     private_key = Ed25519PrivateKey.generate()
@@ -314,10 +329,37 @@ def test_due_webhook_ed25519_verification_and_scoped_settings() -> None:
         app_env="live",
         jwt_secret_key="x" * 32,
         database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
+        due_live_api_key="dk_live",
+        admin_api_key="admin-live-secret-key",
         due_dev_webhook_public_key_pem="DEV_PEM",
         due_live_webhook_public_key_pem="LIVE_PEM",
     )
     assert live.due_webhook_public_key_pem == "LIVE_PEM"
+
+
+def test_rate_limiter_max_buckets_cap_and_live_docs_disabled() -> None:
+    from app.main import create_app
+
+    now = 100.0
+    limiter = SlidingWindowRateLimiter(clock=lambda: now, sweep_threshold=100, max_buckets=3)
+    for i in range(5):
+        now += 1.0
+        limiter.check(f"ip:{i}", limit=5, window_seconds=60)
+    assert len(limiter._buckets) == 3
+    assert "ip:0" not in limiter._buckets and "ip:1" not in limiter._buckets
+
+    live = Settings(
+        _env_file=None,
+        app_env="live",
+        jwt_secret_key="x" * 32,
+        database_url="postgresql+asyncpg://user:pass@127.0.0.1:5432/fandl",
+        due_live_api_key="dk_live",
+        due_live_webhook_public_key_pem="LIVE_PEM",
+        admin_api_key="admin-live-secret-key",
+    )
+    live_app = create_app(live)
+    assert live_app.docs_url is None
+    assert live_app.openapi_url is None
 
 
 def test_is_older_event_utc_comparison() -> None:

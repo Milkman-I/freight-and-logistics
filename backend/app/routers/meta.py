@@ -2,7 +2,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query
 
-from app.core.auth import get_current_user, get_optional_due_account_id
+from app.core.auth import get_current_user, get_optional_due_account_id, require_active_user
 from app.core.enums import AccountType
 from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue, RuntimeConfigResponse
@@ -60,7 +60,7 @@ async def list_channels(
     return await svc.list_channels(only_available=only_available, due_account_id=due_account_id)
 
 
-@router.get("/api/meta/schemas", dependencies=[Depends(get_current_user)])
+@router.get("/api/meta/schemas", dependencies=[Depends(require_active_user)])
 async def list_schemas(
     svc: Annotated[MetaService, Depends(get_meta_service)],
 ) -> JsonValue:

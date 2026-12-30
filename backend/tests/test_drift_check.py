@@ -231,3 +231,56 @@ async def test_drift_check_isolates_per_user_errors_and_reports_zero_when_synced
     assert prof is not None and prof.kyc_status == "approved"
     assert "Drift check failed for user=" in caplog.text
     assert "Drift healed:" not in caplog.text
+
+
+async def test_drift_check_does_not_overwrite_newer_webhook_state(env: TestEnv) -> None:
+    from datetime import UTC, datetime, timedelta
+    from decimal import Decimal
+
+    from app.db.transfers import save_transfer
+
+    user = await env.seed_profile(
+        email="newer-wh@example.com",
+        due_account_id="acct_newer_wh",
+        kyc_status="approved",
+        tos_status="accepted",
+    )
+    future_ts = datetime.now(UTC) + timedelta(minutes=10)
+    await save_transfer(
+        user_id=user.id,
+        due_transfer_id="tf_newer_1",
+        direction="out",
+        amount=Decimal("200"),
+        currency="USDC",
+        status="completed",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+        source_updated_at=future_ts,
+    )
+
+    with respx.mock(base_url=DUE_SANDBOX_URL, assert_all_called=True) as mock:
+        _mock_user_due_state(
+            mock,
+            "acct_newer_wh",
+            account={
+                "id": "acct_newer_wh",
+                "status": "active",
+                "kyc": {"status": "passed"},
+                "tos": {"status": "accepted"},
+            },
+            transfers=[
+                {
+                    "id": "tf_newer_1",
+                    "status": "awaiting_funds",
+                    "updatedAt": (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+                    "source": {"currency": "USDC", "amount": "200"},
+                    "destination": {"currency": "USD", "amount": "200"},
+                }
+            ],
+        )
+        svc = DriftCheckService(due=env.due_client, settings=env.settings)
+        summary = await svc.run_once(pace_seconds=0)
+
+    assert summary["mismatches_healed"] == 0
+    tfs = {t.due_transfer_id: t for t in await list_user_transfers(user.id)}
+    assert tfs["tf_newer_1"].status == "completed"

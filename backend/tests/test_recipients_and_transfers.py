@@ -336,3 +336,9 @@ async def test_transfer_webhook_inbound_sweep_and_rfis(env: TestEnv, client: Tes
     rfis = client.get(f"/api/transfers/{held.id}/information-requests")
     assert rfis.status_code == 200
     assert rfis.json()["information_requests"][0]["submission_id"] == "ksub_tf_1"
+
+    # Pagination & filtering on GET /api/transfers
+    in_only = client.get("/api/transfers?direction=in&limit=1&offset=0").json()["transfers"]
+    assert len(in_only) == 1 and in_only[0]["due_transfer_id"] == "tf_in_1"
+    held_only = client.get("/api/transfers?status=manual_review").json()["transfers"]
+    assert len(held_only) == 1 and held_only[0]["due_transfer_id"] == "tf_held_1"

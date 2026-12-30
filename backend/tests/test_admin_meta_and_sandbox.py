@@ -40,11 +40,21 @@ async def test_health_meta_and_fx_endpoints(env: TestEnv, client: TestClient) ->
     )
 
     assert client.get("/health").json() == {"status": "ok"}
+    ready = client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready"}
+    assert ready.headers["X-Request-ID"]
+    assert ready.headers["X-Content-Type-Options"] == "nosniff"
+    assert ready.headers["X-Frame-Options"] == "DENY"
     assert client.get("/api/meta/config").json()["is_sandbox"] is True
     assert client.get("/api/meta/categories?account_type=business").status_code == 200
     assert client.get("/api/meta/countries").json() == [{"code": "US"}]
+    # Second call served from TTL cache without hitting Due again
+    assert client.get("/api/meta/countries").json() == [{"code": "US"}]
     assert client.get("/api/meta/countries/us/subdivisions").json() == [{"code": "NY"}]
-    assert client.get("/api/meta/countries/USA/subdivisions").status_code == 422
+    bad_country = client.get("/api/meta/countries/USA/subdivisions")
+    assert bad_country.status_code == 422
+    assert bad_country.json()["detail"]["code"] == "validation_error"
     assert len(client.get("/api/meta/banks").json()) == 11
     assert client.get("/api/meta/banks/bank_mena").json()["schema"] == "bank_mena"
 
@@ -125,7 +135,19 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
         == 422
     )
 
-    # Status accepts active/deactivated and rejects invalid "blocked" and bad UUID
+    # Status accepts active/deactivated, revokes refresh tokens, and rejects invalid values
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from app.core.security import hash_opaque_token
+    from app.db.auth_tokens import create_refresh_token, get_refresh_token_by_hash
+
+    await create_refresh_token(
+        user_id=u1.id,
+        token_hash=hash_opaque_token("u1-active-refresh-token"),
+        family_id=uuid4(),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
     deact = client.patch(
         f"/api/admin/users/{u1.id}/status",
         headers=env.admin_headers,
@@ -133,6 +155,8 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
     )
     assert deact.status_code == 200
     assert deact.json()["user"]["status"] == "deactivated"
+    revoked_tok = await get_refresh_token_by_hash(hash_opaque_token("u1-active-refresh-token"))
+    assert revoked_tok is not None and revoked_tok.revoked_at is not None
 
     assert (
         client.patch(

@@ -6,6 +6,7 @@ from app.core.auth import get_current_user
 from app.core.rate_limit import rate_limit_auth
 from app.schemas.auth import (
     AuthTokenResponse,
+    ChangePasswordRequest,
     CurrentUser,
     ForgotPasswordRequest,
     LoginRequest,
@@ -65,13 +66,40 @@ async def refresh(
     return await svc.refresh_session(payload)
 
 
-@router.post("/logout", response_model=MessageResponse)
+@router.post(
+    "/logout",
+    response_model=MessageResponse,
+    dependencies=[Depends(rate_limit_auth("logout"))],
+)
 async def logout(
     payload: LogoutRequest,
     svc: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     """Revoke the provided refresh token."""
     return await svc.logout_user(payload)
+
+
+@router.post("/logout-all", response_model=MessageResponse)
+async def logout_all(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> MessageResponse:
+    """Revoke every active refresh token owned by the authenticated user."""
+    return await svc.logout_all_sessions(user)
+
+
+@router.post(
+    "/change-password",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(rate_limit_auth("change_password"))],
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    svc: Annotated[AuthService, Depends(get_auth_service)],
+) -> AuthTokenResponse:
+    """Change the authenticated user's password and rotate all active sessions."""
+    return await svc.change_password(user, payload)
 
 
 # --- Password Recovery ---

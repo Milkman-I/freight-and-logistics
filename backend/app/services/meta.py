@@ -1,3 +1,6 @@
+import time
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.banks import get_bank_rail, list_bank_rails
@@ -8,6 +11,54 @@ from app.schemas.auth import CurrentUser
 from app.schemas.meta import JsonValue, RuntimeConfigResponse
 from app.schemas.transfers import FxQuoteRequest
 from app.utils.validation import validate_country_code, validate_schema_name
+
+
+class _TtlCache:
+    """Bounded O(1) LRU in-memory TTL cache for static Due catalog metadata."""
+
+    def __init__(self, *, max_entries: int = 256) -> None:
+        self._max_entries = max_entries
+        self._entries: OrderedDict[str, tuple[float, JsonValue]] = OrderedDict()
+
+    async def get_or_fetch(
+        self,
+        key: str,
+        ttl_seconds: float,
+        fetcher: Callable[[], Awaitable[JsonValue]],
+        *,
+        max_entries: int | None = None,
+    ) -> JsonValue:
+        if ttl_seconds <= 0:
+            return await fetcher()
+        now = time.monotonic()
+        cached = self._entries.get(key)
+        if cached is not None and cached[0] > now:
+            self._entries.move_to_end(key)
+            return cached[1]
+
+        value = await fetcher()
+        effective_cap = max(1, max_entries) if max_entries is not None else self._max_entries
+        if len(self._entries) >= effective_cap:
+            expired = [k for k, (exp, _) in self._entries.items() if exp <= now]
+            for k in expired:
+                self._entries.pop(k, None)
+            while len(self._entries) >= effective_cap:
+                self._entries.popitem(last=False)
+
+        self._entries[key] = (now + ttl_seconds, value)
+        self._entries.move_to_end(key)
+        return value
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+_meta_cache = _TtlCache()
+
+
+def clear_meta_cache() -> None:
+    """Clear the shared metadata TTL cache."""
+    _meta_cache.clear()
 
 
 class MetaService:
@@ -42,15 +93,34 @@ class MetaService:
         next_cursor: str | None = None,
     ) -> JsonValue:
         """List Due account categories for individual or business onboarding."""
-        return await self._due.meta.list_categories(account_type, next_cursor=next_cursor)
+        cache_key = f"categories:{self._settings.app_env}:{account_type}:{next_cursor or ''}"
+        return await _meta_cache.get_or_fetch(
+            cache_key,
+            self._settings.meta_catalog_cache_ttl_seconds,
+            lambda: self._due.meta.list_categories(account_type, next_cursor=next_cursor),
+            max_entries=self._settings.meta_cache_max_entries,
+        )
 
     async def list_countries(self) -> JsonValue:
         """List supported countries from Due."""
-        return await self._due.meta.list_countries()
+        cache_key = f"countries:{self._settings.app_env}"
+        return await _meta_cache.get_or_fetch(
+            cache_key,
+            self._settings.meta_catalog_cache_ttl_seconds,
+            self._due.meta.list_countries,
+            max_entries=self._settings.meta_cache_max_entries,
+        )
 
     async def list_country_subdivisions(self, country: str) -> JsonValue:
         """List subdivisions (states/provinces) for a 2-letter ISO country code."""
-        return await self._due.meta.list_subdivisions(validate_country_code(country))
+        code = validate_country_code(country)
+        cache_key = f"subdivisions:{self._settings.app_env}:{code}"
+        return await _meta_cache.get_or_fetch(
+            cache_key,
+            self._settings.meta_catalog_cache_ttl_seconds,
+            lambda: self._due.meta.list_subdivisions(code),
+            max_entries=self._settings.meta_cache_max_entries,
+        )
 
     async def list_channels(
         self,
@@ -58,14 +128,28 @@ class MetaService:
         only_available: bool = False,
         due_account_id: str | None = None,
     ) -> JsonValue:
-        """List all payment channels directly from Due."""
+        """List payment channels from Due, caching the unauthenticated catalog."""
+        if due_account_id is None:
+            cache_key = f"channels:{self._settings.app_env}:public"
+            return await _meta_cache.get_or_fetch(
+                cache_key,
+                self._settings.meta_channels_cache_ttl_seconds,
+                lambda: self._due.meta.list_channels(only_available=False, account_id=None),
+                max_entries=self._settings.meta_cache_max_entries,
+            )
         return await self._due.meta.list_channels(
             only_available=only_available, account_id=due_account_id
         )
 
     async def list_schemas(self) -> JsonValue:
         """List recipient and account schemas from Due."""
-        return await self._due.meta.list_schemas()
+        cache_key = f"schemas:{self._settings.app_env}"
+        return await _meta_cache.get_or_fetch(
+            cache_key,
+            self._settings.meta_catalog_cache_ttl_seconds,
+            self._due.meta.list_schemas,
+            max_entries=self._settings.meta_cache_max_entries,
+        )
 
     # --- Banks & Institutions ---
 
@@ -90,7 +174,13 @@ class MetaService:
 
     async def list_fx_markets(self) -> JsonValue:
         """List public FX markets and ask rates."""
-        return await self._due.fx.list_markets()
+        cache_key = f"fx_markets:{self._settings.due_fx_url}"
+        return await _meta_cache.get_or_fetch(
+            cache_key,
+            self._settings.meta_fx_cache_ttl_seconds,
+            self._due.fx.list_markets,
+            max_entries=self._settings.meta_cache_max_entries,
+        )
 
     async def create_fx_quote(self, payload: FxQuoteRequest) -> JsonValue:
         """Create a 30-second executable FX quote."""

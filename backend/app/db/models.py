@@ -5,19 +5,16 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
-    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
-    Dialect,
     ForeignKey,
     Identity,
     Index,
     Integer,
     Numeric,
     Text,
-    TypeDecorator,
     UniqueConstraint,
     Uuid,
     false,
@@ -27,7 +24,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.types import TypeEngine
 
 from app.core.enums import (
     AccountType,
@@ -44,10 +40,6 @@ from app.core.enums import (
     WalletKind,
 )
 
-_JSON_TYPE = JSON().with_variant(JSONB(), "postgresql")
-_BIGINT_PK_TYPE = BigInteger().with_variant(Integer(), "sqlite")
-
-
 # --- Column Helpers ---
 
 
@@ -55,33 +47,6 @@ def _in_check(column: str, enum_cls: type[StrEnum]) -> str:
     """Build a SQL IN (...) predicate from a StrEnum's values."""
     values = ", ".join(f"'{member.value}'" for member in enum_cls)
     return f"{column} IN ({values})"
-
-
-class _SqliteNumeric(TypeDecorator[Decimal]):
-    """Avoid binary-float trailing-digit noise when reading SQLite NUMERIC into Decimal."""
-
-    impl = Numeric
-    cache_ok = True
-
-    def __init__(self, precision: int, scale: int) -> None:
-        super().__init__(precision=precision, scale=scale, asdecimal=False)
-
-    def process_bind_param(self, value: Decimal | None, dialect: Dialect) -> float | None:
-        if value is None:
-            return None
-        return float(value)
-
-    def process_result_value(self, value: Any, dialect: Dialect) -> Decimal | None:
-        if value is None:
-            return None
-        if isinstance(value, Decimal):
-            return value
-        return Decimal(str(value))
-
-
-def _numeric(precision: int, scale: int) -> TypeEngine[Decimal]:
-    """Return Numeric(precision, scale) with clean Decimal round-tripping on SQLite."""
-    return Numeric(precision, scale).with_variant(_SqliteNumeric(precision, scale), "sqlite")
 
 
 def _utc_now() -> datetime:
@@ -125,6 +90,7 @@ class Profile(Base):
             "app_fee_bps >= -1000 AND app_fee_bps <= 10000",
             name="profiles_app_fee_bps_check",
         ),
+        Index("ix_profiles_created_at", "created_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -185,6 +151,7 @@ class RefreshToken(Base):
     """Hashed rotating refresh token belonging to a token family."""
 
     __tablename__ = "refresh_tokens"
+    __table_args__ = (Index("ix_refresh_tokens_expires_at", "expires_at"),)
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(
@@ -206,6 +173,7 @@ class PasswordResetToken(Base):
     """Single-use hashed password reset token."""
 
     __tablename__ = "password_reset_tokens"
+    __table_args__ = (Index("ix_password_reset_tokens_expires_at", "expires_at"),)
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(
@@ -241,7 +209,6 @@ class Wallet(Base):
             "wallets_one_primary_per_user_uidx",
             "user_id",
             unique=True,
-            sqlite_where=text("is_primary = 1"),
             postgresql_where=text("is_primary IS TRUE"),
         ),
     )
@@ -288,14 +255,11 @@ class Endorsement(Base):
         UniqueConstraint("user_id", "code", name="endorsements_user_code_uidx"),
     )
 
-    id: Mapped[int] = mapped_column(
-        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True, autoincrement=True)
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("profiles.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     code: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
@@ -328,9 +292,7 @@ class InformationRequest(Base):
         Index("information_requests_user_status_idx", "user_id", "status"),
     )
 
-    id: Mapped[int] = mapped_column(
-        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True, autoincrement=True)
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("profiles.id", ondelete="CASCADE"),
@@ -378,9 +340,7 @@ class ComplianceSubmission(Base):
         Index("compliance_submissions_user_status_idx", "user_id", "status"),
     )
 
-    id: Mapped[int] = mapped_column(
-        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True, autoincrement=True)
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("profiles.id", ondelete="CASCADE"),
@@ -453,7 +413,7 @@ class VirtualAccount(Base):
     iban: Mapped[str | None] = mapped_column(Text, nullable=True)
     bank_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     beneficiary_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    details: Mapped[dict[str, Any] | None] = mapped_column(_JSON_TYPE, nullable=True)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     is_named: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
@@ -501,7 +461,7 @@ class Recipient(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
-    details: Mapped[dict[str, Any]] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -536,15 +496,19 @@ class Transfer(Base):
             "user_id",
             "external_id",
             unique=True,
-            sqlite_where=text("external_id IS NOT NULL"),
             postgresql_where=text("external_id IS NOT NULL"),
         ),
         Index(
             "transfers_user_outbound_created_idx",
             "user_id",
             "created_at",
-            sqlite_where=text("direction = 'out'"),
             postgresql_where=text("direction = 'out'"),
+        ),
+        Index(
+            "transfers_awaiting_expiry_idx",
+            "expires_at",
+            "created_at",
+            postgresql_where=text("status = 'awaiting_funds'"),
         ),
     )
 
@@ -570,7 +534,7 @@ class Transfer(Base):
     external_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     direction: Mapped[str] = mapped_column(Text, nullable=False)
     amount: Mapped[Decimal] = mapped_column(
-        _numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
+        Numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
     )
     currency: Mapped[str] = mapped_column(Text, nullable=False)
     source_currency: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -582,14 +546,14 @@ class Transfer(Base):
         default=TransferStatus.AWAITING_FUNDS.value,
         server_default=TransferStatus.AWAITING_FUNDS.value,
     )
-    fx_rate: Mapped[Decimal | None] = mapped_column(_numeric(24, 10), nullable=True)
+    fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
     fee: Mapped[Decimal] = mapped_column(
-        _numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
+        Numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
     )
     app_fee: Mapped[Decimal] = mapped_column(
-        _numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
+        Numeric(36, 18), nullable=False, default=Decimal("0"), server_default="0"
     )
-    usd_equivalent: Mapped[Decimal | None] = mapped_column(_numeric(36, 18), nullable=True)
+    usd_equivalent: Mapped[Decimal | None] = mapped_column(Numeric(36, 18), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     counterparty: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     category: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
@@ -616,14 +580,19 @@ class WebhookEvent(Base):
     """Deduplication and audit log for inbound Due Network webhooks."""
 
     __tablename__ = "webhook_events"
-    __table_args__ = (Index("webhook_events_kind_created_idx", "kind", "created_at"),)
-
-    id: Mapped[int] = mapped_column(
-        _BIGINT_PK_TYPE, Identity(), primary_key=True, autoincrement=True
+    __table_args__ = (
+        Index("webhook_events_kind_created_idx", "kind", "created_at"),
+        Index(
+            "webhook_events_unprocessed_idx",
+            "created_at",
+            postgresql_where=text("processed IS FALSE"),
+        ),
     )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True, autoincrement=True)
     provider_event_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     kind: Mapped[str] = mapped_column(Text, nullable=False)
-    payload: Mapped[dict[str, Any]] = mapped_column(_JSON_TYPE, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     processed: Mapped[bool] = mapped_column(

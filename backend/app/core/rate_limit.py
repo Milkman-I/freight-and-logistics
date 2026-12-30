@@ -1,6 +1,6 @@
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 
 from fastapi import Request
@@ -12,20 +12,23 @@ from app.core.errors import RateLimitError
 
 
 class SlidingWindowRateLimiter:
-    """In-memory sliding-window rate limiter keyed by arbitrary bucket identifiers."""
+    """In-memory bounded O(1) LRU sliding-window rate limiter."""
 
     _SWEEP_THRESHOLD = 4096
+    _MAX_BUCKETS = 16384
 
     def __init__(
         self,
         *,
         clock: Callable[[], float] = time.monotonic,
         sweep_threshold: int = _SWEEP_THRESHOLD,
+        max_buckets: int = _MAX_BUCKETS,
     ) -> None:
         self._clock = clock
         self._sweep_threshold = max(1, sweep_threshold)
+        self._max_buckets = max(1, max_buckets)
         self._lock = threading.Lock()
-        self._buckets: dict[str, deque[float]] = {}
+        self._buckets: OrderedDict[str, deque[float]] = OrderedDict()
         self._max_window: int = 0
         self._last_sweep: float = clock()
 
@@ -40,10 +43,18 @@ class SlidingWindowRateLimiter:
             del self._buckets[bucket_key]
         self._last_sweep = now
 
-    def check(self, key: str, *, limit: int, window_seconds: int) -> None:
+    def check(
+        self,
+        key: str,
+        *,
+        limit: int,
+        window_seconds: int,
+        max_buckets: int | None = None,
+    ) -> None:
         """Record a request under key or raise 429 if the sliding window limit is reached."""
         now = self._clock()
         cutoff = now - window_seconds
+        effective_cap = max(1, max_buckets) if max_buckets is not None else self._max_buckets
         with self._lock:
             if window_seconds > self._max_window:
                 self._max_window = window_seconds
@@ -55,7 +66,14 @@ class SlidingWindowRateLimiter:
 
             entries = self._buckets.get(key)
             if entries is None:
+                if len(self._buckets) >= effective_cap:
+                    self._sweep_locked(now, now - self._max_window)
+                while len(self._buckets) >= effective_cap:
+                    self._buckets.popitem(last=False)
                 entries = deque()
+            else:
+                self._buckets.move_to_end(key)
+
             while entries and entries[0] <= cutoff:
                 entries.popleft()
             if len(entries) >= limit:
@@ -122,6 +140,7 @@ def rate_limit_auth(bucket: str) -> Callable[[Request], Awaitable[None]]:
             f"{bucket}:ip:{client_ip}",
             limit=settings.auth_login_rate_limit,
             window_seconds=settings.auth_rate_limit_window_seconds,
+            max_buckets=settings.rate_limit_max_buckets,
         )
 
     return _enforce
@@ -135,4 +154,5 @@ def enforce_email_rate_limit(bucket: str, canonical_email: str, settings: Settin
         f"{bucket}:email:{canonical_email}",
         limit=settings.auth_login_rate_limit,
         window_seconds=settings.auth_rate_limit_window_seconds,
+        max_buckets=settings.rate_limit_max_buckets,
     )

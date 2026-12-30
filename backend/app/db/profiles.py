@@ -6,10 +6,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Profile
 from app.db.session import session_scope, translate_db_error
+from app.utils.datetime import ensure_utc, is_older_event
 
 _UPDATABLE_PROFILE_COLUMNS: frozenset[str] = frozenset(
     col.name for col in Profile.__table__.columns if col.name != "id"
 )
+_PROFILE_EVENT_FIELDS: frozenset[str] = frozenset({"last_kyc_event_at", "last_tos_event_at"})
 
 
 async def get_profile(user_id: UUID) -> Profile | None:
@@ -41,15 +43,39 @@ async def get_profile_by_due_account(due_account_id: str) -> Profile | None:
         raise translate_db_error(exc) from exc
 
 
-async def list_profiles_with_due_account() -> list[Profile]:
-    """List all profiles linked to a Due account ordered oldest first."""
+async def get_due_account_ids_for_users(user_ids: list[UUID]) -> dict[UUID, str]:
+    """Batch-fetch user_id -> due_account_id for a list of user UUIDs in one query."""
+    if not user_ids:
+        return {}
+    try:
+        async with session_scope() as session:
+            stmt = select(Profile.id, Profile.due_account_id).where(
+                Profile.id.in_(user_ids),
+                Profile.due_account_id.is_not(None),
+            )
+            rows = (await session.execute(stmt)).all()
+            return {uid: acct_id for uid, acct_id in rows if acct_id}
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def list_profiles_with_due_account(
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Profile]:
+    """List profiles linked to a Due account ordered oldest first, with optional pagination."""
     try:
         async with session_scope() as session:
             stmt = (
                 select(Profile)
                 .where(Profile.due_account_id.is_not(None))
-                .order_by(Profile.created_at.asc())
+                .order_by(Profile.created_at.asc(), Profile.id.asc())
             )
+            if offset:
+                stmt = stmt.offset(offset)
+            if limit is not None:
+                stmt = stmt.limit(limit)
             return list((await session.scalars(stmt)).all())
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -131,6 +157,46 @@ async def update_profile(user_id: UUID, **values: object) -> Profile | None:
                 return None
             for key, value in values.items():
                 setattr(profile, key, value)
+            profile.updated_at = datetime.now(UTC)
+            await session.commit()
+            await session.refresh(profile)
+            return profile
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def update_profile_if_newer(
+    user_id: UUID,
+    *,
+    event_field: str,
+    event_at: datetime | None,
+    **values: object,
+) -> Profile | None:
+    """Atomically guard against older events and update profile columns in one transaction."""
+    if event_field not in _PROFILE_EVENT_FIELDS:
+        raise ValueError(f"Unsupported profile event field: {event_field}")
+    unknown = sorted(set(values) - _UPDATABLE_PROFILE_COLUMNS)
+    if unknown:
+        raise ValueError(f"Unknown profile column(s): {', '.join(unknown)}")
+
+    norm_event_at = ensure_utc(event_at) if event_at is not None else None
+    try:
+        async with session_scope() as session:
+            stmt = select(Profile).where(Profile.id == user_id).with_for_update()
+            profile = await session.scalar(stmt)
+            if profile is None:
+                return None
+
+            current_ts: datetime | None = getattr(profile, event_field)
+            if norm_event_at is None and current_ts is not None:
+                return profile
+            if is_older_event(norm_event_at, current_ts):
+                return profile
+
+            for key, value in values.items():
+                setattr(profile, key, value)
+            if norm_event_at is not None:
+                setattr(profile, event_field, norm_event_at)
             profile.updated_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(profile)

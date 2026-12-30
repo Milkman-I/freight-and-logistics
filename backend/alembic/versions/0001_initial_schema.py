@@ -17,8 +17,8 @@ down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
-_BIGINT_PK_TYPE = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
+_JSON_TYPE = postgresql.JSONB()
+_BIGINT_PK_TYPE = sa.BigInteger()
 
 
 def upgrade() -> None:
@@ -169,7 +169,6 @@ def upgrade() -> None:
         "wallets",
         ["user_id"],
         unique=True,
-        sqlite_where=sa.text("is_primary = 1"),
         postgresql_where=sa.text("is_primary IS TRUE"),
     )
 
@@ -456,14 +455,12 @@ def upgrade() -> None:
         "transfers",
         ["user_id", "external_id"],
         unique=True,
-        sqlite_where=sa.text("external_id IS NOT NULL"),
         postgresql_where=sa.text("external_id IS NOT NULL"),
     )
     op.create_index(
         "transfers_user_outbound_created_idx",
         "transfers",
         ["user_id", "created_at"],
-        sqlite_where=sa.text("direction = 'out'"),
         postgresql_where=sa.text("direction = 'out'"),
     )
 

@@ -27,8 +27,15 @@ class DueClient:
         self.http = DueHttp(
             base_url=self._settings.due_api_url,
             api_key=self._settings.due_api_key,
+            timeout_seconds=self._settings.due_http_timeout_seconds,
+            connect_timeout_seconds=self._settings.due_http_connect_timeout_seconds,
         )
-        self.fx_http = DueHttp(base_url=self._settings.due_fx_url, api_key=None)
+        self.fx_http = DueHttp(
+            base_url=self._settings.due_fx_url,
+            api_key=None,
+            timeout_seconds=self._settings.due_http_timeout_seconds,
+            connect_timeout_seconds=self._settings.due_http_connect_timeout_seconds,
+        )
 
         self.accounts = AccountsApi(self.http)
         self.kyc = KycApi(self.http)

@@ -1,12 +1,22 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import NetworkFamily
-from app.db.models import Wallet
+from app.db.models import Profile, Wallet
 from app.db.session import session_scope, translate_db_error
+
+
+async def user_has_wallets(user_id: UUID) -> bool:
+    """Return True if the user already has at least one wallet."""
+    try:
+        async with session_scope() as session:
+            stmt = select(exists().where(Wallet.user_id == user_id))
+            return bool(await session.scalar(stmt))
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
 
 
 async def list_user_wallets(user_id: UUID) -> list[Wallet]:
@@ -64,6 +74,7 @@ async def save_wallet(
     """Atomically upsert a wallet and optionally promote it to the user's primary wallet."""
     try:
         async with session_scope() as session:
+            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
             now = datetime.now(UTC)
             if make_primary:
                 await session.execute(
@@ -76,7 +87,7 @@ async def save_wallet(
             if due_wallet_id is not None:
                 lookup_stmt = select(Wallet).where(
                     Wallet.user_id == user_id,
-                    Wallet.due_wallet_id == due_wallet_id,
+                    or_(Wallet.due_wallet_id == due_wallet_id, Wallet.address == address),
                 )
             else:
                 lookup_stmt = select(Wallet).where(
@@ -87,7 +98,7 @@ async def save_wallet(
 
             if existing is not None:
                 existing.kind = kind
-                existing.due_wallet_id = due_wallet_id
+                existing.due_wallet_id = due_wallet_id or existing.due_wallet_id
                 existing.address = address
                 existing.network_family = network_family
                 if make_primary:
@@ -116,6 +127,7 @@ async def promote_wallet_primary(user_id: UUID, wallet_id: UUID) -> Wallet | Non
     """Atomically promote an existing user wallet to primary without violating uniqueness."""
     try:
         async with session_scope() as session:
+            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
             wallet = await session.scalar(
                 select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user_id)
             )
@@ -138,6 +150,38 @@ async def promote_wallet_primary(user_id: UUID, wallet_id: UUID) -> Wallet | Non
             wallet.updated_at = now
             await session.commit()
             await session.refresh(wallet)
+            return wallet
+    except SQLAlchemyError as exc:
+        raise translate_db_error(exc) from exc
+
+
+async def delete_user_wallet(user_id: UUID, wallet_id: UUID) -> Wallet | None:
+    """Delete a user's wallet and promote the oldest remaining wallet if it was primary."""
+    try:
+        async with session_scope() as session:
+            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
+            wallet = await session.scalar(
+                select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user_id)
+            )
+            if wallet is None:
+                return None
+
+            was_primary = wallet.is_primary
+            await session.delete(wallet)
+            await session.flush()
+
+            if was_primary:
+                next_wallet = await session.scalar(
+                    select(Wallet)
+                    .where(Wallet.user_id == user_id)
+                    .order_by(Wallet.created_at.asc())
+                    .limit(1)
+                )
+                if next_wallet is not None:
+                    next_wallet.is_primary = True
+                    next_wallet.updated_at = datetime.now(UTC)
+
+            await session.commit()
             return wallet
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc

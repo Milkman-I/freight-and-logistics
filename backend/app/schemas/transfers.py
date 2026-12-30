@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Self
@@ -15,6 +16,8 @@ from pydantic import (
 from app.core.enums import ChannelType, ExecutionMode, TransferDirection
 from app.schemas.meta import JsonValue
 from app.utils.money import format_decimal, parse_decimal
+
+_MAX_DETAILS_JSON_BYTES = 16_384
 
 # --- FX Quotes ---
 
@@ -56,6 +59,13 @@ class CreateRecipientRequest(BaseModel):
     def _strip_name(cls, value: Any) -> Any:
         if isinstance(value, str):
             return value.strip()
+        return value
+
+    @field_validator("details")
+    @classmethod
+    def _validate_details_size(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(value, default=str).encode("utf-8")) > _MAX_DETAILS_JSON_BYTES:
+            raise ValueError("Recipient details payload is too large.")
         return value
 
 
