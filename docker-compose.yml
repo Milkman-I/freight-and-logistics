@@ -1,0 +1,63 @@
+# Two-container stack for F&L backend + PostgreSQL 18.
+# Local dev:  docker compose up -d --build
+# Production: docker compose pull backend && docker compose up -d
+
+services:
+  db:
+    image: postgres:18-trixie
+    container_name: fandl-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fandl}
+      POSTGRES_USER: ${POSTGRES_USER:-fandl_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - fandl_internal
+
+  backend:
+    image: ${BACKEND_IMAGE:-ghcr.io/milkman-i/freight-and-logistics-backend:latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fandl-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-fandl_app}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}@db:5432/${POSTGRES_DB:-fandl}"
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      UVICORN_FORWARDED_ALLOW_IPS: ${UVICORN_FORWARDED_ALLOW_IPS:-127.0.0.1}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    networks:
+      - fandl_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  fandl_internal:
+    driver: bridge
