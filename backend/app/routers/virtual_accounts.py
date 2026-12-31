@@ -16,7 +16,7 @@ from app.services.virtual_accounts import VirtualAccountService, get_virtual_acc
 router = APIRouter(prefix="/api/virtual-accounts", tags=["virtual-accounts"])
 
 
-@router.get("", response_model=VirtualAccountListResponse)
+@router.get("")
 async def list_virtual_accounts(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[VirtualAccountService, Depends(get_virtual_account_service)],
@@ -25,7 +25,7 @@ async def list_virtual_accounts(
     return VirtualAccountListResponse(accounts=await svc.list_virtual_accounts(user))
 
 
-@router.post("", response_model=VirtualAccountResponse)
+@router.post("")
 async def create_virtual_account(
     payload: CreateVirtualAccountRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -35,7 +35,7 @@ async def create_virtual_account(
     return await svc.create_virtual_account(user, payload)
 
 
-@router.get("/{account_id}", response_model=VirtualAccountResponse)
+@router.get("/{account_id}")
 async def get_virtual_account(
     account_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],

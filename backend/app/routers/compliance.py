@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/compliance", tags=["compliance"])
 # --- Tasks & Endorsements ---
 
 
-@router.get("/tasks", response_model=ComplianceTasksResponse)
+@router.get("/tasks")
 async def get_compliance_tasks(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[ComplianceService, Depends(get_compliance_service)],
@@ -27,7 +27,7 @@ async def get_compliance_tasks(
     return await svc.get_compliance_tasks(user)
 
 
-@router.get("/endorsements", response_model=list[EndorsementSummary])
+@router.get("/endorsements")
 async def list_endorsements(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[ComplianceService, Depends(get_compliance_service)],
@@ -36,11 +36,11 @@ async def list_endorsements(
     return await svc.list_endorsements(user)
 
 
-@router.post("/endorsements/{code}", response_model=EndorsementRequestResponse)
+@router.post("/endorsements/{code}")
 async def request_endorsement(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[ComplianceService, Depends(get_compliance_service)],
-    code: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+    code: Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")],
 ) -> EndorsementRequestResponse:
     """Request a new Due channel endorsement."""
     return await svc.request_endorsement(user, code)
@@ -49,7 +49,7 @@ async def request_endorsement(
 # --- Hosted Links ---
 
 
-@router.post("/submissions/{submission_id}/link", response_model=HostedLinkResponse)
+@router.post("/submissions/{submission_id}/link")
 async def create_submission_link(
     submission_id: str,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -59,7 +59,7 @@ async def create_submission_link(
     return await svc.create_submission_hosted_link(user, submission_id)
 
 
-@router.post("/rfi/{rfi_id}/link", response_model=HostedLinkResponse)
+@router.post("/rfi/{rfi_id}/link")
 async def create_rfi_link(
     rfi_id: str,
     user: Annotated[CurrentUser, Depends(get_current_user)],

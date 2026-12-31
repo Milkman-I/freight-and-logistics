@@ -15,7 +15,7 @@ router = APIRouter(tags=["meta", "fx"])
 # --- Runtime & Reference Metadata ---
 
 
-@router.get("/api/meta/config", response_model=RuntimeConfigResponse)
+@router.get("/api/meta/config")
 async def get_runtime_config(
     svc: Annotated[MetaService, Depends(get_meta_service)],
 ) -> RuntimeConfigResponse:
@@ -27,7 +27,7 @@ async def get_runtime_config(
 async def list_categories(
     svc: Annotated[MetaService, Depends(get_meta_service)],
     account_type: Annotated[AccountType, Query()] = AccountType.INDIVIDUAL,
-    next_cursor: str | None = Query(default=None, alias="next"),
+    next_cursor: Annotated[str | None, Query(alias="next")] = None,
 ) -> JsonValue:
     """List Due onboarding account categories."""
     return await svc.list_categories(account_type, next_cursor)
@@ -44,7 +44,7 @@ async def list_countries(
 @router.get("/api/meta/countries/{country}/subdivisions")
 async def list_country_subdivisions(
     svc: Annotated[MetaService, Depends(get_meta_service)],
-    country: str = Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$"),
+    country: Annotated[str, Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")],
 ) -> JsonValue:
     """List subdivisions for a given 2-letter ISO country code."""
     return await svc.list_country_subdivisions(country)
@@ -53,7 +53,7 @@ async def list_country_subdivisions(
 @router.get("/api/meta/channels")
 async def list_channels(
     svc: Annotated[MetaService, Depends(get_meta_service)],
-    only_available: bool = Query(default=False),
+    only_available: Annotated[bool, Query()] = False,
     due_account_id: Annotated[str | None, Depends(get_optional_due_account_id)] = None,
 ) -> JsonValue:
     """List all payment channels from Due, scoped to the user's account when authenticated."""
@@ -92,8 +92,8 @@ async def get_bank(
 async def list_institutions(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[MetaService, Depends(get_meta_service)],
-    country: str = Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$"),
-    schema: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+    country: Annotated[str, Path(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")],
+    schema: Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")],
 ) -> JsonValue:
     """List financial institutions for a country and schema."""
     return await svc.list_institutions(user, country, schema)

@@ -11,7 +11,7 @@ from app.services.recipients import RecipientService, get_recipient_service
 router = APIRouter(prefix="/api/recipients", tags=["recipients"])
 
 
-@router.get("", response_model=RecipientListResponse)
+@router.get("")
 async def list_recipients(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[RecipientService, Depends(get_recipient_service)],
@@ -20,7 +20,7 @@ async def list_recipients(
     return RecipientListResponse(recipients=await svc.list_recipients(user))
 
 
-@router.post("", response_model=RecipientResponse)
+@router.post("")
 async def create_recipient(
     payload: CreateRecipientRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -30,7 +30,7 @@ async def create_recipient(
     return await svc.create_recipient(user, payload)
 
 
-@router.get("/{recipient_id}", response_model=RecipientResponse)
+@router.get("/{recipient_id}")
 async def get_recipient(
     recipient_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -40,7 +40,7 @@ async def get_recipient(
     return await svc.get_recipient(user, recipient_id)
 
 
-@router.delete("/{recipient_id}", response_model=RecipientResponse)
+@router.delete("/{recipient_id}")
 async def delete_recipient(
     recipient_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],

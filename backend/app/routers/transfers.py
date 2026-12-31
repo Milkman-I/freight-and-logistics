@@ -46,7 +46,7 @@ async def quote_transfer(
 # --- Transfer Lifecycle ---
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=TransferExecutionResponse)
+@router.post("", status_code=status.HTTP_201_CREATED)
 async def create_transfer(
     payload: CreateTransferRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -56,7 +56,7 @@ async def create_transfer(
     return await svc.create_transfer(user, payload)
 
 
-@router.get("", response_model=TransferListResponse)
+@router.get("")
 async def list_transfers(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[TransferService, Depends(get_transfer_service)],
@@ -77,7 +77,7 @@ async def list_transfers(
     )
 
 
-@router.get("/{transfer_id}", response_model=TransferResponse)
+@router.get("/{transfer_id}")
 async def get_transfer(
     transfer_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -102,7 +102,6 @@ async def create_funding_address(
 
 @router.get(
     "/{transfer_id}/information-requests",
-    response_model=TransferInformationRequestsResponse,
 )
 async def list_transfer_information_requests(
     transfer_id: UUID,

@@ -19,18 +19,18 @@ router = APIRouter(
 )
 
 
-@router.get("/users", response_model=AdminUsersListResponse)
+@router.get("/users")
 async def list_users(
     svc: Annotated[AdminService, Depends(get_admin_service)],
-    search: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    search: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AdminUsersListResponse:
     """List users with their current per-user and effective application fees."""
     return await svc.list_users(search=search, limit=limit, offset=offset)
 
 
-@router.patch("/users/{user_id}/fees", response_model=AdminUserUpdateResponse)
+@router.patch("/users/{user_id}/fees")
 async def update_user_fees(
     user_id: UUID,
     payload: UpdateUserFeesRequest,
@@ -40,7 +40,7 @@ async def update_user_fees(
     return await svc.update_user_fees(user_id, payload)
 
 
-@router.patch("/users/{user_id}/status", response_model=AdminUserUpdateResponse)
+@router.patch("/users/{user_id}/status")
 async def update_user_status(
     user_id: UUID,
     payload: UpdateUserStatusRequest,

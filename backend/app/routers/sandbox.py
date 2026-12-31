@@ -24,7 +24,7 @@ router = APIRouter(
 )
 
 
-@router.post("/kyc/approve", response_model=SandboxKycResponse)
+@router.post("/kyc/approve")
 async def approve_kyc(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[SandboxService, Depends(get_sandbox_service)],
@@ -33,7 +33,7 @@ async def approve_kyc(
     return await svc.approve_kyc(user)
 
 
-@router.post("/kyc/reject", response_model=SandboxKycResponse)
+@router.post("/kyc/reject")
 async def reject_kyc(
     payload: SandboxRejectRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],

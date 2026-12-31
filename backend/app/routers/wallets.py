@@ -12,7 +12,7 @@ from app.services.wallets import WalletService, get_wallet_service
 router = APIRouter(prefix="/api/wallets", tags=["wallets"])
 
 
-@router.get("", response_model=WalletListResponse)
+@router.get("")
 async def list_wallets(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[WalletService, Depends(get_wallet_service)],
@@ -21,7 +21,7 @@ async def list_wallets(
     return WalletListResponse(wallets=await svc.list_wallets(user))
 
 
-@router.post("/external", response_model=WalletResponse)
+@router.post("/external")
 async def link_external_wallet(
     payload: LinkExternalWalletRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -41,7 +41,7 @@ async def get_wallet_balance(
     return await svc.get_wallet_balance(user, wallet_id)
 
 
-@router.patch("/{wallet_id:uuid}/primary", response_model=WalletResponse)
+@router.patch("/{wallet_id:uuid}/primary")
 async def set_primary_wallet(
     wallet_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -51,7 +51,7 @@ async def set_primary_wallet(
     return await svc.set_primary_wallet(user, wallet_id)
 
 
-@router.delete("/{wallet_id:uuid}", response_model=WalletResponse)
+@router.delete("/{wallet_id:uuid}")
 async def delete_wallet(
     wallet_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],

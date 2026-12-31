@@ -28,7 +28,6 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post(
     "/signup",
-    response_model=AuthTokenResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_auth("signup"))],
 )
@@ -42,7 +41,6 @@ async def signup(
 
 @router.post(
     "/login",
-    response_model=AuthTokenResponse,
     dependencies=[Depends(rate_limit_auth("login"))],
 )
 async def login(
@@ -55,7 +53,6 @@ async def login(
 
 @router.post(
     "/refresh",
-    response_model=AuthTokenResponse,
     dependencies=[Depends(rate_limit_auth("refresh"))],
 )
 async def refresh(
@@ -68,7 +65,6 @@ async def refresh(
 
 @router.post(
     "/logout",
-    response_model=MessageResponse,
     dependencies=[Depends(rate_limit_auth("logout"))],
 )
 async def logout(
@@ -79,7 +75,7 @@ async def logout(
     return await svc.logout_user(payload)
 
 
-@router.post("/logout-all", response_model=MessageResponse)
+@router.post("/logout-all")
 async def logout_all(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[AuthService, Depends(get_auth_service)],
@@ -90,7 +86,6 @@ async def logout_all(
 
 @router.post(
     "/change-password",
-    response_model=AuthTokenResponse,
     dependencies=[Depends(rate_limit_auth("change_password"))],
 )
 async def change_password(
@@ -107,7 +102,6 @@ async def change_password(
 
 @router.post(
     "/forgot-password",
-    response_model=MessageResponse,
     dependencies=[Depends(rate_limit_auth("forgot_password"))],
 )
 async def forgot_password(
@@ -120,7 +114,6 @@ async def forgot_password(
 
 @router.post(
     "/reset-password",
-    response_model=MessageResponse,
     dependencies=[Depends(rate_limit_auth("reset_password"))],
 )
 async def reset_password(
@@ -134,7 +127,7 @@ async def reset_password(
 # --- Profile ---
 
 
-@router.get("/me", response_model=UserProfileResponse)
+@router.get("/me")
 async def get_me(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[AuthService, Depends(get_auth_service)],
@@ -143,7 +136,7 @@ async def get_me(
     return await svc.get_current_user_profile(user)
 
 
-@router.patch("/me", response_model=UserProfileResponse)
+@router.patch("/me")
 async def update_me(
     payload: UpdateProfileRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],

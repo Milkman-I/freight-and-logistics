@@ -91,6 +91,8 @@ from app.db.webhooks import (
 )
 from tests.conftest import DEFAULT_TEST_DATABASE_URL, TestEnv
 
+_BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
 
 async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> None:
     user = await env.seed_profile(email="checks@example.com")
@@ -225,9 +227,8 @@ async def test_alembic_upgrade_downgrade_matches_orm_metadata(
     monkeypatch.setenv("DATABASE_URL", db_url)
     get_settings.cache_clear()
 
-    backend_root = Path(__file__).resolve().parents[1]
-    cfg = Config(str(backend_root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(backend_root / "alembic"))
+    cfg = Config(str(_BACKEND_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(_BACKEND_ROOT / "alembic"))
 
     try:
         engine = create_async_engine(db_url)

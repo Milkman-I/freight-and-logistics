@@ -18,7 +18,7 @@ from app.services.onboarding import OnboardingService, get_onboarding_service
 router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 
-@router.get("/status", response_model=OnboardingStatusResponse)
+@router.get("/status")
 async def get_onboarding_status(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
@@ -27,7 +27,7 @@ async def get_onboarding_status(
     return await svc.get_onboarding_status(user)
 
 
-@router.post("/account", response_model=OnboardingAccountResponse)
+@router.post("/account")
 async def create_onboarding_account(
     payload: CreateOnboardingAccountRequest,
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -37,7 +37,7 @@ async def create_onboarding_account(
     return await svc.create_onboarding_account(user, payload)
 
 
-@router.post("/tos/link", response_model=TosLinkResponse)
+@router.post("/tos/link")
 async def create_tos_link(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
@@ -50,7 +50,7 @@ async def create_tos_link(
     )
 
 
-@router.post("/kyc/link", response_model=KycLinkResponse)
+@router.post("/kyc/link")
 async def create_kyc_link(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[OnboardingService, Depends(get_onboarding_service)],
