@@ -26,6 +26,7 @@ class BankCHRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Swiss (CHF) bank transfers."""
         return [
             RecipientFieldSpec(
                 "IBAN",

@@ -26,6 +26,7 @@ class BankSEPARail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for European SEPA (EUR) bank transfers."""
         return [
             RecipientFieldSpec(
                 "IBAN",

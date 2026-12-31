@@ -143,6 +143,31 @@ class Settings(BaseSettings):
             if scoped_endpoint:
                 self.due_webhook_endpoint_id = scoped_endpoint
 
+    def _validate_live_settings(self) -> None:
+        if len(self.jwt_secret_key.strip()) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters in live mode.")
+        if not self.database_url.strip():
+            raise ValueError("DATABASE_URL must be configured in live mode.")
+        if not self.due_api_key.strip():
+            raise ValueError("DUE_API_KEY (or DUE_LIVE_API_KEY) must be set in live mode.")
+        if not self.due_webhook_public_key_pem.strip():
+            raise ValueError(
+                "DUE_WEBHOOK_PUBLIC_KEY_PEM (or DUE_LIVE_WEBHOOK_PUBLIC_KEY_PEM) "
+                "must be set in live mode."
+            )
+        if len(self.admin_api_key.strip()) < 16:
+            raise ValueError("ADMIN_API_KEY must be at least 16 characters in live mode.")
+        if not self.due_webhook_endpoint_id.strip():
+            logger.warning(
+                "DUE_WEBHOOK_ENDPOINT_ID is not set in live mode; "
+                "failed webhook delivery retries are disabled."
+            )
+        if not self.smtp_host.strip():
+            logger.warning(
+                "SMTP_HOST is not set in live mode; password reset emails will not be sent."
+            )
+        self.enable_sandbox_tools = False
+
     @model_validator(mode="after")
     def _apply_mode_defaults(self) -> Self:
         env_name = self.app_env.strip().lower()
@@ -168,29 +193,7 @@ class Settings(BaseSettings):
                 self.drift_check_interval_seconds = 0
 
         if live:
-            if len(self.jwt_secret_key.strip()) < 32:
-                raise ValueError("JWT_SECRET_KEY must be at least 32 characters in live mode.")
-            if not self.database_url.strip():
-                raise ValueError("DATABASE_URL must be configured in live mode.")
-            if not self.due_api_key.strip():
-                raise ValueError("DUE_API_KEY (or DUE_LIVE_API_KEY) must be set in live mode.")
-            if not self.due_webhook_public_key_pem.strip():
-                raise ValueError(
-                    "DUE_WEBHOOK_PUBLIC_KEY_PEM (or DUE_LIVE_WEBHOOK_PUBLIC_KEY_PEM) "
-                    "must be set in live mode."
-                )
-            if len(self.admin_api_key.strip()) < 16:
-                raise ValueError("ADMIN_API_KEY must be at least 16 characters in live mode.")
-            if not self.due_webhook_endpoint_id.strip():
-                logger.warning(
-                    "DUE_WEBHOOK_ENDPOINT_ID is not set in live mode; "
-                    "failed webhook delivery retries are disabled."
-                )
-            if not self.smtp_host.strip():
-                logger.warning(
-                    "SMTP_HOST is not set in live mode; password reset emails will not be sent."
-                )
-            self.enable_sandbox_tools = False
+            self._validate_live_settings()
         return self
 
     @property

@@ -35,6 +35,7 @@ class BankMenaRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for UAE / MENA (AED) bank transfers."""
         return [
             RecipientFieldSpec(
                 "IBAN",
@@ -52,6 +53,7 @@ class BankMenaRail(BaseBankRail):
         ]
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
+        """Check AED rail eligibility rules against the user's profile."""
         country = str(profile.get("country") or "").upper()
         account_type = str(profile.get("account_type") or "").lower()
         if country == "AE" and account_type == AccountType.INDIVIDUAL:

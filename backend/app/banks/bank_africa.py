@@ -28,6 +28,7 @@ class BankAfricaRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Nigerian (NGN) bank transfers."""
         return [
             RecipientFieldSpec("financialInstitutionId", "Bank / Institution", required=True),
             RecipientFieldSpec("accountNumber", "Account Number", required=True, strip_chars=" "),

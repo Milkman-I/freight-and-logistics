@@ -27,6 +27,7 @@ class BankSwiftRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for international SWIFT (USD) transfers."""
         return [
             RecipientFieldSpec(
                 "swiftCode",

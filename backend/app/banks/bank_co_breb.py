@@ -24,6 +24,7 @@ class BankCoBrebRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Colombian Bre-B (COP) transfers."""
         return [
             RecipientFieldSpec("name", "Beneficiary Name", required=True),
             RecipientFieldSpec("key", "Bre-B Key", required=True),

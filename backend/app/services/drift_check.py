@@ -64,6 +64,29 @@ class DriftCheckService:
 
     # --- Per-Entity Drift Checks ---
 
+    @staticmethod
+    def _partition_profile_drift(
+        profile: Profile,
+        updates: dict[str, Any],
+        fetch_started_at: datetime,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        kyc_updates: dict[str, Any] = {}
+        tos_updates: dict[str, Any] = {}
+        other_updates: dict[str, Any] = {}
+
+        for field, new_val in updates.items():
+            if getattr(profile, field, None) == new_val:
+                continue
+            if field == "kyc_status":
+                if not is_older_event(fetch_started_at, profile.last_kyc_event_at):
+                    kyc_updates[field] = new_val
+            elif field in {"tos_status", "tos_token", "tos_link", "tos_accepted_at"}:
+                if not is_older_event(fetch_started_at, profile.last_tos_event_at):
+                    tos_updates[field] = new_val
+            else:
+                other_updates[field] = new_val
+        return kyc_updates, tos_updates, other_updates
+
     async def _check_profile(self, profile: Profile, due_account_id: str) -> int:
         fetch_started_at = datetime.now(UTC)
         account = await self._due.accounts.get(due_account_id)
@@ -71,25 +94,9 @@ class DriftCheckService:
         if not updates:
             return 0
 
-        kyc_updates: dict[str, Any] = {}
-        tos_updates: dict[str, Any] = {}
-        other_updates: dict[str, Any] = {}
-
-        for field, new_val in updates.items():
-            old_val = getattr(profile, field, None)
-            if old_val == new_val:
-                continue
-            if field == "kyc_status":
-                if is_older_event(fetch_started_at, profile.last_kyc_event_at):
-                    continue
-                kyc_updates[field] = new_val
-            elif field in {"tos_status", "tos_token", "tos_link", "tos_accepted_at"}:
-                if is_older_event(fetch_started_at, profile.last_tos_event_at):
-                    continue
-                tos_updates[field] = new_val
-            else:
-                other_updates[field] = new_val
-
+        kyc_updates, tos_updates, other_updates = self._partition_profile_drift(
+            profile, updates, fetch_started_at
+        )
         changed_all = {**kyc_updates, **tos_updates, **other_updates}
         if not changed_all:
             return 0

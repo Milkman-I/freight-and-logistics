@@ -139,49 +139,56 @@ class BaseBankRail:
             RecipientFieldSpec("accountNumber", "Account Number", required=True),
         ]
 
+    def _normalize_recipient_field(
+        self, details: dict[str, Any], spec: RecipientFieldSpec
+    ) -> str | None:
+        raw = details.get(spec.name)
+        if raw is None and spec.default is not None:
+            raw_val = spec.default
+        elif spec.required:
+            raw_val = self._require_str(details, spec.name, spec.label)
+        elif raw is None:
+            return None
+        else:
+            if not isinstance(raw, str):
+                raise InvalidInputError(
+                    "validation_error",
+                    f"{spec.label} must be a string.",
+                    fields={spec.name: "invalid_type"},
+                )
+            raw_val = raw.strip()
+            if not raw_val:
+                return None
+
+        val = raw_val.strip()
+        for ch in spec.strip_chars:
+            val = val.replace(ch, "")
+        if spec.uppercase:
+            val = val.upper()
+        if spec.required and not val:
+            raise InvalidInputError(
+                "validation_error",
+                f"{spec.label} is required for this bank rail.",
+                fields={spec.name: "required"},
+            )
+        if spec.pattern and not re.fullmatch(spec.pattern, val):
+            msg = spec.pattern_error or f"{spec.label} has an invalid format."
+            raise InvalidInputError(
+                "validation_error",
+                msg,
+                fields={spec.name: "invalid_format"},
+            )
+        return val
+
     def validate_and_normalize_recipient(self, details: dict[str, Any]) -> dict[str, Any]:
         """Validate and normalize recipient details before sending to Due."""
         normalized = self._init_normalized_recipient(details)
         for spec in self.recipient_fields():
             if spec.kind == "address":
                 continue
-            raw = details.get(spec.name)
-            if raw is None and spec.default is not None:
-                raw_val = spec.default
-            elif spec.required:
-                raw_val = self._require_str(details, spec.name, spec.label)
-            elif raw is None:
-                continue
-            else:
-                if not isinstance(raw, str):
-                    raise InvalidInputError(
-                        "validation_error",
-                        f"{spec.label} must be a string.",
-                        fields={spec.name: "invalid_type"},
-                    )
-                raw_val = raw.strip()
-                if not raw_val:
-                    continue
-
-            val = raw_val.strip()
-            for ch in spec.strip_chars:
-                val = val.replace(ch, "")
-            if spec.uppercase:
-                val = val.upper()
-            if spec.required and not val:
-                raise InvalidInputError(
-                    "validation_error",
-                    f"{spec.label} is required for this bank rail.",
-                    fields={spec.name: "required"},
-                )
-            if spec.pattern and not re.fullmatch(spec.pattern, val):
-                msg = spec.pattern_error or f"{spec.label} has an invalid format."
-                raise InvalidInputError(
-                    "validation_error",
-                    msg,
-                    fields={spec.name: "invalid_format"},
-                )
-            normalized[spec.name] = val
+            val = self._normalize_recipient_field(details, spec)
+            if val is not None:
+                normalized[spec.name] = val
         return normalized
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:

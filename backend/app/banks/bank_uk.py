@@ -27,6 +27,7 @@ class BankUKRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for UK Faster Payments (GBP) transfers."""
         return [
             RecipientFieldSpec(
                 "sortCode",

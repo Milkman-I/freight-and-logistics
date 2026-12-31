@@ -28,6 +28,7 @@ class BankAURail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Australian (AUD) bank transfers."""
         return [
             RecipientFieldSpec(
                 "bsbCode",

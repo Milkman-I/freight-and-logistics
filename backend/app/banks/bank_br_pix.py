@@ -34,6 +34,7 @@ class BankBrPixRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Brazilian PIX (BRL) transfers."""
         return [
             RecipientFieldSpec(
                 "pixKey",

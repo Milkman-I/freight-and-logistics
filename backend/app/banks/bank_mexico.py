@@ -27,6 +27,7 @@ class BankMexicoRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for Mexican SPEI (MXN) transfers."""
         return [
             RecipientFieldSpec(
                 "clabe",

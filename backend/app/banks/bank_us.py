@@ -36,6 +36,7 @@ class BankUSRail(BaseBankRail):
     )
 
     def recipient_fields(self) -> list[RecipientFieldSpec]:
+        """Return recipient field specs for US ACH / Wire (USD) transfers."""
         return [
             RecipientFieldSpec(
                 "routingNumber",
@@ -59,6 +60,7 @@ class BankUSRail(BaseBankRail):
         ]
 
     def check_eligibility(self, profile: dict[str, Any]) -> BankEligibility:
+        """Check US rail eligibility rules against the user's profile."""
         country = str(profile.get("country") or "").upper()
         if country == "PK":
             return BankEligibility(
