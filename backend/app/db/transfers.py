@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import TransferDirection, TransferStatus
+from app.core.errors import ConflictError
 from app.db.models import Transfer
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
@@ -277,7 +278,11 @@ async def save_transfer(
                     Transfer.due_transfer_id == due_transfer_id,
                 )
             )
-            assert existing is not None
+            if existing is None:
+                raise ConflictError(
+                    "transfer_ownership_conflict",
+                    "Transfer belongs to a different account.",
+                )
             return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc

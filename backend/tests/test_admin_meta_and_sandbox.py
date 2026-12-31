@@ -106,9 +106,20 @@ async def test_admin_auth_users_fees_status_and_telegram_bot_compatibility(
     bob = next(u for u in body["users"] if u["id"] == str(u2.id))
     assert bob["effective_app_fee_bps"] == 75
 
-    # SQL search & optional limit/offset
+    # SQL search & optional limit/offset (wildcards treated literally)
     filtered = client.get("/api/admin/users?search=bob&limit=1&offset=0", headers=env.admin_headers)
     assert [u["id"] for u in filtered.json()["users"]] == [str(u2.id)]
+    wildcard = client.get("/api/admin/users", params={"search": "%"}, headers=env.admin_headers)
+    assert wildcard.status_code == 200
+    assert wildcard.json()["users"] == []
+    underscore = client.get(
+        "/api/admin/users", params={"search": "acct_bob"}, headers=env.admin_headers
+    )
+    assert [u["id"] for u in underscore.json()["users"]] == [str(u2.id)]
+    no_underscore = client.get(
+        "/api/admin/users", params={"search": "b_b"}, headers=env.admin_headers
+    )
+    assert no_underscore.json()["users"] == []
 
     # Fee update, reset, and validation
     upd = client.patch(

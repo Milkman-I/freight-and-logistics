@@ -222,7 +222,6 @@ class DriftCheckService:
         existing_rows = await list_user_wallets(user_id)
         known_due_ids = {r.due_wallet_id for r in existing_rows if r.due_wallet_id}
         known_addrs = {r.address.lower() for r in existing_rows if r.address}
-        has_any = len(existing_rows) > 0
         healed = 0
 
         for item in await self._due.wallets.list(due_account_id):
@@ -250,9 +249,7 @@ class DriftCheckService:
                 due_wallet_id=due_wallet_id,
                 address=bare_addr,
                 network_family=network_family,
-                make_primary=not has_any,
             )
-            has_any = True
             known_due_ids.add(due_wallet_id)
             known_addrs.add(bare_addr)
             healed += 1

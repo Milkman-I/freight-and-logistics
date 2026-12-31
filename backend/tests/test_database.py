@@ -84,11 +84,9 @@ from app.db.wallets import (
     list_user_wallets,
     promote_wallet_primary,
     save_wallet,
-    user_has_wallets,
 )
 from app.db.webhooks import (
     get_processed_webhook_event_ids,
-    get_webhook_event,
     save_webhook_event,
 )
 from tests.conftest import DEFAULT_TEST_DATABASE_URL, TestEnv
@@ -166,9 +164,9 @@ async def test_profile_and_child_check_constraints_enforced(env: TestEnv) -> Non
             )
 
 
-async def test_wallet_partial_unique_indexes_and_cascade_delete(env: TestEnv) -> None:
+async def test_wallet_constraints_primary_fk_and_cascade_delete(env: TestEnv) -> None:
     user = await env.seed_profile(email="wallet-idx@example.com")
-    await env.seed_wallet(
+    w1 = await env.seed_wallet(
         user.id, kind="external", address="0x" + "1" * 40, due_wallet_id="w1", is_primary=True
     )
 
@@ -181,24 +179,26 @@ async def test_wallet_partial_unique_indexes_and_cascade_delete(env: TestEnv) ->
                     kind="due_vault",
                     address="0x" + "2" * 40,
                     due_wallet_id="w2",
-                    is_primary=False,
                 )
             )
 
-    # Second primary wallet for same user rejected
+    # Duplicate (user_id, address) rejected by unique constraint
     with pytest.raises(IntegrityError):
         async with env.session_factory() as session, session.begin():
             session.add(
                 Wallet(
                     user_id=user.id,
                     kind="external",
-                    address="0x" + "3" * 40,
+                    address="0x" + "1" * 40,
                     due_wallet_id="w3",
-                    is_primary=True,
                 )
             )
 
-    # FK cascade delete removes RefreshToken and Wallet rows
+    # Profile.primary_wallet_id points to w1
+    prof = await get_profile(user.id)
+    assert prof is not None and prof.primary_wallet_id == w1.id
+
+    # FK cascade delete removes RefreshToken and Wallet rows (cleanly handles primary_wallet_id FK)
     now = datetime.now(UTC)
     await create_refresh_token(
         user_id=user.id,
@@ -375,14 +375,16 @@ async def test_wallets_compliance_va_recipients_and_transfers_repositories(env: 
         address="0x" + "2" * 40,
         make_primary=True,
     )
-    assert w2.is_primary is True
-    assert (await get_user_wallet(user.id, w1.id)).is_primary is False  # type: ignore[union-attr]
+    prof = await get_profile(user.id)
+    assert prof is not None and prof.primary_wallet_id == w2.id
+    assert (await get_user_wallet(user.id, w1.id)) is not None
     promoted = await promote_wallet_primary(user.id, w1.id)
-    assert promoted is not None and promoted.is_primary is True
+    assert promoted is not None and promoted.id == w1.id
+    prof = await get_profile(user.id)
+    assert prof is not None and prof.primary_wallet_id == w1.id
     assert await promote_wallet_primary(user.id, uuid4()) is None
     assert (await get_user_wallet_by_address(user.id, w2.address)) is not None
     assert (await get_user_wallet_by_due_id(user.id, "wlt_2")) is not None
-    assert await user_has_wallets(user.id) is True
     assert len(await list_user_wallets(user.id)) == 2
 
     # Compliance upserts preserve due_rfi_id
@@ -558,7 +560,7 @@ async def test_webhook_events_newer_wins_and_expired_transfers_queries(env: Test
         processing_error=None,
     )
     assert ev2.id == ev1.id
-    fetched = await get_webhook_event("whe_1")
+    fetched = await env.get_webhook_event("whe_1")
     assert fetched is not None and fetched.processed is True and fetched.processing_error is None
     assert await get_processed_webhook_event_ids(["whe_1", "whe_missing"]) == {"whe_1"}
     assert await get_due_account_ids_for_users([user.id]) == {user.id: "acct_wh_db"}
@@ -644,3 +646,104 @@ async def test_webhook_events_newer_wins_and_expired_transfers_queries(env: Test
     )
     expired = await list_expired_awaiting_transfers(now)
     assert [row.due_transfer_id for row in expired] == ["tf_expired"]
+
+
+async def test_upsert_ownership_conflict_and_webhook_processed_guard(env: TestEnv) -> None:
+    u1 = await env.seed_profile(email="owner1@example.com", due_account_id="acct_o1")
+    u2 = await env.seed_profile(email="owner2@example.com", due_account_id="acct_o2")
+
+    await save_transfer(
+        user_id=u1.id,
+        due_transfer_id="tf_owned_1",
+        direction="out",
+        amount=Decimal("10"),
+        currency="USDC",
+        status="completed",
+        fee=Decimal("0"),
+        app_fee=Decimal("0"),
+    )
+    with pytest.raises(ConflictError) as exc_tf:
+        await save_transfer(
+            user_id=u2.id,
+            due_transfer_id="tf_owned_1",
+            direction="out",
+            amount=Decimal("10"),
+            currency="USDC",
+            status="completed",
+            fee=Decimal("0"),
+            app_fee=Decimal("0"),
+        )
+    assert exc_tf.value.code == "transfer_ownership_conflict"
+
+    await save_virtual_account(
+        user_id=u1.id,
+        due_va_key="va_owned_1",
+        schema_in="bank_us",
+        currency_in="USD",
+        rail_out="base-sepolia",
+        currency_out="USDC",
+        status="active",
+    )
+    with pytest.raises(ConflictError) as exc_va:
+        await save_virtual_account(
+            user_id=u2.id,
+            due_va_key="va_owned_1",
+            schema_in="bank_us",
+            currency_in="USD",
+            rail_out="base-sepolia",
+            currency_out="USDC",
+            status="active",
+        )
+    assert exc_va.value.code == "virtual_account_ownership_conflict"
+
+    await save_recipient(
+        user_id=u1.id,
+        due_recipient_id="rcp_owned_1",
+        label="U1",
+        schema="bank_sepa",
+        is_external=True,
+        is_active=True,
+        details={},
+    )
+    with pytest.raises(ConflictError) as exc_rcp:
+        await save_recipient(
+            user_id=u2.id,
+            due_recipient_id="rcp_owned_1",
+            label="U2",
+            schema="bank_sepa",
+            is_external=True,
+            is_active=True,
+            details={},
+        )
+    assert exc_rcp.value.code == "recipient_ownership_conflict"
+
+    await save_submission(user_id=u1.id, due_submission_id="sub_owned_1", status="open")
+    with pytest.raises(ConflictError) as exc_sub:
+        await save_submission(user_id=u2.id, due_submission_id="sub_owned_1", status="processing")
+    assert exc_sub.value.code == "submission_ownership_conflict"
+
+    await save_rfi(
+        user_id=u1.id, due_rfi_id="rfi_owned_1", kind="due_diligence", status="requested"
+    )
+    with pytest.raises(ConflictError) as exc_rfi:
+        await save_rfi(
+            user_id=u2.id, due_rfi_id="rfi_owned_1", kind="due_diligence", status="requested"
+        )
+    assert exc_rfi.value.code == "rfi_ownership_conflict"
+
+    # Once a webhook event is processed=True, a late failure cannot revert it to processed=False
+    await save_webhook_event(
+        kind="bp.kyc.status_changed",
+        payload={"id": "whe_done_1"},
+        provider_event_id="whe_done_1",
+        processed=True,
+    )
+    kept = await save_webhook_event(
+        kind="bp.kyc.status_changed",
+        payload={"id": "whe_done_1"},
+        provider_event_id="whe_done_1",
+        processed=False,
+        processing_error="late timeout",
+    )
+    assert kept.processed is True
+    assert kept.processing_error is None

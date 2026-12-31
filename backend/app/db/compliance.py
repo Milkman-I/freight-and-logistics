@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import SubmissionStatus
+from app.core.errors import ConflictError
 from app.db.models import ComplianceSubmission, Endorsement, InformationRequest
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
@@ -136,7 +137,11 @@ async def save_submission(
                     ComplianceSubmission.due_submission_id == due_submission_id,
                 )
             )
-            assert existing is not None
+            if existing is None:
+                raise ConflictError(
+                    "submission_ownership_conflict",
+                    "Compliance submission belongs to a different account.",
+                )
             return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -229,7 +234,11 @@ async def save_rfi(
                     InformationRequest.due_rfi_id == due_rfi_id,
                 )
             )
-            assert existing is not None
+            if existing is None:
+                raise ConflictError(
+                    "rfi_ownership_conflict",
+                    "Information request belongs to a different account.",
+                )
             return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -298,7 +307,11 @@ async def save_endorsement(
                     Endorsement.code == code,
                 )
             )
-            assert existing is not None
+            if existing is None:
+                raise ConflictError(
+                    "endorsement_conflict",
+                    "Endorsement could not be saved due to a concurrent update.",
+                )
             return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc

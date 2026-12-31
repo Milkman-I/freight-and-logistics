@@ -16,7 +16,7 @@ from app.db.compliance import (
 from app.db.profiles import get_profile
 from app.db.transfers import list_user_transfers
 from app.db.virtual_accounts import list_user_virtual_accounts
-from app.db.webhooks import get_webhook_event, save_webhook_event
+from app.db.webhooks import save_webhook_event
 from tests.conftest import TestEnv
 
 
@@ -387,7 +387,7 @@ async def test_webhook_deduplication_retry_and_unknown_event(
     assert reprocessed.json() == {"received": True}
     prof = await get_profile(user.id)
     assert prof is not None and prof.tos_status == "accepted"
-    ev = await get_webhook_event("whe_failed_1")
+    ev = await env.get_webhook_event("whe_failed_1")
     assert ev is not None and ev.processed is True
 
     # Unknown event type is recorded cleanly
@@ -398,7 +398,7 @@ async def test_webhook_deduplication_retry_and_unknown_event(
     )
     assert unknown.status_code == 200
     assert unknown.json() == {"received": True}
-    assert (await get_webhook_event("whe_unknown_1")) is not None
+    assert (await env.get_webhook_event("whe_unknown_1")) is not None
 
     # Standalone transaction.confirmed (without nested transfer) creates txn_* inbound row
     wallet = await env.seed_wallet(user.id, due_wallet_id="wlt_standalone")

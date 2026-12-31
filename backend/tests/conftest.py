@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,6 +36,7 @@ from app.db.models import (
     Transfer,
     VirtualAccount,
     Wallet,
+    WebhookEvent,
 )
 from app.db.session import close_db, configure_engine
 from app.main import app
@@ -254,11 +256,22 @@ class TestEnv:
             due_wallet_id=due_wallet_id,
             address=address.lower(),
             network_family=network_family,
-            is_primary=is_primary,
         )
         async with self.session_factory() as session, session.begin():
             session.add(wallet)
+            await session.flush()
+            if is_primary:
+                profile = await session.get(Profile, user_id)
+                if profile is not None:
+                    profile.primary_wallet_id = wallet.id
         return wallet
+
+    async def get_webhook_event(self, provider_event_id: str) -> WebhookEvent | None:
+        """Fetch a recorded WebhookEvent row directly from the test database."""
+        async with self.session_factory() as session:
+            return await session.scalar(
+                select(WebhookEvent).where(WebhookEvent.provider_event_id == provider_event_id)
+            )
 
     async def seed_virtual_account(
         self,

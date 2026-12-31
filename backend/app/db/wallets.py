@@ -1,22 +1,14 @@
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import NetworkFamily
+from app.core.errors import DatabaseError
 from app.db.models import Profile, Wallet
 from app.db.session import session_scope, translate_db_error
-
-
-async def user_has_wallets(user_id: UUID) -> bool:
-    """Return True if the user already has at least one wallet."""
-    try:
-        async with session_scope() as session:
-            stmt = select(exists().where(Wallet.user_id == user_id))
-            return bool(await session.scalar(stmt))
-    except SQLAlchemyError as exc:
-        raise translate_db_error(exc) from exc
 
 
 async def list_user_wallets(user_id: UUID) -> list[Wallet]:
@@ -71,85 +63,69 @@ async def save_wallet(
     network_family: str = NetworkFamily.EVM,
     make_primary: bool = False,
 ) -> Wallet:
-    """Atomically upsert a wallet and optionally promote it to the user's primary wallet."""
+    """Atomically upsert a wallet and set profiles.primary_wallet_id if requested or unset."""
+    now = datetime.now(UTC)
     try:
         async with session_scope() as session:
-            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
-            now = datetime.now(UTC)
-            if make_primary:
-                await session.execute(
-                    update(Wallet)
-                    .where(Wallet.user_id == user_id, Wallet.is_primary.is_(True))
-                    .values(is_primary=False, updated_at=now)
-                )
-                await session.flush()
+            insert_stmt = pg_insert(Wallet).values(
+                id=uuid4(),
+                user_id=user_id,
+                kind=kind,
+                due_wallet_id=due_wallet_id,
+                address=address,
+                network_family=network_family,
+                created_at=now,
+                updated_at=now,
+            )
+            upsert_stmt = insert_stmt.on_conflict_do_update(
+                constraint="wallets_user_address_uidx",
+                set_={
+                    "kind": insert_stmt.excluded.kind,
+                    "due_wallet_id": func.coalesce(
+                        insert_stmt.excluded.due_wallet_id, Wallet.due_wallet_id
+                    ),
+                    "network_family": insert_stmt.excluded.network_family,
+                    "updated_at": now,
+                },
+            ).returning(Wallet)
+            wallet = await session.scalar(upsert_stmt)
+            if wallet is None:
+                raise DatabaseError("wallet_upsert_failed", "Failed to save wallet.")
 
-            if due_wallet_id is not None:
-                lookup_stmt = select(Wallet).where(
-                    Wallet.user_id == user_id,
-                    or_(Wallet.due_wallet_id == due_wallet_id, Wallet.address == address),
-                )
-            else:
-                lookup_stmt = select(Wallet).where(
-                    Wallet.user_id == user_id,
-                    Wallet.address == address,
-                )
-            existing = await session.scalar(lookup_stmt)
-
-            if existing is not None:
-                existing.kind = kind
-                existing.due_wallet_id = due_wallet_id or existing.due_wallet_id
-                existing.address = address
-                existing.network_family = network_family
-                if make_primary:
-                    existing.is_primary = True
-                existing.updated_at = now
-                wallet = existing
-            else:
-                wallet = Wallet(
-                    user_id=user_id,
-                    kind=kind,
-                    due_wallet_id=due_wallet_id,
-                    address=address,
-                    network_family=network_family,
-                    is_primary=make_primary,
-                )
-                session.add(wallet)
+            primary_stmt = update(Profile).where(Profile.id == user_id)
+            if not make_primary:
+                primary_stmt = primary_stmt.where(Profile.primary_wallet_id.is_(None))
+            await session.execute(primary_stmt.values(primary_wallet_id=wallet.id, updated_at=now))
 
             await session.commit()
-            await session.refresh(wallet)
             return wallet
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
 
 
 async def promote_wallet_primary(user_id: UUID, wallet_id: UUID) -> Wallet | None:
-    """Atomically promote an existing user wallet to primary without violating uniqueness."""
+    """Atomically promote an existing user wallet to primary via profiles.primary_wallet_id."""
     try:
         async with session_scope() as session:
-            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
             wallet = await session.scalar(
                 select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user_id)
             )
             if wallet is None:
                 return None
 
-            now = datetime.now(UTC)
-            await session.execute(
-                update(Wallet)
+            promoted_id = await session.scalar(
+                update(Profile)
                 .where(
-                    Wallet.user_id == user_id,
-                    Wallet.id != wallet_id,
-                    Wallet.is_primary.is_(True),
+                    Profile.id == user_id,
+                    exists().where(Wallet.id == wallet_id, Wallet.user_id == user_id),
                 )
-                .values(is_primary=False, updated_at=now)
+                .values(primary_wallet_id=wallet_id, updated_at=datetime.now(UTC))
+                .returning(Profile.primary_wallet_id)
             )
-            await session.flush()
+            if promoted_id is None:
+                return None
 
-            wallet.is_primary = True
-            wallet.updated_at = now
             await session.commit()
-            await session.refresh(wallet)
             return wallet
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -159,27 +135,26 @@ async def delete_user_wallet(user_id: UUID, wallet_id: UUID) -> Wallet | None:
     """Delete a user's wallet and promote the oldest remaining wallet if it was primary."""
     try:
         async with session_scope() as session:
-            await session.execute(select(Profile.id).where(Profile.id == user_id).with_for_update())
-            wallet = await session.scalar(
-                select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user_id)
+            wallet: Wallet | None = await session.scalar(
+                delete(Wallet)
+                .where(Wallet.id == wallet_id, Wallet.user_id == user_id)
+                .returning(Wallet)
             )
             if wallet is None:
                 return None
 
-            was_primary = wallet.is_primary
-            await session.delete(wallet)
-            await session.flush()
-
-            if was_primary:
-                next_wallet = await session.scalar(
-                    select(Wallet)
-                    .where(Wallet.user_id == user_id)
-                    .order_by(Wallet.created_at.asc())
-                    .limit(1)
-                )
-                if next_wallet is not None:
-                    next_wallet.is_primary = True
-                    next_wallet.updated_at = datetime.now(UTC)
+            next_wallet_subq = (
+                select(Wallet.id)
+                .where(Wallet.user_id == user_id)
+                .order_by(Wallet.created_at.asc(), Wallet.id.asc())
+                .limit(1)
+                .scalar_subquery()
+            )
+            await session.execute(
+                update(Profile)
+                .where(Profile.id == user_id, Profile.primary_wallet_id.is_(None))
+                .values(primary_wallet_id=next_wallet_subq, updated_at=datetime.now(UTC))
+            )
 
             await session.commit()
             return wallet

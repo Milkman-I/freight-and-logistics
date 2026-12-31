@@ -1,23 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, and_, delete, select
+from sqlalchemy import CursorResult, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.errors import DatabaseError
 from app.db.models import WebhookEvent
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
-
-
-async def get_webhook_event(provider_event_id: str) -> WebhookEvent | None:
-    """Fetch a recorded webhook event by Due's envelope event ID."""
-    try:
-        async with session_scope() as session:
-            stmt = select(WebhookEvent).where(WebhookEvent.provider_event_id == provider_event_id)
-            return await session.scalar(stmt)
-    except SQLAlchemyError as exc:
-        raise translate_db_error(exc) from exc
 
 
 async def get_processed_webhook_event_ids(provider_event_ids: list[str]) -> set[str]:
@@ -48,50 +39,42 @@ async def claim_webhook_event(
     norm_occurred = ensure_utc(occurred_at) if occurred_at is not None else None
     norm_attempted = ensure_utc(attempted_at) if attempted_at is not None else None
     now = datetime.now(UTC)
+    stale_cutoff = now - timedelta(seconds=inflight_stale_seconds)
     try:
         async with session_scope() as session:
-            stmt = (
-                pg_insert(WebhookEvent)
-                .values(
-                    provider_event_id=provider_event_id,
-                    kind=kind,
-                    payload=payload,
-                    occurred_at=norm_occurred,
-                    attempted_at=norm_attempted,
-                    processed=False,
-                    processing_error=None,
-                    created_at=now,
-                )
-                .on_conflict_do_nothing(index_elements=["provider_event_id"])
-                .returning(WebhookEvent.id)
+            insert_stmt = pg_insert(WebhookEvent).values(
+                provider_event_id=provider_event_id,
+                kind=kind,
+                payload=payload,
+                occurred_at=norm_occurred,
+                attempted_at=norm_attempted,
+                processed=False,
+                processing_error=None,
+                created_at=now,
             )
-            inserted_id = (await session.execute(stmt)).scalar_one_or_none()
-            if inserted_id is not None:
-                await session.commit()
-                return True, False
-
-            existing = await session.scalar(
-                select(WebhookEvent)
-                .where(WebhookEvent.provider_event_id == provider_event_id)
-                .with_for_update()
+            reclaim_where = and_(
+                WebhookEvent.processed.is_(False),
+                or_(
+                    WebhookEvent.processing_error.is_not(None),
+                    func.coalesce(WebhookEvent.attempted_at, WebhookEvent.created_at)
+                    <= stale_cutoff,
+                ),
             )
-            if existing is None:
-                return False, True
-            if existing.processed:
-                return False, True
-
-            # Allow retry if previous attempt failed or an in-flight claim is stale.
-            last_touch = ensure_utc(existing.attempted_at or existing.created_at)
-            is_stale = (now - last_touch) >= timedelta(seconds=inflight_stale_seconds)
-            if existing.processing_error is not None or is_stale:
-                existing.kind = kind
-                existing.payload = payload
-                existing.occurred_at = norm_occurred
-                existing.attempted_at = norm_attempted or now
-                existing.processing_error = None
-                await session.commit()
+            stmt = insert_stmt.on_conflict_do_update(
+                index_elements=["provider_event_id"],
+                set_={
+                    "kind": insert_stmt.excluded.kind,
+                    "payload": insert_stmt.excluded.payload,
+                    "occurred_at": insert_stmt.excluded.occurred_at,
+                    "attempted_at": norm_attempted or now,
+                    "processing_error": None,
+                },
+                where=reclaim_where,
+            ).returning(WebhookEvent.id)
+            claimed_id = (await session.execute(stmt)).scalar_one_or_none()
+            await session.commit()
+            if claimed_id is not None:
                 return True, False
-
             return False, True
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
@@ -132,11 +115,18 @@ async def save_webhook_event(
                         "processed": insert_stmt.excluded.processed,
                         "processing_error": insert_stmt.excluded.processing_error,
                     },
+                    where=WebhookEvent.processed.is_(False),
                 ).returning(WebhookEvent)
                 event = await session.scalar(upsert_stmt)
                 await session.commit()
-                assert event is not None
-                return event
+                if event is not None:
+                    return event
+                existing = await session.scalar(
+                    select(WebhookEvent).where(WebhookEvent.provider_event_id == provider_event_id)
+                )
+                if existing is None:
+                    raise DatabaseError("webhook_save_failed", "Failed to save webhook event.")
+                return existing
 
             event = WebhookEvent(
                 provider_event_id=None,

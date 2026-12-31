@@ -91,6 +91,11 @@ class Profile(Base):
             name="profiles_app_fee_bps_check",
         ),
         Index("ix_profiles_created_at", "created_at"),
+        Index(
+            "ix_profiles_primary_wallet_id",
+            "primary_wallet_id",
+            postgresql_where=text("primary_wallet_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -134,6 +139,16 @@ class Profile(Base):
     )
     app_fee_bps: Mapped[int] = mapped_column(
         Integer, nullable=False, default=250, server_default="250"
+    )
+    primary_wallet_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "wallets.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_profiles_primary_wallet_id",
+        ),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -205,12 +220,6 @@ class Wallet(Base):
         ),
         UniqueConstraint("user_id", "address", name="wallets_user_address_uidx"),
         Index("wallets_user_created_idx", "user_id", "created_at"),
-        Index(
-            "wallets_one_primary_per_user_uidx",
-            "user_id",
-            unique=True,
-            postgresql_where=text("is_primary IS TRUE"),
-        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -227,9 +236,6 @@ class Wallet(Base):
         nullable=False,
         default=NetworkFamily.EVM.value,
         server_default=NetworkFamily.EVM.value,
-    )
-    is_primary: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=false()
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()

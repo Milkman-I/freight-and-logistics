@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.enums import NetworkFamily, WalletKind
 from app.core.errors import InvalidInputError
+from app.db.models import Wallet
 from app.utils.validation import normalize_wallet_address
 
 # --- Request Schemas ---
@@ -54,6 +55,21 @@ class WalletResponse(BaseModel):
     is_primary: bool
     created_at: datetime
     updated_at: datetime
+
+    @classmethod
+    def from_wallet(cls, wallet: Wallet, *, is_primary: bool) -> Self:
+        """Build a WalletResponse from a Wallet ORM row and its resolved primary flag."""
+        return cls(
+            id=wallet.id,
+            user_id=wallet.user_id,
+            kind=WalletKind(wallet.kind),
+            due_wallet_id=wallet.due_wallet_id,
+            address=wallet.address,
+            network_family=NetworkFamily(wallet.network_family),
+            is_primary=is_primary,
+            created_at=wallet.created_at,
+            updated_at=wallet.updated_at,
+        )
 
 
 class WalletListResponse(BaseModel):

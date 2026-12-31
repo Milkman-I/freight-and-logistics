@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, cast, or_, select
+from sqlalchemy import ColumnElement, String, cast, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Profile
 from app.db.session import session_scope, translate_db_error
-from app.utils.datetime import ensure_utc, is_older_event
+from app.utils.datetime import ensure_utc
 
 _UPDATABLE_PROFILE_COLUMNS: frozenset[str] = frozenset(
     col.name for col in Profile.__table__.columns if col.name != "id"
@@ -93,12 +93,13 @@ async def list_profiles(
             stmt = select(Profile).order_by(Profile.created_at.desc())
             term = search.strip() if search is not None else ""
             if term:
-                pattern = f"%{term}%"
+                escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                pattern = f"%{escaped}%"
                 conditions: list[ColumnElement[bool]] = [
-                    Profile.email.ilike(pattern),
-                    Profile.full_name.ilike(pattern),
-                    Profile.due_account_id.ilike(pattern),
-                    cast(Profile.id, String).ilike(pattern),
+                    Profile.email.ilike(pattern, escape="\\"),
+                    Profile.full_name.ilike(pattern, escape="\\"),
+                    Profile.due_account_id.ilike(pattern, escape="\\"),
+                    cast(Profile.id, String).ilike(pattern, escape="\\"),
                 ]
                 try:
                     parsed_uuid = UUID(term)
@@ -180,26 +181,27 @@ async def update_profile_if_newer(
         raise ValueError(f"Unknown profile column(s): {', '.join(unknown)}")
 
     norm_event_at = ensure_utc(event_at) if event_at is not None else None
+    event_col = getattr(Profile, event_field)
+    guard = (
+        event_col.is_(None)
+        if norm_event_at is None
+        else or_(event_col.is_(None), event_col <= norm_event_at)
+    )
+    update_values: dict[str, object] = {**values, "updated_at": datetime.now(UTC)}
+    if norm_event_at is not None:
+        update_values[event_field] = norm_event_at
     try:
         async with session_scope() as session:
-            stmt = select(Profile).where(Profile.id == user_id).with_for_update()
+            stmt = (
+                update(Profile)
+                .where(Profile.id == user_id, guard)
+                .values(**update_values)
+                .returning(Profile)
+            )
             profile = await session.scalar(stmt)
-            if profile is None:
-                return None
-
-            current_ts: datetime | None = getattr(profile, event_field)
-            if norm_event_at is None and current_ts is not None:
+            if profile is not None:
+                await session.commit()
                 return profile
-            if is_older_event(norm_event_at, current_ts):
-                return profile
-
-            for key, value in values.items():
-                setattr(profile, key, value)
-            if norm_event_at is not None:
-                setattr(profile, event_field, norm_event_at)
-            profile.updated_at = datetime.now(UTC)
-            await session.commit()
-            await session.refresh(profile)
-            return profile
+            return await session.get(Profile, user_id)
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc

@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.enums import VirtualAccountStatus
+from app.core.errors import ConflictError
 from app.db.models import VirtualAccount, Wallet
 from app.db.session import session_scope, translate_db_error
 from app.utils.datetime import ensure_utc
@@ -192,7 +193,11 @@ async def save_virtual_account(
                     VirtualAccount.due_va_key == due_va_key,
                 )
             )
-            assert existing is not None
+            if existing is None:
+                raise ConflictError(
+                    "virtual_account_ownership_conflict",
+                    "Virtual account belongs to a different account.",
+                )
             return existing
     except SQLAlchemyError as exc:
         raise translate_db_error(exc) from exc
